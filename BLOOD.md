@@ -1,6 +1,6 @@
 # What Flame teaches us about Blood
 
-Blood 0.0.26, macOS 26, Apple Silicon. Measurements are local observations, not comparative benchmarks.
+Blood 0.0.26, macOS 26, Apple Silicon. Measurements come from one Mac. Results depend on its catalog, permissions and system load.
 
 ## The decision
 
@@ -10,7 +10,7 @@ Use Blood for a desktop prototype now. Keep the native boundary explicit and the
 
 1. The native field in [Bridge.m](Mac/Bridge.m) signals an edit. The [Blood event loop](launcher.blood) reads the raw text and a case- and accent-folded search key. It starts a cancellable Spotlight lookup and ranks the in-memory catalog immediately.
 2. [engine.blood](engine.blood) borrows packed UTF-8 names and offsets and writes the best indices into a bounded mutable slice. No full sort or inter-language call per candidate. Exact matches, prefixes, word starts, substrings and app initials have different scores. Usage is bounded so unrelated high-frequency apps cannot become matches. A chosen path gets priority for that query.
-3. [palette.blood](palette.blood) describes the selected row, visible range, preview and footer. [paths.blood](paths.blood) compares matching names from the end of their paths to retain distinguishing ancestors. Native controls handle text editing and icons.
+3. [palette.blood](palette.blood) describes the selected row, visible range, preview and footer. [paths.blood](paths.blood) compares matching names from the end of their paths to retain distinguishing ancestors. AppKit reuses controls across edits and selection changes while the panel is open. [actions.blood](actions.blood) chooses which actions are available for a result. The host presents the menu and renders file previews with Quick Look.
 4. Spotlight merges additional results. The top match follows ranking until the user navigates. A test with a weak app match and a late exact folder showed why blindly preserving the first selection can open the wrong thing.
 
 ## Which language features earned their place
@@ -23,16 +23,37 @@ Use Blood for a desktop prototype now. Keep the native boundary explicit and the
 
 ## Speed and coverage
 
+### Opening the launcher
+
+| Warm open | Median | p95 |
+| --- | ---: | ---: |
+| Alfred 5.8.2 | 32.0 ms | 40.5 ms |
+| Flame | 46.4 ms | 64.4 ms |
+
+Both apps were running. After a warmup pair, 20 pairs alternated which app opened first. A separate local probe posted each global shortcut with Core Graphics and polled the onscreen window list for the app's first nontransparent panel wider than 300 points and taller than 35 points. It dismissed each with the same shortcut. Alfred opened a 79-point-high search field and Flame a 514-point-high panel. Polling adds overhead. The endpoint says nothing about when the compositor showed the frame, when typing was accepted or when the desired result appeared.
+
+### Updating Flame's results
+
+| Offscreen panel | Earlier median / p95 | Current median / p95 |
+| --- | ---: | ---: |
+| Local search and panel update | 17.95 / 23.14 ms | 7.09 / 11.54 ms |
+| Change selection | 15.20 / 18.20 ms | 0.65 / 0.82 ms |
+
+Run `flame bench ui` with a local build. The [benchmark](bench.blood) warms the real catalog, starts with empty query preferences, then rotates through ten inputs including `chat`, `assets football` and `displays`. After ten warmups, the current run measured 100 edits and 80 moves from the first to the second result across 30,351 catalog entries. Times start at programmatic input or selection change and include Blood ranking for edits, AppKit layout and a Core Animation flush. They exclude physical key delivery, onscreen presentation and asynchronous Spotlight results. Reusing controls and moving Spotlight work off the main thread reduced the cost. These numbers cannot be compared directly to launcher opening time.
+
+### Search and indexing
+
 | Experiment | Result | What it measures |
 | --- | --- | --- |
-| `flame bench` | 76 µs median, 140 µs p95 | 500 timed rankings of 5,000 synthetic names, after five warmups, top eight. Excludes UI, Spotlight, directory reads and app startup. |
+| `flame bench` | 72 µs median, 140 µs p95 | 500 timed rankings of 5,000 synthetic names, after five warmups, top eight. Excludes UI, Spotlight, directory reads and app startup. |
 | Native app catalog | 150 apps in 153 ms | One background scan including metadata for ranking. |
-| Spotlight plus filtering and sorting | 396 to 537 ms | Four initial searches including one miss. This is why local results render first. |
+| Initial substring search plus filtering and sorting | 396 to 537 ms | Four initial searches including one miss. This is why local results render first. |
+| Prefix-first Spotlight lookup | 95.8, 109.8, 580.1 and 90.7 ms | Same sequence of `assets`, `saf`, a miss and `assets`. The prefix pass returned 42 and 57 paths versus 114 and 380 with substring search. The miss paid for both passes. |
 | Spotlight warm-up | 25,927 paths in 1.89 s | Background metadata fetch for recent items and folders before the project supplement. |
 | Filename audit | 4,089 of 4,238 sampled files found via metadata queries | Four local project folders after exclusions. All 149 misses were SQL. Three exact queries also missed. This does not establish why a particular Alfred query failed. |
 | Project supplement | 4,496 unique files and directories | All 149 missed SQL files were present. The sample mixed source folders and personal projects. No content indexing. |
 
-The benchmark deliberately reports a narrow cost. Instrument input-to-visible-frame p50/p95 and idle memory over a normal day before claiming parity with Alfred. Test a long-running catalog with deletions, external drives and cloud placeholders. Screen-reader behavior and non-Latin input need dedicated checks.
+The next comparison should time the same queries from keypress to the first visible correct result in both launchers. Measure memory over a normal day. Test a long-running catalog with deletions, external drives and cloud placeholders. Screen-reader behavior and non-Latin input need dedicated checks.
 
 ## References and next experiment
 

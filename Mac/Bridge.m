@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import <Carbon/Carbon.h>
 #import <QuartzCore/QuartzCore.h>
+#import <Quartz/Quartz.h>
 
 #define SLICE(n) const uint8_t *n, size_t n##Len
 #define STR(n) [[NSString alloc] initWithBytes:n length:n##Len encoding:NSUTF8StringEncoding]
@@ -15,6 +16,7 @@ static NSStatusItem *status;
 static NSMutableArray<NSNumber *> *events;
 static NSArray<NSString *> *apps, *files;
 static NSMetadataQuery *lookup;
+static NSOperationQueue *searchQueue;
 static id queryToken;
 static NSMutableDictionary *counts, *choices;
 static NSDictionary *baseline;
@@ -28,7 +30,13 @@ static id monitor;
 static NSString *suffix;
 static AXUIElementRef field;
 static CFRange caret;
-static void emit(int code) { [events addObject:@(code)]; }
+static BOOL waitingForEvent;
+static void emit(int code) {
+    [events addObject:@(code)];
+    if (waitingForEvent && events.count == 1) {
+        [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+    }
+}
 
 @interface Canvas : NSView
 @end
@@ -50,18 +58,20 @@ static void emit(int code) { [events addObject:@(code)]; }
             return;
         }
         switch (e.keyCode) {
-            case kVK_Escape: emit(4); return;
+            case kVK_Escape: emit(28); return;
             case kVK_UpArrow: emit(6); return;
             case kVK_DownArrow: emit(7); return;
-            case kVK_Return: case kVK_ANSI_KeypadEnter: emit(cmd ? 9 : 8); return;
+            case kVK_Return: case kVK_ANSI_KeypadEnter: emit(cmd ? 9 : (e.modifierFlags & NSEventModifierFlagShift) ? 26 : 8); return;
             case kVK_Tab: emit((e.modifierFlags & NSEventModifierFlagShift) ? 22 : 10); return;
         }
         if (cmd) {
             NSText *editor = input.currentEditor;
             switch (e.keyCode) {
+                case kVK_ANSI_K: emit(27); return;
+                case kVK_ANSI_Y: emit(24); return;
                 case kVK_ANSI_R: emit(18); return;
                 case kVK_ANSI_A: [editor selectAll:nil]; return;
-                case kVK_ANSI_C: [editor copy:nil]; return;
+                case kVK_ANSI_C: if (e.modifierFlags & NSEventModifierFlagShift) emit(25); else [editor copy:nil]; return;
                 case kVK_ANSI_X: [editor cut:nil]; return;
                 case kVK_ANSI_V: [editor paste:nil]; return;
             }
@@ -122,22 +132,90 @@ static void catalog(void) {
 
 #import "Mark.h"
 
+static NSMutableDictionary<NSString *,NSView *> *controls;
+static NSMutableSet<NSString *> *unused;
+static NSScrollView *previewScroll;
+static NSImage *logo;
+static QLPreviewView *inspector;
+static BOOL inspecting;
+static void closeInspector(void) {
+    [inspector close];
+    [inspector removeFromSuperview];
+    inspector = nil;
+}
+
+void mac_inspect(SLICE(path)) {
+    inspecting = YES;
+    if (!inspector) {
+        inspector = [[QLPreviewView alloc] initWithFrame:NSMakeRect(317,154,345,292) style:QLPreviewViewStyleCompact];
+        [surface addSubview:inspector];
+    }
+    NSURL *url = [NSURL fileURLWithPath:STR(path)];
+    if (![inspector.previewItem isEqual:url]) inspector.previewItem = url;
+}
+
+@interface ActionMenu : NSObject
+@property NSInteger selected;
+@end
+@implementation ActionMenu
+- (void)pick:(NSMenuItem *)sender { self.selected = sender.tag; }
+@end
+
+uint64_t mac_menu(SLICE(items)) {
+    NSMenu *menu = [NSMenu new];
+    ActionMenu *handler = [ActionMenu new];
+    handler.selected = -1;
+    NSDictionary *shortcuts = @{@"Preview":@"y", @"Reveal in Finder":@"r", @"Copy Path":@"C", @"Use Plain Text":@"\r"};
+    for (NSString *label in [STR(items) componentsSeparatedByString:@"\n"]) {
+        NSMenuItem *item = [menu addItemWithTitle:label action:@selector(pick:) keyEquivalent:shortcuts[label] ?: @""];
+        item.target = handler;
+        item.tag = menu.numberOfItems-1;
+        if (IS(label,"Use Plain Text")) item.keyEquivalentModifierMask = NSEventModifierFlagShift;
+    }
+    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(418,448) inView:surface];
+    return handler.selected;
+}
+
+static id control(Class cls, NSRect rect) {
+    NSString *key = [NSString stringWithFormat:@"%@:%d,%d",NSStringFromClass(cls),(int)rect.origin.x,(int)rect.origin.y];
+    NSView *v = controls[key];
+    if (!v) {
+        v = cls == NSTextField.class ? [NSTextField labelWithString:@""] : [[cls alloc] initWithFrame:rect];
+        controls[key] = v;
+        [surface addSubview:v positioned:cls == NSView.class ? NSWindowBelow : NSWindowAbove relativeTo:nil];
+    }
+    [unused removeObject:key];
+    if (!NSEqualRects(v.frame,rect)) v.frame = rect;
+    return v;
+}
+
 static void imageAt(NSImage *image, NSRect rect) {
-    NSImageView *v = [[NSImageView alloc] initWithFrame:rect];
-    v.image = image;
-    v.imageScaling = NSImageScaleProportionallyUpOrDown;
-    [surface addSubview:v];
+    NSImageView *v = control(NSImageView.class, rect);
+    if (v.image != image) {
+        v.image = image;
+        v.imageScaling = NSImageScaleProportionallyUpOrDown;
+    }
 }
 
 static void label(NSString *text, NSRect rect, CGFloat size, NSString *style) {
-    NSTextField *v = [NSTextField labelWithString:text];
-    v.frame = rect;
-    v.font = [NSFont systemFontOfSize:size weight:IS(style,"selected") ? NSFontWeightSemibold : NSFontWeightMedium];
-    v.textColor = IS(style,"muted") ? [NSColor colorWithWhite:0.74 alpha:1] : IS(style,"action") ? [NSColor colorWithSRGBRed:1 green:.49 blue:.51 alpha:1] : NSColor.whiteColor;
-    if (IS(style,"action")) v.alignment = NSTextAlignmentRight;
-    v.lineBreakMode = ([text hasPrefix:@"/"] || [text containsString:@"›"]) ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail;
-    v.maximumNumberOfLines = 1;
-    [surface addSubview:v];
+    NSTextField *v = control(NSTextField.class,rect);
+    if (![v.stringValue isEqual:text]) v.stringValue = text;
+    NSFont *font = [NSFont systemFontOfSize:size weight:IS(style,"selected") ? NSFontWeightSemibold : NSFontWeightMedium];
+    if (![v.font isEqual:font]) v.font = font;
+    NSColor *color = IS(style,"muted") ? [NSColor colorWithWhite:0.74 alpha:1] : IS(style,"action") ? [NSColor colorWithSRGBRed:1 green:.49 blue:.51 alpha:1] : NSColor.whiteColor;
+    if (![v.textColor isEqual:color]) v.textColor = color;
+    NSTextAlignment alignment = IS(style,"action") ? NSTextAlignmentRight : NSTextAlignmentLeft;
+    if (v.alignment != alignment) v.alignment = alignment;
+    NSLineBreakMode mode = ([text hasPrefix:@"/"] || [text containsString:@"›"]) ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail;
+    if (v.lineBreakMode != mode) v.lineBreakMode = mode;
+    if (v.maximumNumberOfLines != 1) v.maximumNumberOfLines = 1;
+}
+
+void mac_finish(void) {
+    if (!inspecting && inspector) closeInspector();
+    for (NSString *key in unused) [controls[key] removeFromSuperview];
+    [controls removeObjectsForKeys:unused.allObjects];
+    [unused removeAllObjects];
 }
 
 void mac_label(SLICE(t), uint64_t x,uint64_t y,uint64_t width,uint64_t size,SLICE(style)) {
@@ -145,17 +223,20 @@ void mac_label(SLICE(t), uint64_t x,uint64_t y,uint64_t width,uint64_t size,SLIC
 }
 
 static void box(NSRect rect, NSColor *color, CGFloat radius) {
-    NSView *v = [[NSView alloc] initWithFrame:rect];
+    NSView *v = control(NSView.class,rect);
     v.wantsLayer = YES;
     v.layer.cornerRadius = radius;
     v.layer.backgroundColor = color.CGColor;
-    [surface addSubview:v];
+
 }
 
 void mac_frame(SLICE(title),SLICE(prompt),bool split) {
-    surface.subviews = @[];
-    input.placeholderAttributedString = [[NSAttributedString alloc] initWithString:STR(prompt) attributes:@{NSFontAttributeName:input.font, NSForegroundColorAttributeName:[NSColor colorWithWhite:0.68 alpha:1]}];
-    imageAt(flameMark(), NSMakeRect(24,21,35,35));
+    inspecting = NO;
+    [unused addObjectsFromArray:controls.allKeys];
+    [previewScroll removeFromSuperview];
+    previewScroll = nil;
+    if (![input.placeholderString isEqual:STR(prompt)]) input.placeholderAttributedString = [[NSAttributedString alloc] initWithString:STR(prompt) attributes:@{NSFontAttributeName:input.font, NSForegroundColorAttributeName:[NSColor colorWithWhite:0.68 alpha:1]}];
+    imageAt(logo, NSMakeRect(24,21,35,35));
     label(STR(title),NSMakeRect(550,29,104,23),14,@"action");
     NSColor *line = [NSColor colorWithWhite:1 alpha:0.13];
     box(NSMakeRect(21,74,638,1),line,0);
@@ -164,7 +245,7 @@ void mac_frame(SLICE(title),SLICE(prompt),bool split) {
 }
 
 void mac_row(uint64_t index,uint64_t y,uint64_t width,bool selected,SLICE(kind),SLICE(path),uint64_t clip,SLICE(title)) {
-    if (selected) box(NSMakeRect(12,y,width,44),[accent colorWithAlphaComponent:0.21],11);
+    box(NSMakeRect(12,y,width,44),selected ? [accent colorWithAlphaComponent:0.21] : NSColor.clearColor,11);
     NSString *type = STR(kind);
     NSImage *icon;
     if (IS(type,"Application") || IS(type,"File")) {
@@ -178,20 +259,26 @@ void mac_row(uint64_t index,uint64_t y,uint64_t width,bool selected,SLICE(kind),
     else if (IS(type,"Setting")) icon = [NSWorkspace.sharedWorkspace iconForFile:@"/System/Applications/System Settings.app"];
     else icon = [NSImage imageWithSystemSymbolName:clip ? @"doc.on.clipboard" : IS(type,"Google") ? @"globe" : @"text.quote" accessibilityDescription:type];
     imageAt(icon, NSMakeRect(26,y+7,30,30));
-    NSButton *button = [[NSButton alloc] initWithFrame:NSMakeRect(12,y,width,44)];
+    NSButton *button = control(NSButton.class, NSMakeRect(12,y,width,44));
     button.bordered = NO; button.transparent = YES;
     button.accessibilityLabel = STR(title);
     if (IS(type,"File")) {
         button.toolTip = [STR(path) stringByAbbreviatingWithTildeInPath];
         button.accessibilityHelp = button.toolTip;
+    } else if (button.toolTip) {
+        button.toolTip = nil;
+        button.accessibilityHelp = nil;
     }
     button.tag = 100 + index;
     button.target = panel;
     button.action = @selector(action:);
-    [surface addSubview:button];
+
 }
 
 static void setup(void) {
+    controls = [NSMutableDictionary new];
+    unused = [NSMutableSet new];
+    logo = flameMark();
     panel = [[Window alloc] initWithContentRect:NSMakeRect(0,0,680,514) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
     panel.opaque = NO; panel.backgroundColor = NSColor.clearColor; panel.hasShadow = YES;
     panel.hidesOnDeactivate = NO;
@@ -240,10 +327,16 @@ void mac_show(void) {
     [panel makeFirstResponder:input];
 }
 
+static void cancelSearch(void);
+
 void mac_hide(void) {
+    cancelSearch();
+    closeInspector();
     [panel orderOut:nil];
     input.stringValue = @"";
     surface.subviews = @[];
+    [controls removeAllObjects];
+    previewScroll = nil;
     if (NSApp.active && target && !target.terminated) [target activateWithOptions:0];
 }
 
@@ -307,7 +400,9 @@ uint64_t mac_event(void) {
     pool = objc_autoreleasePoolPush();
     [NSApp updateWindows];
     while (!events.count) @autoreleasepool {
-        NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate dateWithTimeIntervalSinceNow:.05] inMode:NSDefaultRunLoopMode dequeue:YES];
+        waitingForEvent = YES;
+        NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantFuture inMode:NSDefaultRunLoopMode dequeue:YES];
+        waitingForEvent = NO;
         if (e) [NSApp sendEvent:e];
     }
     NSNumber *first = events.firstObject;
@@ -315,41 +410,66 @@ uint64_t mac_event(void) {
     return first.unsignedLongLongValue;
 }
 
-bool mac_query(SLICE(q)) {
+static void cancelSearch(void) {
     if (queryToken) [NSNotificationCenter.defaultCenter removeObserver:queryToken];
     queryToken = nil;
-    [lookup stopQuery]; lookup = nil; files = @[];
+    NSMetadataQuery *old = lookup;
+    lookup = nil;
+    if (old) [searchQueue addOperationWithBlock:^{ [old stopQuery]; }];
+    files = @[];
+}
+
+static void scheduleSearch(NSString *query, BOOL prefix) {
+    if (!searchQueue) {
+        searchQueue = [NSOperationQueue new];
+        searchQueue.maxConcurrentOperationCount = 1;
+        searchQueue.qualityOfService = NSQualityOfServiceUserInitiated;
+    }
+    NSMetadataQuery *task = [NSMetadataQuery new];
+    lookup = task;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, prefix ? 25000000 : 55000000),dispatch_get_main_queue(),^{
+        if (lookup != task) return;
+        task.operationQueue = searchQueue;
+        task.notificationBatchingInterval = 0.02;
+        task.searchScopes = @[NSMetadataQueryUserHomeScope];
+        task.predicate = prefix ? [NSPredicate predicateWithFormat:@"%K BEGINSWITH[cd] %@",NSMetadataItemFSNameKey,query]
+                                : [NSPredicate predicateWithFormat:@"%K CONTAINS[cd] %@",NSMetadataItemFSNameKey,query];
+        queryToken = [NSNotificationCenter.defaultCenter addObserverForName:NSMetadataQueryDidFinishGatheringNotification object:task queue:searchQueue usingBlock:^(NSNotification *n) {
+            [task stopQuery];
+            NSMutableArray *paths = [NSMutableArray new];
+            for (NSUInteger i=0;i<MIN(2000,task.resultCount);i++) {
+                NSString *p = [[task resultAtIndex:i] valueForAttribute:NSMetadataItemPathKey];
+                if (included(p)) [paths addObject:p];
+            }
+            NSArray *sorted = [paths sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+                NSInteger left = a.pathComponents.count + 10 * ([a containsString:@"/dist/"] || [a containsString:@"/build/"]);
+                NSInteger right = b.pathComponents.count + 10 * ([b containsString:@"/dist/"] || [b containsString:@"/build/"]);
+                if (left != right) return left < right ? NSOrderedAscending : NSOrderedDescending;
+                return [a localizedStandardCompare:b];
+            }];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (lookup != task) return;
+                [NSNotificationCenter.defaultCenter removeObserver:queryToken];
+                queryToken = nil;
+                files = sorted;
+                lookup = nil;
+                if (prefix && sorted.count < 32) scheduleSearch(query, NO);
+                if (!lookup || sorted.count) emit(11);
+            });
+        }];
+        [searchQueue addOperationWithBlock:^{
+            if (![task startQuery]) dispatch_async(dispatch_get_main_queue(), ^{
+                if (lookup == task) { cancelSearch(); emit(11); }
+            });
+        }];
+    });
+}
+
+bool mac_query(SLICE(q)) {
+    cancelSearch();
     NSString *query = STR(q);
     if (!query.length) return false;
-    NSMetadataQuery *task = [NSMetadataQuery new];
-    task.notificationBatchingInterval = 0.02;
-    task.searchScopes = @[NSMetadataQueryUserHomeScope];
-    task.predicate = [NSPredicate predicateWithFormat:@"%K CONTAINS[cd] %@",NSMetadataItemFSNameKey,query];
-    lookup = task;
-
-    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    queryToken = [center addObserverForName:NSMetadataQueryDidFinishGatheringNotification object:task queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
-        if (task != lookup) return;
-        [NSNotificationCenter.defaultCenter removeObserver:queryToken]; queryToken = nil;
-        [task stopQuery];
-        NSMutableArray *paths = [NSMutableArray new];
-        for (NSUInteger i=0;i<MIN(2000,task.resultCount);i++) {
-            NSString *p = [[task resultAtIndex:i] valueForAttribute:NSMetadataItemPathKey];
-            if (included(p)) [paths addObject:p];
-        }
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
-        NSArray *sorted = [paths sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
-            NSInteger left = a.pathComponents.count + 10 * ([a containsString:@"/dist/"] || [a containsString:@"/build/"]);
-            NSInteger right = b.pathComponents.count + 10 * ([b containsString:@"/dist/"] || [b containsString:@"/build/"]);
-            if (left != right) return left < right ? NSOrderedAscending : NSOrderedDescending;
-            return [a localizedStandardCompare:b];
-        }];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (lookup == task) { files = sorted; lookup = nil; emit(11); }
-        });
-        });
-    }];
-    if (![task startQuery]) { [NSNotificationCenter.defaultCenter removeObserver:queryToken]; lookup = nil; return false; }
+    scheduleSearch(query, YES);
     return true;
 }
 
@@ -399,7 +519,17 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
 
 bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
     NSString *type = STR(k), *value = STR(v);
-    if (IS(type,"Reveal")) {
+    if (IS(type,"Copy Path") || IS(type,"Copy File") || IS(type,"Copy Only")) {
+        if (index) {
+            if (!restore(board(),clips[@(index)])) return false;
+            boardVersion = board().changeCount;
+            return true;
+        }
+        [board() clearContents];
+        if (IS(type,"Copy File")) return [board() writeObjects:@[[NSURL fileURLWithPath:value]]];
+        return [board() setString:value forType:NSPasteboardTypeString];
+    }
+    if (IS(type,"Reveal in Finder")) {
         target = nil;
         [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:value]]];
         return true;
@@ -428,10 +558,7 @@ bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
 }
 
 void mac_more(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        emit(21);
-        [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
-    });
+    dispatch_async(dispatch_get_main_queue(), ^{ emit(21); });
 }
 
 
@@ -439,4 +566,34 @@ void mac_summon(SLICE(query)) {
     @autoreleasepool {
         [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"local.chirag.Flame.Show" object:STR(query) userInfo:nil deliverImmediately:YES];
     }
+}
+
+static void *benchmarkPool;
+bool mac_prepare(void) {
+    benchmarkPool = objc_autoreleasePoolPush();
+    [NSApplication sharedApplication];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
+    events = [NSMutableArray new];
+    counts = [NSMutableDictionary new];
+    choices = [NSMutableDictionary new];
+    accent = NSColor.systemRedColor;
+    icons = [NSCache new];
+    setup();
+    catalog();
+    warmIndex();
+    double deadline = CACurrentMediaTime()+30;
+    while ((!warm || !apps) && CACurrentMediaTime() < deadline) {
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
+    }
+    return warm && apps;
+}
+
+void mac_fill(SLICE(q)) { input.stringValue = STR(q); }
+
+void mac_flush(void) {
+    [panel.contentView layoutSubtreeIfNeeded];
+    [panel.contentView displayIfNeeded];
+    [CATransaction flush];
+    objc_autoreleasePoolPop(benchmarkPool);
+    benchmarkPool = objc_autoreleasePoolPush();
 }

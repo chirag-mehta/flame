@@ -1,0 +1,54 @@
+namespace flame
+
+priv fn actions(row: ResultRow) -> str {
+    match row.kind {
+        "File" => "Open\nPreview\nReveal in Finder\nCopy Path\nCopy File"
+        "Application" => "Open\nReveal in Finder\nCopy Path"
+        "Clipboard" => "Use Clipboard Item\nUse Plain Text\nCopy Only\nRemove from History"
+        "Snippet" => "Use Snippet\nCopy Only"
+        _ => "Open"
+    }
+}
+
+priv fn run_action(mut s: State, action: str) needs { Mac } {
+    if s.cursor >= s.rows.len() { return }
+    let row = s.rows[s.cursor].clone()
+    if !actions(row).split("\n").contains(action) { return }
+    match action {
+        "Preview" => {
+            s.preview = !s.preview
+            s.navigated = true
+            draw(s)
+        }
+        "Remove from History" => {
+            let kept: Vec<Clip> = []
+            for clip in s.clips {
+                if clip.id != row.clip { kept.push(clip.clone()) }
+            }
+            Mac.discard(row.clip)
+            s.clips = kept
+            update(mut s, false)
+        }
+        "Open" | "Use Clipboard Item" | "Use Snippet" => choose(mut s, false)
+        _ => {
+            if Mac.run(action, row.value, row.clip) { hide(mut s) }
+        }
+    }
+}
+
+priv fn menu(mut s: State) needs { Mac } {
+    if s.cursor >= s.rows.len() { return }
+    let items = actions(s.rows[s.cursor])
+    let options = items.split("\n")
+    let selection = Mac.menu(items)
+    if selection < options.len() { run_action(mut s, options[selection]) }
+}
+
+test "file and clipboard actions stay separate" {
+    let file = ResultRow { kind: "File", title: "notes", value: "/tmp/notes" }
+    let clip = ResultRow { kind: "Clipboard", title: "text", value: "1", clip: 1 }
+    assert actions(file).contains("Preview")
+    assert !actions(clip).contains("Copy Path")
+    assert actions(clip).contains("Remove from History")
+    assert !actions(file).contains("Remove from History")
+}

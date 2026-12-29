@@ -21,3 +21,36 @@ priv fn benchmark() needs { std.sys.Stdio } fails { std.sys.IoError } {
     times.sort()
     std.sys.Stdio.write_out("500 rankings of 5000 synthetic names, 5 warmups, ${hits} total hits. Median ${times[249] / 1000} us, p95 ${times[474] / 1000} us.\n")?
 }
+
+priv fn report(name: str, mut times: Vec<u64>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    times.sort()
+    let n = times.len()
+    std.sys.Stdio.write_out("$name ($n) median ${times[(n - 1) / 2] / 1000} us, p95 ${times[(n * 95 - 1) / 100] / 1000} us.\n")?
+}
+
+priv fn bench_panel() needs { Mac, std.sys.Stdio } fails { std.sys.IoError } {
+    if !Mac.prepare() { std.sys.Stdio.eprintln("Catalog unavailable"); return }
+    let s = State { visible: true, catalog: load_index() }
+    while index_chunk(mut s.catalog) { Mac.flush() }
+    std.sys.Stdio.write_out("${s.catalog.paths.len()} entries. AppKit offscreen, 10 warmups.\n")?
+    let queries: Vec<str> = ["c", "cha", "chat", "a", "ass", "assets", "assets football", ".sql", "displays", "saf"]
+    let edits: Vec<u64> = []
+    let arrows: Vec<u64> = []
+    for i in 0..110 {
+        let q = queries[i % queries.len()]
+        let start = std.perf.now_ns()
+        Mac.fill(q)
+        edit(mut s)
+        Mac.flush()
+        if i >= 10 { edits.push(std.perf.now_ns() - start) }
+        if s.rows.len() > 1 {
+            let tick = std.perf.now_ns()
+            s.cursor = 1
+            draw(s)
+            Mac.flush()
+            if i >= 10 { arrows.push(std.perf.now_ns() - tick) }
+        }
+    }
+    report("Input to local panel update", mut edits)?
+    if !arrows.is_empty() { report("Selection update", mut arrows)? }
+}

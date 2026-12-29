@@ -73,3 +73,33 @@ test "snippet edits round trip without touching the real disk" {
         assert read_snippets("/s")?.is_empty()
     }
 }
+
+priv fn endings(items: Vec<Snippet>) -> str {
+    let keys = ""
+    for item in items {
+        if valid_trigger(item.key) { keys.push(item.key[item.key.len() - 1..]) }
+    }
+    keys
+}
+
+priv fn expansion(items: Vec<Snippet>, before: str) -> Option<Snippet> {
+    for item in items {
+        if matches(before, item.key) { return .Some(item.clone()) }
+    }
+    .None
+}
+
+test "hand off the full key and multiline replacement after dropping the caret buffer" {
+    let items: Vec<Snippet> = [Snippet { key: ":sig", text: "Thanks,\nSam" }]
+    assert endings(items) == "g"
+    let before = "Regards :sig"
+    let result = expansion(items, before)
+    before = ""
+    assert before.is_empty()
+    assert result.is_some()
+    if result is .Some(item) {
+        assert item.key == ":sig"
+        assert item.text == "Thanks,\nSam"
+    }
+    assert expansion(items, "host:sig").is_none()
+}

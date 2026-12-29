@@ -5,5 +5,5 @@ mkdir -p build
 blood test
 blood check
 blood lint
-clang -fobjc-arc -framework Cocoa -framework Carbon -framework QuartzCore -framework ApplicationServices tests/host.m -o build/host-test
+clang -fobjc-arc -framework Cocoa -framework Carbon -framework QuartzCore -framework Quartz -framework ApplicationServices tests/host.m -o build/host-test
 build/host-test

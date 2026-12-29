@@ -1,6 +1,11 @@
 namespace flame
 
 extern service Mac {
+    fn menu(items: [u8]) -> u64 = "mac_menu"
+    fn inspect(path: [u8]) = "mac_inspect"
+    fn prepare() -> bool = "mac_prepare"
+    fn fill(query: [u8]) = "mac_fill"
+    fn flush() = "mac_flush"
     fn summon(query: [u8]) = "mac_summon"
     fn start() = "mac_start"
     fn more() = "mac_more"
@@ -11,11 +16,13 @@ extern service Mac {
     fn hide() = "mac_hide"
     fn query(q: [u8]) -> bool = "mac_query"
     fn run(kind: [u8], value: [u8], index: u64) -> bool = "mac_run"
+    fn finish() = "mac_finish"
     fn frame(title: [u8], prompt: [u8], split: bool) = "mac_frame"
     fn label(text: [u8], x: u64, y: u64, width: u64, size: u64, style: [u8]) = "mac_label"
     fn row(index: u64, y: u64, width: u64, selected: bool, kind: [u8], path: [u8], clip: u64, title: [u8]) = "mac_row"
     fn preview(index: u64, text: [u8]) = "mac_preview"
-    fn watch(enabled: bool) = "mac_watch"
+    fn replace(key: [u8], text: [u8]) = "mac_replace"
+    fn watch(keys: [u8]) = "mac_watch"
     fn discard(index: u64) = "mac_discard"
 }
 
@@ -90,6 +97,7 @@ priv struct State {
     visible: bool = false
     waiting: bool = false
     paused: bool = false
+    preview: bool = false
     navigated: bool = false
     awaiting_enter: bool = false
     query: str = ""
@@ -159,6 +167,7 @@ priv fn update(mut s: State, preserve: bool) needs { Mac } {
 }
 
 priv fn edit(mut s: State) needs { Mac } {
+    s.preview = false
     s.navigated = false
     s.awaiting_enter = false
     s.query = read("query", 0)
@@ -171,6 +180,7 @@ priv fn edit(mut s: State) needs { Mac } {
 }
 
 priv fn show(mut s: State, mode: u64) needs { Mac } {
+    s.preview = false
     s.visible = true
     s.mode = mode
     s.cursor = 0
@@ -232,17 +242,20 @@ priv fn remember(mut s: State) needs { Mac } {
 
 priv fn expand(s: State) needs { Mac } {
     let before = read("before", 0)
-    for item in s.snippets {
-        if matches(before, item.key) {
-            let _ok = Mac.run("Expand", item.text, item.key.len())
-            return
-        }
+    if expansion(s.snippets, before) is .Some(item) {
+        Mac.replace(item.key, item.text)
+    } else {
+        Mac.replace("", "")
     }
 }
 
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     provide { std.sys.Host } {
         let args = std.os.args()
+        if args.len() == 2 && args[0] == "bench" && args[1] == "ui" {
+            provide { Mac } { bench_panel()? }
+            return 0
+        }
         if args.len() == 2 && args[0] == "search" {
             provide { Mac } { Mac.summon(args[1]) }
             return 0
@@ -264,6 +277,13 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
                     }
                     23 => show(mut s, 0)
                     4 => hide(mut s)
+                    24 => run_action(mut s, "Preview")
+                    25 => run_action(mut s, "Copy Path")
+                    26 => run_action(mut s, "Use Plain Text")
+                    27 => menu(mut s)
+                    28 => {
+                        if s.preview { s.preview = false; draw(s) } else { hide(mut s) }
+                    }
                     5 => edit(mut s)
                     6 | 7 => {
                         if !s.rows.is_empty() {
@@ -298,7 +318,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
                     12 => remember(mut s)
                     13 => {
                         s.snippets = read_snippets(path) ?? []
-                        Mac.watch(!s.snippets.is_empty())
+                        Mac.watch(endings(s.snippets))
                         if s.visible && s.mode == 2 { update(mut s, true) }
                     }
                     14 => expand(s)
@@ -307,14 +327,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
                         s.clips.clear()
                         if s.visible && s.mode == 1 { update(mut s, false) }
                     }
-                    18 => {
-                        if s.cursor < s.rows.len() {
-                            let row = s.rows[s.cursor]
-                            if (row.kind == "File" || row.kind == "Application") && Mac.run("Reveal", row.value, 0) {
-                                hide(mut s)
-                            }
-                        }
-                    }
+                    18 => run_action(mut s, "Reveal in Finder")
                     16 => s.paused = !s.paused
                     _ => {
                         if event >= 100 && event < 108 {

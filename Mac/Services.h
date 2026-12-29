@@ -84,6 +84,7 @@ void mac_preview(uint64_t index,SLICE(text)) {
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(320,140,327,290)];
     scroll.drawsBackground = NO; scroll.hasVerticalScroller = YES;
     scroll.documentView = v;
+    previewScroll = scroll;
     [surface addSubview:scroll];
 }
 
@@ -115,8 +116,10 @@ static void inspectCaret(pid_t pid) {
     if (suffix.length) emit(14);
 }
 
-void mac_watch(bool enabled) {
-    if (!enabled || !AXIsProcessTrusted()) {
+static NSString *endings;
+void mac_watch(SLICE(keys)) {
+    endings = STR(keys);
+    if (!endings.length || !AXIsProcessTrusted()) {
         if (monitor) [NSEvent removeMonitor:monitor];
         monitor = nil;
     } else if (!monitor) {
@@ -124,6 +127,7 @@ void mac_watch(bool enabled) {
             static NSUInteger sequence;
             NSUInteger generation = ++sequence;
             if (e.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagControl) || IsSecureEventInputEnabled()) return;
+            if (e.characters.length != 1 || ![endings containsString:e.characters]) return;
             pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW,30000000),dispatch_get_main_queue(),^{
                 if (generation == sequence && monitor) inspectCaret(pid);
@@ -139,22 +143,34 @@ static BOOL selectRange(CFRange range) {
     return err == kAXErrorSuccess;
 }
 
+static bool replaceKey(NSString *key, NSString *value) {
+    if (!field || !key.length) return false;
+    pid_t pid;
+    CFRange current;
+    Boolean editable = false;
+    id selection = attr(field,kAXSelectedTextRangeAttribute);
+    if (!selection || !AXValueGetValue((__bridge AXValueRef)selection,kAXValueCFRangeType,&current) ||
+        current.location != caret.location || current.length || caret.location < (CFIndex)key.length || IsSecureEventInputEnabled() ||
+        AXUIElementGetPid(field,&pid) || NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != pid ||
+        AXUIElementIsAttributeSettable(field,kAXSelectedTextAttribute,&editable) || !editable) return false;
+    if (!selectRange(CFRangeMake(caret.location-key.length,key.length))) return false;
+    BOOL ok = [attr(field,kAXSelectedTextAttribute) isEqual:key] &&
+        !AXUIElementSetAttributeValue(field,kAXSelectedTextAttribute,(__bridge CFStringRef)value);
+    if (!ok) selectRange(caret);
+    return ok;
+}
+
+void mac_replace(SLICE(key),SLICE(text)) {
+    if (keyLen) replaceKey(STR(key), STR(text));
+    if (field) CFRelease(field);
+    field = NULL;
+}
+
 static bool paste(NSString *type, NSString *value, uint64_t index) {
-    if (IS(type,"Expand")) {
-        pid_t pid;
-        CFRange current;
-        Boolean editable = false;
-        id selection = attr(field,kAXSelectedTextRangeAttribute);
-        if (!selection || !AXValueGetValue((__bridge AXValueRef)selection,kAXValueCFRangeType,&current) ||
-            current.location != caret.location || current.length || index > suffix.length || IsSecureEventInputEnabled() ||
-            AXUIElementGetPid(field,&pid) || NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != pid ||
-            AXUIElementIsAttributeSettable(field,kAXSelectedTextAttribute,&editable) || !editable) return false;
-        NSString *key = [suffix substringFromIndex:suffix.length-index];
-        if (!selectRange(CFRangeMake(caret.location-index,index))) return false;
-        BOOL ok = [attr(field,kAXSelectedTextAttribute) isEqual:key] &&
-            !AXUIElementSetAttributeValue(field,kAXSelectedTextAttribute,(__bridge CFStringRef)value);
-        if (!ok) selectRange(caret);
-        return ok;
+    if (IS(type,"Use Plain Text")) {
+        value = clips[@(index)][@"text"];
+        if (!value.length) { NSBeep(); return false; }
+        index = 0;
     }
     if (index) {
         if (!restore(board(),clips[@(index)])) return false;

@@ -14,7 +14,8 @@ test "scroll only when crossing a visible edge" {
 }
 
 priv fn draw(s: State) needs { Mac } {
-    let split = s.mode != 0
+    let inspect = s.preview && s.cursor < s.rows.len() && s.rows[s.cursor].kind == "File"
+    let split = s.mode != 0 || inspect
     let title = match s.mode { 0 => "Flame", 1 => "Clipboard", _ => "Snippets" }
     let prompt = match s.mode { 0 => "Search apps, files, or the web", 1 => "Find a copy", _ => "Find a snippet" }
     Mac.frame(title, prompt, split)
@@ -44,15 +45,23 @@ priv fn draw(s: State) needs { Mac } {
             else if s.mode == 2 { "No snippets yet" } else { "Indexing applications…" }
         Mac.label(message, 26, 104, width - 24, 14, "muted")
         if s.mode == 2 { Mac.preview(0, "Add a snippet from an AI app or Terminal.\n\nflame snippet set :hello 'Hello there!'") }
+    } else if inspect {
+        let row = s.rows[s.cursor]
+        Mac.label(row.title, 321, 96, 336, 16, "selected")
+        Mac.label(row.value, 321, 121, 336, 12, "muted")
+        Mac.inspect(row.value)
     } else if split {
         let row = s.rows[s.cursor]
         Mac.preview(row.clip, row.value)
     }
-    let detail = if s.cursor >= s.rows.len() { "Tab   Switch mode" }
-        else if split { "${s.cursor + 1} of ${s.rows.len()}     ·     Tab   Switch mode" }
-        else if s.rows[s.cursor].kind == "File" { "⌘R   Reveal in Finder     ·     Tab   Clipboard" }
+    let detail = if s.waiting && s.rows.is_empty() { "⌘↵   Search Google now" }
+        else if s.cursor >= s.rows.len() { "Tab   Switch mode" }
+        else if inspect { "Esc   Close preview      ·      ⌘K   Actions" }
+        else if split { "${s.cursor + 1} of ${s.rows.len()}     ·     ⌘K   Actions      ·      Tab   Switch mode" }
+        else if s.rows[s.cursor].kind == "File" { "⌘Y   Preview      ·      ⌘R   Reveal      ·      ⌘K   Actions" }
+        else if s.rows[s.cursor].kind == "Application" { "Tab   Clipboard      ·      ⌘K   Actions      ·      ⌘↵   Google" }
         else { "Tab   Clipboard      ·      ⌘↵   Google" }
-    let action = if s.rows.is_empty() { "" } else if split { if Mac.count("trusted") == 1 { "Paste   ↵" } else { "Copy   ↵" } }
+    let action = if s.rows.is_empty() { "" } else if s.mode != 0 { if Mac.count("trusted") == 1 { "Paste   ↵" } else { "Copy   ↵" } }
         else if !s.rows.is_empty() && s.rows[s.cursor].kind == "Google" { "Search   ↵" } else { "Open   ↵" }
     let footer = if !split && s.rows.len() > 8 {
         let count = if s.rows.len() == 32 { "32+" } else { "${s.rows.len()}" }
@@ -60,4 +69,5 @@ priv fn draw(s: State) needs { Mac } {
     } else { detail.clone() }
     Mac.label(footer, 25, 481, 505, 13, "muted")
     Mac.label(action, 544, 480, 110, 14, "action")
+    Mac.finish()
 }

@@ -11,23 +11,27 @@ A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experime
 | Tab / Shift Tab | Cycle through search, clipboard and snippets |
 | Up / Down | Change selection |
 | Return / Command 1 through 8 | Open or paste a visible result |
+| Command K | Show actions for the selected result |
+| Command Y | Toggle a file preview with Quick Look |
+| Command Shift C | Copy the file or application path |
+| Shift Return | Use a clipboard item's plain text when available |
 | Command R | Reveal a file or application in Finder |
 | Command Return | Search Google in the default browser |
-| Escape | Dismiss |
+| Escape | Close the preview, then dismiss the panel |
 
 The menu bar flame lists registered shortcuts. A missing shortcut label indicates that registration failed. Use the menu if another launcher owns a shortcut. Run the application after login to start it.
 
-Search for an app, a filename or one of the 30 [System Settings panes](settings.blood). Try `Displays`. For a common name like `assets`, add part of the parent path, as in `assets football`. Hover a file for its full location. Search shows up to 32 matches, eight at a time. Return on an unmatched search opens Google after Spotlight finishes. An early Return while the list is empty waits for results.
+Search for an app, a filename or one of the 30 [System Settings panes](settings.blood). Try `Displays`. For a common name like `assets`, add part of the parent path, as in `assets football`. Hover a file for its full location. Quick Look reads the selected file on demand. With the preview open, use the arrow keys to compare results. Search shows up to 32 matches, eight at a time. Return on an unmatched search opens Google after Spotlight finishes. An early Return while the list is empty waits for results.
 
 The home list uses macOS usage and recency estimates, app activations and launches through Flame. Choosing a result teaches Flame to prefer that path for the same query. Successful local choices, including the query and path, and usage counts persist in the app's local preferences. Web searches and clipboard history are not saved there.
 
 ## Clipboard and snippets
 
-Allow pasteboard access if macOS asks. Use the menu bar to pause or clear history. New copies are captured every 350 ms, so rapid successive copies can be missed. The session keeps up to 80 items, 64 MiB of representations, and roughly 24 hours. Rich formats and images are restored together. The receiving app chooses the format. A preview can show plain text even when the restored item has HTML. Concealed and transient types are skipped. Unmarked sensitive data can still be captured.
+Allow pasteboard access if macOS asks. Use the menu bar to pause or clear history. Command K lets you copy an item without pasting or remove just that item from history. New copies are captured every 350 ms, so rapid successive copies can be missed. The session keeps up to 80 items, 64 MiB of representations, and roughly 24 hours. Rich formats and images are restored together. The receiving app chooses the format. A preview can show plain text even when the restored item has HTML. Concealed and transient types are skipped. Unmarked sensitive data can still be captured.
 
 Select **Enable Accessibility** in the menu and grant Flame access in System Settings for automatic paste and expansion. Otherwise selecting a clip or snippet copies it for manual paste. Expansion needs a text control that supports macOS Accessibility text ranges and replacement. It avoids secure input and checks the selected text before replacing it. Unsupported editors can use the snippets list.
 
-With snippets configured and permission granted, a global key monitor schedules a check of up to 50 preceding characters at the caret. Flame does not write typed text to a log. Snippets are plain text in ~/Library/Application Support/Flame/snippets.json. Keep secrets out of them.
+With snippets configured and permission granted, a global key monitor checks up to 50 preceding characters at the caret when you type the last character of a configured trigger. Flame does not write typed text to a log. Snippets are plain text in ~/Library/Application Support/Flame/snippets.json. Keep secrets out of them.
 
 ```sh
 flame snippet set :linkedin 'https://www.linkedin.com/in/your-handle/'
@@ -39,7 +43,9 @@ The [agent skill](skills/flame/SKILL.md) lets a local AI app call these commands
 
 ## Indexing
 
-Flame reads Spotlight metadata for home-folder directories and recently used items, then asks Spotlight for up to 2,000 candidates for the first word of a live query. The background index also reads a local roots.txt file beside snippets.json. Add one absolute directory per line to cover projects that Spotlight misses. There are no preset personal paths in the repo. Scanning reads names, skips hidden paths, symlinks and [common build and dependency folders](projects.blood), and stops at 50,000 entries across all roots. The catalog refreshes every five minutes. Restart for immediate refresh. The live Spotlight search can still surface some build output.
+Flame ranks an in-memory catalog immediately. It includes installed apps, settings, home-folder directories and recently used items. After a 25 ms pause, a background Spotlight query looks for filenames starting with the first word. If fewer than 32 eligible paths come back, Flame schedules a broader substring search after another 55 ms. Each pass considers up to 2,000 candidates. A common prefix can therefore leave out substring matches outside the local catalog.
+
+The background index also reads a local roots.txt file beside snippets.json. Add one absolute directory per line to cover projects that Spotlight misses. There are no preset personal paths in the repo. Scanning reads names, skips hidden paths, symlinks and [common build and dependency folders](projects.blood), and stops at 50,000 entries across all roots. The catalog refreshes every five minutes. Restart for immediate refresh. The live Spotlight search can still surface some build output.
 
 ## Build
 
@@ -50,8 +56,9 @@ Tested on macOS 26 with Xcode and Blood 0.0.26. Install Blood from [Anomaly](htt
 ./build.sh
 open build/Flame.app
 build/Flame.app/Contents/MacOS/Flame bench
+build/Flame.app/Contents/MacOS/Flame bench ui
 ```
 
-The host checks use a private pasteboard and a real macOS Spotlight index. Use `blood test` for isolated logic tests. The build is ad hoc signed for local use. Quit the running copy before replacing it. Rebuilding can require granting Accessibility again.
+See [performance measurements](BLOOD.md#speed-and-coverage) for what each benchmark includes. The host checks use a private pasteboard and a real macOS Spotlight index. Use `blood test` for isolated logic tests. The build is ad hoc signed for local use. Quit the running copy before replacing it. Rebuilding can require granting Accessibility again.
 
 For a first installation, copy build/Flame.app to ~/Applications and link its Contents/MacOS/Flame executable as ~/.local/bin/flame. Link skills/flame into ~/.agents/skills for compatible agents. With the app running, `flame search Chat` opens a query via a local distributed notification. Do not use that command for private text.
