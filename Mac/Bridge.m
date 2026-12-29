@@ -413,6 +413,7 @@ uint64_t mac_event(void) {
     }
     NSNumber *first = events.firstObject;
     [events removeObjectAtIndex:0];
+    if (!first.unsignedLongLongValue && folderTask.running) [folderTask terminate];
     return first.unsignedLongLongValue;
 }
 
@@ -624,6 +625,7 @@ bool mac_prepare(bool personal) {
     while ((!spotlightPaths || !apps || (scanning && CACurrentMediaTime() < foldersDeadline)) && CACurrentMediaTime() < deadline) {
         [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
     }
+    if (folderTask.running) [folderTask terminate];
     return spotlightPaths && apps;
 }
 

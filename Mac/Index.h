@@ -7,10 +7,11 @@ static BOOL included(NSString *p) {
 static NSString *indexNotice;
 static NSString *missingRoot;
 static NSUInteger indexGeneration;
-static NSDictionary *projectNames(void) {
-    NSURL *binary = NSBundle.mainBundle.executableURL;
+static NSTask *folderTask;
+
+static NSDictionary *projectNames(NSTask *task) {
+    NSURL *binary = NSBundle.mainBundle.executableURL.URLByResolvingSymlinksInPath;
     if (!IS(binary.lastPathComponent,"Flame")) return nil;
-    NSTask *task = [NSTask new];
     task.executableURL = binary;
     task.arguments = @[@"index"];
     NSPipe *pipe = [NSPipe pipe];
@@ -33,10 +34,13 @@ static void publishIndex(void) {
 static void scanFolders(void) {
     if (scanning) { refreshRequested = YES; return; }
     scanning = YES;
+    NSTask *task = [NSTask new];
+    folderTask = task;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
-        NSDictionary *scan = projectNames();
+        NSDictionary *scan = projectNames(task);
         dispatch_async(dispatch_get_main_queue(), ^{
             scanning = NO;
+            folderTask = nil;
             missingRoot = [scan[@"unavailable"] firstObject];
             if (missingRoot) indexNotice = [NSString stringWithFormat:@"Check access to %@",missingRoot.lastPathComponent];
             else if (!scan) indexNotice = @"Folder scan failed";
