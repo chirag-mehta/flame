@@ -424,7 +424,24 @@ static void cancelSearch(void) {
     files = @[];
 }
 
-static void scheduleSearch(NSString *query, BOOL prefix) {
+static NSPredicate *filenameQuery(NSArray<NSString *> *terms, BOOL prefix) {
+    NSMutableArray *predicates = [NSMutableArray new];
+    BOOL hasLongTerm = NO;
+    for (NSString *term in terms) if (term.length > 1) hasLongTerm = YES;
+    for (NSString *term in terms) {
+        if (term.length == 1 && hasLongTerm) continue;
+        [predicates addObject:prefix ? [NSPredicate predicateWithFormat:@"%K BEGINSWITH[cd] %@",NSMetadataItemFSNameKey,term]
+                                     : [NSPredicate predicateWithFormat:@"%K CONTAINS[cd] %@",NSMetadataItemFSNameKey,term]];
+        if (predicates.count == 8) break;
+    }
+    NSPredicate *predicate = predicates.firstObject;
+    for (NSUInteger i=1; i<predicates.count; i++) {
+        predicate = [NSCompoundPredicate orPredicateWithSubpredicates:@[predicate,predicates[i]]];
+    }
+    return predicate;
+}
+
+static void scheduleSearch(NSArray<NSString *> *terms, BOOL prefix) {
     if (!searchQueue) {
         searchQueue = [NSOperationQueue new];
         searchQueue.maxConcurrentOperationCount = 1;
@@ -437,14 +454,20 @@ static void scheduleSearch(NSString *query, BOOL prefix) {
         task.operationQueue = searchQueue;
         task.notificationBatchingInterval = 0.02;
         task.searchScopes = @[NSMetadataQueryUserHomeScope];
-        task.predicate = prefix ? [NSPredicate predicateWithFormat:@"%K BEGINSWITH[cd] %@",NSMetadataItemFSNameKey,query]
-                                : [NSPredicate predicateWithFormat:@"%K CONTAINS[cd] %@",NSMetadataItemFSNameKey,query];
+        task.predicate = filenameQuery(terms,prefix);
         queryToken = [NSNotificationCenter.defaultCenter addObserverForName:NSMetadataQueryDidFinishGatheringNotification object:task queue:searchQueue usingBlock:^(NSNotification *n) {
             [task stopQuery];
             NSMutableArray *paths = [NSMutableArray new];
             for (NSUInteger i=0;i<MIN(2000,task.resultCount);i++) {
                 NSString *p = [[task resultAtIndex:i] valueForAttribute:NSMetadataItemPathKey];
-                if (included(p)) [paths addObject:p];
+                if (!included(p)) continue;
+                BOOL relevant = YES;
+                if (terms.count > 1) {
+                    for (NSString *term in terms) {
+                        if (![p localizedStandardContainsString:term]) { relevant = NO; break; }
+                    }
+                }
+                if (relevant) [paths addObject:p];
             }
             NSArray *sorted = [paths sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
                 NSInteger left = a.pathComponents.count + 10 * ([a containsString:@"/dist/"] || [a containsString:@"/build/"]);
@@ -456,9 +479,12 @@ static void scheduleSearch(NSString *query, BOOL prefix) {
                 if (lookup != task) return;
                 [NSNotificationCenter.defaultCenter removeObserver:queryToken];
                 queryToken = nil;
-                files = sorted;
+                NSMutableOrderedSet *combined = [NSMutableOrderedSet orderedSet];
+                if (!prefix) [combined addObjectsFromArray:files];
+                [combined addObjectsFromArray:sorted];
+                files = combined.array;
                 lookup = nil;
-                if (prefix && sorted.count < 32) scheduleSearch(query, NO);
+                if (prefix && (sorted.count < 32 || terms.count > 1 || terms.firstObject.length >= 3)) scheduleSearch(terms, NO);
                 if (!lookup || sorted.count) emit(11);
             });
         }];
@@ -474,7 +500,7 @@ bool mac_query(SLICE(q)) {
     cancelSearch();
     NSString *query = STR(q);
     if (!query.length) return false;
-    scheduleSearch(query, YES);
+    scheduleSearch([query componentsSeparatedByString:@" "], YES);
     return true;
 }
 

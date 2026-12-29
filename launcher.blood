@@ -183,8 +183,7 @@ priv fn edit(mut s: State) needs { Mac } {
     s.query = read("query", 0)
     s.raw = read("raw", 0)
     if s.query == "wi-fi" { s.query = "wifi" }
-    let words = s.raw.split(" ")
-    s.waiting = s.mode == 0 && Mac.query(if words.is_empty() { "" } else { words[0].clone() })
+    s.waiting = s.mode == 0 && Mac.query(std.text.join(search_terms(s.raw), " "))
 
     update(mut s, false)
 }
@@ -329,7 +328,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
                         merge_files(mut s)
                         if s.visible && s.mode == 0 {
                             update(mut s, true)
-                            if s.awaiting_enter && !s.waiting { choose(mut s, false) }
+                            if s.awaiting_enter && (!s.waiting || !s.rows.is_empty()) { choose(mut s, false) }
                         }
                     }
                     12 => remember(mut s)

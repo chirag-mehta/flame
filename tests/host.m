@@ -27,6 +27,14 @@ int main(void) {
         events = [NSMutableArray new];
         accent = NSColor.redColor;
         verifyCopy();
+        NSDictionary *item = @{NSMetadataItemFSNameKey: @"Assets"};
+        assert([filenameQuery(@[@"studio", @"assets"], YES) evaluateWithObject:item]);
+        assert([filenameQuery(@[@"assets", @"studio"], YES) evaluateWithObject:item]);
+        NSDictionary *compound = @{NSMetadataItemFSNameKey: @"studio-site-assets"};
+        assert(![filenameQuery(@[@"assets"], YES) evaluateWithObject:compound]);
+        assert([filenameQuery(@[@"assets"], NO) evaluateWithObject:compound]);
+        assert(!included(@"/code/node_modules/pkg/assets"));
+        assert(!included(@"/code/.cache/assets"));
         catalog();
         double boot = CACurrentMediaTime();
         while (!apps && CACurrentMediaTime()-boot < 8) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
@@ -44,7 +52,7 @@ int main(void) {
         while (!warm && CACurrentMediaTime()-start < 30) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
         printf("Warm index: %lu entries, %lu assets in %.2f seconds\n",warm.count,[warm filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF ENDSWITH[cd] %@",@"/assets"]].count,CACurrentMediaTime()-start);
         assert(warm.count > 0);
-        for (NSString *term in @[@"assets", @"saf", @"zzzz-flamenomatch-78787", @"assets"]) {
+        for (NSString *term in @[@"assets", @"saf", @"zzzz-flamenomatch-78787", @"assets", @"project assets", @"assets project", @"project public assets"]) {
             double t = CACurrentMediaTime();
             assert(mac_query((const uint8_t *)term.UTF8String,strlen(term.UTF8String)));
             while (lookup && CACurrentMediaTime()-t < 6) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
