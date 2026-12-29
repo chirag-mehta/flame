@@ -36,10 +36,10 @@ Both apps were running. After a warmup pair, 20 pairs alternated which app opene
 
 | Offscreen panel | Earlier median / p95 | Current median / p95 |
 | --- | ---: | ---: |
-| Local search and panel update | 17.95 / 23.14 ms | 7.09 / 11.54 ms |
-| Change selection | 15.20 / 18.20 ms | 0.65 / 0.82 ms |
+| Local search and panel update | 17.95 / 23.14 ms | 6.71 / 10.97 ms |
+| Change selection | 15.20 / 18.20 ms | 0.60 / 0.75 ms |
 
-Run `flame bench ui` with a local build. The [benchmark](bench.blood) warms the real catalog, starts with empty query preferences, then rotates through ten inputs including `chat`, `assets football` and `displays`. After ten warmups, the current run measured 100 edits and 80 moves from the first to the second result across 30,351 catalog entries. Times start at programmatic input or selection change and include Blood ranking for edits, AppKit layout and a Core Animation flush. They exclude physical key delivery, onscreen presentation and asynchronous Spotlight results. Reusing controls and moving Spotlight work off the main thread reduced the cost. These numbers cannot be compared directly to launcher opening time.
+Run `flame bench ui` with a local build. The [benchmark](bench.blood) warms the real catalog, starts with empty query preferences, then rotates through ten inputs including `chat`, `assets football` and `displays`. After ten warmups, the current run measured 100 edits and 80 moves from the first to the second result across 30,750 catalog entries. Times start at programmatic input or selection change and include Blood ranking for edits, AppKit layout and a Core Animation flush. They exclude physical key delivery, onscreen presentation and asynchronous Spotlight results. Reusing controls and moving Spotlight work off the main thread reduced the cost. These numbers cannot be compared directly to launcher opening time.
 
 ### Search and indexing
 
@@ -48,10 +48,18 @@ Run `flame bench ui` with a local build. The [benchmark](bench.blood) warms the 
 | `flame bench` | 72 µs median, 140 µs p95 | 500 timed rankings of 5,000 synthetic names, after five warmups, top eight. Excludes UI, Spotlight, directory reads and app startup. |
 | Native app catalog | 150 apps in 153 ms | One background scan including metadata for ranking. |
 | Initial substring search plus filtering and sorting | 396 to 537 ms | Four initial searches including one miss. This is why local results render first. |
-| Prefix-first Spotlight lookup | 95.8, 109.8, 580.1 and 90.7 ms | Same sequence of `assets`, `saf`, a miss and `assets`. The prefix pass returned 42 and 57 paths versus 114 and 380 with substring search. The miss paid for both passes. |
+| Earlier prefix-only fast path | 95.8, 109.8, 580.1 and 90.7 ms | Same sequence of `assets`, `saf`, a miss and `assets`. The prefix pass returned 42 and 57 paths versus 114 and 380 with substring search. The miss paid for both passes. |
+| Combined prefix and substring search | 580, 607, 522 and 566 ms | Same queries, measured through both passes. The two successful queries now include 114 and 380 total matches again. The UI can display local and prefix results before the second pass finishes. |
 | Spotlight warm-up | 25,927 paths in 1.89 s | Background metadata fetch for recent items and folders before the project supplement. |
 | Filename audit | 4,089 of 4,238 sampled files found via metadata queries | Four local project folders after exclusions. All 149 misses were SQL. Three exact queries also missed. This does not establish why a particular Alfred query failed. |
 | Project supplement | 4,496 unique files and directories | All 149 missed SQL files were present. The sample mixed source folders and personal projects. No content indexing. |
+
+### Search regression checks
+
+1. Run `./test.sh` for Blood and native checks. The 30,000-entry test puts a user folder last behind 5,000 duplicate names. Tests also cover remembered choices, generated files, reversed terms, app ranking and incomplete folder scans.
+2. Run `./build.sh && tests/search.sh`. This launches the built executable through a symlink with a temporary configuration. It checks five queries before and after Spotlight, including a selected folder, 40 competing paths, a missing root and a nested SQL file.
+3. Verify the installed app separately. A terminal can have access to more locations than a Finder-launched app. Save a folder with Command Shift F. Try its name alone, both orders of the parent and name, partial words and a slash. Check the location on the first row, move down and let Spotlight finish. The selection should stay on the same path if it remains in the results.
+4. On the test Mac, the installed app originally missed the target in all three visible searches. After the fix, a separate Launch Services run of the installed executable ranked the saved folder first for six variants, both locally and after Spotlight. That check ran while folder access was pending. It did not exercise opening the folder or reading its contents.
 
 The next comparison should time the same queries from keypress to the first visible correct result in both launchers. Measure memory over a normal day. Test a long-running catalog with deletions, external drives and cloud placeholders. Screen-reader behavior and non-Latin input need dedicated checks.
 

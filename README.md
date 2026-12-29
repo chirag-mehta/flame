@@ -14,6 +14,7 @@ A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experime
 | Command K | Show actions for the selected result |
 | Command Y | Toggle a file preview with Quick Look |
 | Command Shift C | Copy the file or application path |
+| Command Shift F | Add a folder to search |
 | Shift Return | Use a clipboard item's plain text when available |
 | Command R | Reveal a file or application in Finder |
 | Command Return | Search Google in the default browser |
@@ -21,7 +22,7 @@ A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experime
 
 The menu bar flame lists registered shortcuts. A missing shortcut label indicates that registration failed. Use the menu if another launcher owns a shortcut. Run the application after login to start it.
 
-Search for an app, a filename or one of the 30 [System Settings panes](settings.blood). Try `Displays`. For a common name like `assets`, add part of the parent path, as in `assets football`. Hover a file for its full location. Quick Look reads the selected file on demand. With the preview open, use the arrow keys to compare results. Search shows up to 32 matches, eight at a time. Return on an unmatched search opens Google after Spotlight finishes. An early Return while the list is empty waits for results.
+Search for an app, a filename or one of the 30 [System Settings panes](settings.blood). Try `Displays`. For a common name like `assets`, try `studio assets`, `assets studio` or `studio/assets`. At least one term must match the name. The other terms can match anywhere in the path. A direct parent match gets priority. Generated copies rank lower unless requested explicitly, as in `dist assets`. Hover a file for its full location. Quick Look reads the selected file on demand. With the preview open, use the arrow keys to compare results. Search shows up to 32 matches, eight at a time. Return on an unmatched search opens Google after Spotlight finishes. An early Return while the list is empty waits for results.
 
 The home list uses macOS usage and recency estimates, app activations and launches through Flame. Choosing a result teaches Flame to prefer that path for the same query. Successful local choices, including the query and path, and usage counts persist in the app's local preferences. Web searches and clipboard history are not saved there.
 
@@ -43,9 +44,11 @@ The [agent skill](skills/flame/SKILL.md) lets a local AI app call these commands
 
 ## Indexing
 
-Flame ranks an in-memory catalog immediately. It includes installed apps, settings, home-folder directories and recently used items. After a 25 ms pause, a background Spotlight query looks for filenames starting with the first word. If fewer than 32 eligible paths come back, Flame schedules a broader substring search after another 55 ms. Each pass considers up to 2,000 candidates. A common prefix can therefore leave out substring matches outside the local catalog.
+Use **Command Shift F** or **Add Search Folder** in the menu bar. Each folder becomes a shortcut labeled **Saved folder**. The shortcut uses the path you saved, so it can appear before scanning finishes and can outlive a moved or deleted folder. To remove one, delete its line in `~/Library/Application Support/Flame/roots.txt` and choose **Refresh Index**. There are no preset personal paths in this repository.
 
-The background index also reads a local roots.txt file beside snippets.json. Add one absolute directory per line to cover projects that Spotlight misses. There are no preset personal paths in the repo. Scanning reads names, skips hidden paths, symlinks and [common build and dependency folders](projects.blood), and stops at 50,000 entries across all roots. The catalog refreshes every five minutes. Restart for immediate refresh. The live Spotlight search can still surface some build output.
+- **Local results.** Flame ranks installed apps, settings, saved folders and the available catalog immediately. A background scan reads names under saved folders, skipping hidden entries, symlinks and [common build and dependency folders](projects.blood). The budget is 50,000 entries plus any remaining configured roots. The menu and search footer report a missing root or a scan that hits the limit.
+- **Access.** macOS may ask to let Flame read a selected location. If a folder is unavailable, check Files & Folders in System Settings, then select it again in Flame. A pending permission decision can delay the direct scan. Saved shortcuts and the separate Spotlight catalog still work. The catalog refreshes every five minutes.
+- **Live results.** After 25 ms, Spotlight looks for filename prefixes using up to eight terms. The next pass checks substrings after another 55 ms for multiword queries, terms of three or more characters, or fewer than 32 eligible prefix results. Each pass considers up to 2,000 candidates. The file ranker combines both passes with local matches and keeps up to 32. Very broad queries can still miss items outside the local catalog.
 
 ## Build
 
@@ -54,6 +57,7 @@ Tested on macOS 26 with Xcode and Blood 0.0.26. Install Blood from [Anomaly](htt
 ```sh
 ./test.sh
 ./build.sh
+tests/search.sh
 open build/Flame.app
 build/Flame.app/Contents/MacOS/Flame bench
 build/Flame.app/Contents/MacOS/Flame bench ui
@@ -65,4 +69,4 @@ For a first installation, copy build/Flame.app to ~/Applications and link its Co
 
 ## Diagnose a missing result
 
-Run `flame results 'project assets' 'assets project'` to see one JSON object per query. Compare `local` with `settled` after Spotlight finishes. This uses the real catalog and ranking without opening anything, recording a choice or searching the web. Paths and query text appear in the output. The command runs under your terminal's permissions, which may differ from the installed app's access to Documents, Desktop and Downloads.
+Run `flame index` for paths, unavailable roots and the scan limit flag. Run `flame results 'project assets' 'assets project'` to see one JSON object per query. Compare `local` with `settled` after Spotlight finishes. This uses the real catalog and ranking without opening anything, recording a choice or searching the web. Paths and query text appear in the output. The command runs under your terminal's permissions, which may differ from the installed app's access to Documents, Desktop and Downloads.
