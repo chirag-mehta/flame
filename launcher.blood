@@ -1,0 +1,330 @@
+namespace flame
+
+extern service Mac {
+    fn summon(query: [u8]) = "mac_summon"
+    fn start() = "mac_start"
+    fn more() = "mac_more"
+    fn event() -> u64 = "mac_event"
+    fn read(field: [u8], index: u64, mut data: [u8]) -> u64 = "mac_read"
+    fn count(field: [u8]) -> u64 = "mac_count"
+    fn show() = "mac_show"
+    fn hide() = "mac_hide"
+    fn query(q: [u8]) -> bool = "mac_query"
+    fn run(kind: [u8], value: [u8], index: u64) -> bool = "mac_run"
+    fn frame(title: [u8], prompt: [u8], split: bool) = "mac_frame"
+    fn label(text: [u8], x: u64, y: u64, width: u64, size: u64, style: [u8]) = "mac_label"
+    fn row(index: u64, y: u64, width: u64, selected: bool, kind: [u8], path: [u8], clip: u64, title: [u8]) = "mac_row"
+    fn preview(index: u64, text: [u8]) = "mac_preview"
+    fn watch(enabled: bool) = "mac_watch"
+    fn discard(index: u64) = "mac_discard"
+}
+
+priv fn read(field: str, index: u64) -> str needs { Mac } {
+    let buf = Vec.filled<u8>(8192, 0)
+    let n = Mac.read(field, index, mut buf.items.slice_mut(0, 8192))
+    std.bytes.to_str(buf.view_of()[0..n]) ?? ""
+}
+
+priv struct ResultRow {
+    kind: str
+    title: str
+    value: str
+    clip: u64 = 0
+}
+
+priv struct Clip {
+    id: u64
+    size: u64
+    created: u64
+    title: str
+}
+
+priv struct Catalog {
+    paths: Vec<str> = []
+    names: Vec<u8> = []
+    ends: Vec<u64> = []
+    uses: Vec<u64> = []
+    apps: u64 = 0
+    installed: u64 = 0
+    panes: Vec<str> = []
+    known: Set<str> = Set.new()
+    warm_offset: u64 = 0
+}
+
+priv fn load_index() -> Catalog needs { Mac } {
+    let catalog = Catalog {}
+    let apps = Mac.count("apps")
+    catalog.installed = apps
+    for i in 0..apps {
+        index_name(mut catalog, read("path", i), read("name", i))
+    }
+    for setting in settings() {
+        let pair = setting.split("|")
+        catalog.panes.push(pair[0].clone())
+        index_name(mut catalog, "x-apple.systempreferences:com.apple.${pair[1]}", pair[0].lower().replace("wi-fi", "wifi"))
+    }
+    catalog.apps = catalog.paths.len()
+    catalog
+}
+
+priv fn index_name(mut catalog: Catalog, path: str, name: str) needs { Mac } {
+    if path.is_empty() || !catalog.known.insert(path.clone()) { return }
+    for j in 0..name.len() { catalog.names.push(name.byte(j)) }
+    catalog.ends.push(catalog.names.len())
+    catalog.paths.push(path.clone())
+    catalog.uses.push(Mac.count(path))
+}
+
+priv fn index_chunk(mut catalog: Catalog) -> bool needs { Mac } {
+    let total = Mac.count("warm")
+    let end = std.num.min(catalog.warm_offset + 400, total)
+    for i in catalog.warm_offset..end {
+        index_name(mut catalog, read("warm", i), read("warmName", i))
+    }
+    catalog.warm_offset = end
+    end < total
+}
+
+priv struct State {
+    mode: u64 = 0
+    visible: bool = false
+    waiting: bool = false
+    paused: bool = false
+    navigated: bool = false
+    awaiting_enter: bool = false
+    query: str = ""
+    raw: str = ""
+    cursor: u64 = 0
+    offset: u64 = 0
+    rows: Vec<ResultRow> = []
+    catalog: Catalog
+    clips: Vec<Clip> = []
+    snippets: Vec<Snippet> = []
+}
+
+priv fn search(mut s: State) needs { Mac } {
+    let limit: u64 = if s.query.is_empty() { 8 } else { 32 }
+    let top = Vec.filled<u64>(limit, 0)
+    let preferred = read("preferred", 0)
+    let count = if s.query.is_empty() {
+        let n = s.catalog.installed
+        rank(s.catalog.names, s.catalog.ends.view_of()[0..n], s.catalog.uses.view_of()[0..n], n, s.query, s.catalog.paths, preferred, mut top.items.slice_mut(0, limit))
+    } else {
+        rank(s.catalog.names, s.catalog.ends, s.catalog.uses, s.catalog.apps, s.query, s.catalog.paths, preferred, mut top.items.slice_mut(0, limit))
+    }
+    for i in 0..count {
+        let index = top[i]
+        let path = s.catalog.paths[index].clone()
+        if index >= s.catalog.apps && Mac.count("exists $path") == 0 { continue }
+        let pane = index >= s.catalog.installed && index < s.catalog.apps
+        s.rows.push(ResultRow {
+            kind: if pane { "Setting" } else if index < s.catalog.installed { "Application" } else { "File" }
+            title: if pane { s.catalog.panes[index - s.catalog.installed].clone() }
+                else if index < s.catalog.installed { read("title", index) }
+                else { std.path.file_name_in(.Posix, path) ?? path.clone() }
+            value: path
+        })
+    }
+    if google(s.query, s.rows.len(), s.waiting) {
+        s.rows.push(ResultRow { kind: "Google", title: "Search Google for “${s.raw}”", value: s.raw.clone() })
+    }
+}
+
+priv fn update(mut s: State, preserve: bool) needs { Mac } {
+    let old = if preserve && (s.navigated || s.mode != 0) && s.cursor < s.rows.len() { s.rows[s.cursor].value.clone() } else { "" }
+    s.rows.clear()
+    s.cursor = 0
+    if s.mode == 0 {
+        search(mut s)
+    } else if s.mode == 1 {
+        for clip in s.clips {
+            if s.query.is_empty() || clip.title.lower().contains(s.query) {
+                s.rows.push(ResultRow { kind: "Clipboard", title: clip.title.clone(), value: "${clip.id}", clip: clip.id })
+            }
+        }
+    } else {
+        for item in s.snippets {
+            if s.query.is_empty() || item.key.lower().contains(s.query) || item.text.lower().contains(s.query) {
+                s.rows.push(ResultRow { kind: "Snippet", title: item.key.clone(), value: item.text.clone() })
+            }
+        }
+    }
+    if !old.is_empty() {
+        for i in 0..s.rows.len() {
+            if s.rows[i].value == old { s.cursor = i; break }
+        }
+    }
+    s.offset = scroll(s.cursor, s.offset, s.rows.len())
+    draw(s)
+}
+
+priv fn edit(mut s: State) needs { Mac } {
+    s.navigated = false
+    s.awaiting_enter = false
+    s.query = read("query", 0)
+    s.raw = read("raw", 0)
+    if s.query == "wi-fi" { s.query = "wifi" }
+    let words = s.raw.split(" ")
+    s.waiting = s.mode == 0 && Mac.query(if words.is_empty() { "" } else { words[0].clone() })
+
+    update(mut s, false)
+}
+
+priv fn show(mut s: State, mode: u64) needs { Mac } {
+    s.visible = true
+    s.mode = mode
+    s.cursor = 0
+    if mode == 0 {
+        for i in 0..s.catalog.installed {
+            s.catalog.uses[i] = Mac.count(s.catalog.paths[i])
+        }
+    }
+    Mac.show()
+    edit(mut s)
+}
+
+priv fn hide(mut s: State) needs { Mac } {
+    s.awaiting_enter = false
+    s.visible = false
+    s.rows.clear()
+    Mac.hide()
+}
+
+priv fn choose(mut s: State, web: bool) needs { Mac } {
+    if s.mode == 0 && s.waiting && s.rows.is_empty() && !web { s.awaiting_enter = true; return }
+    s.awaiting_enter = false
+    if web && s.mode == 0 && !s.raw.is_empty() {
+        if Mac.run("Google", s.raw, 0) { hide(mut s) }
+    } else if s.cursor < s.rows.len() {
+        let row = s.rows[s.cursor]
+        if Mac.run(row.kind, row.value, row.clip) {
+            if row.kind == "Application" || row.kind == "File" || row.kind == "Setting" {
+                for i in 0..s.catalog.paths.len() {
+                    if s.catalog.paths[i] == row.value { s.catalog.uses[i] += 1; break }
+                }
+            }
+            hide(mut s)
+        }
+    }
+}
+
+priv fn remember(mut s: State) needs { Mac } {
+    let now = Mac.count("time")
+    let id = Mac.count("clip")
+    if id > 0 && !s.paused {
+        let clip = Clip { id: id, size: Mac.count("size"), created: now, title: read("clip", id) }
+        s.clips.insert(0, clip) ?? return
+    }
+    let size: u64 = 0
+    let keep: u64 = 0
+    for clip in s.clips {
+        size += clip.size
+        if !keep_history(keep + 1, size, now - std.num.min(now, clip.created)) { break }
+        keep += 1
+    }
+    let changed = keep < s.clips.len() || id > 0
+    while s.clips.len() > keep {
+        let removed = s.clips.pop() ?? break
+        Mac.discard(removed.id)
+    }
+    if changed && s.visible && s.mode == 1 { update(mut s, true) }
+}
+
+priv fn expand(s: State) needs { Mac } {
+    let before = read("before", 0)
+    for item in s.snippets {
+        if matches(before, item.key) {
+            let _ok = Mac.run("Expand", item.text, item.key.len())
+            return
+        }
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 2 && args[0] == "search" {
+            provide { Mac } { Mac.summon(args[1]) }
+            return 0
+        }
+        if args.len() == 1 && args[0] == "--scan" { scan(std.sys.Env.var("HOME") ?? "")?; return 0 }
+        if args.len() == 1 && args[0] == "bench" { benchmark()?; return 0 }
+        if args.len() > 0 && !args[0].starts_with("-psn") { return cli(args)? }
+        let home = std.sys.Env.var("HOME") ?? ""
+        let path = "$home/Library/Application Support/Flame/snippets.json"
+        provide { Mac } {
+            Mac.start()
+            let s = State { catalog: load_index() }
+            loop {
+                let event = Mac.event()
+                match event {
+                    0 => break
+                    1 | 2 | 3 => {
+                        if s.visible && s.mode + 1 == event { hide(mut s) } else { show(mut s, event - 1) }
+                    }
+                    23 => show(mut s, 0)
+                    4 => hide(mut s)
+                    5 => edit(mut s)
+                    6 | 7 => {
+                        if !s.rows.is_empty() {
+                            s.navigated = true
+                            let n = s.rows.len()
+                            s.cursor = (s.cursor + (if event == 6 { n - 1 } else { 1 })) % n
+                            s.offset = scroll(s.cursor, s.offset, n)
+                            draw(s)
+                        }
+                    }
+                    8 | 9 => choose(mut s, event == 9)
+                    10 => show(mut s, (s.mode + 1) % 3)
+                    22 => show(mut s, (s.mode + 2) % 3)
+                    19 | 20 | 21 => {
+                        if event == 20 { s.catalog = load_index() }
+                        if event == 19 { s.catalog.warm_offset = 0 }
+                        let pending = index_chunk(mut s.catalog)
+                        if pending { Mac.more() }
+                        if s.visible && s.mode == 0 && (!pending || event == 20) { update(mut s, true) }
+                    }
+                    11 => {
+                        let apps = Mac.count("apps")
+                        for i in apps..(apps + Mac.count("files")) {
+                            index_name(mut s.catalog, read("path", i), read("name", i))
+                        }
+                        s.waiting = Mac.count("waiting") > 0
+                        if s.visible && s.mode == 0 {
+                            update(mut s, true)
+                            if s.awaiting_enter && !s.waiting { choose(mut s, false) }
+                        }
+                    }
+                    12 => remember(mut s)
+                    13 => {
+                        s.snippets = read_snippets(path) ?? []
+                        Mac.watch(!s.snippets.is_empty())
+                        if s.visible && s.mode == 2 { update(mut s, true) }
+                    }
+                    14 => expand(s)
+                    15 => {
+                        for clip in s.clips { Mac.discard(clip.id) }
+                        s.clips.clear()
+                        if s.visible && s.mode == 1 { update(mut s, false) }
+                    }
+                    18 => {
+                        if s.cursor < s.rows.len() {
+                            let row = s.rows[s.cursor]
+                            if (row.kind == "File" || row.kind == "Application") && Mac.run("Reveal", row.value, 0) {
+                                hide(mut s)
+                            }
+                        }
+                    }
+                    16 => s.paused = !s.paused
+                    _ => {
+                        if event >= 100 && event < 108 {
+                            let target = s.offset + event - 100
+                            if target < s.rows.len() { s.cursor = target; choose(mut s, false) }
+                        }
+                    }
+                }
+            }
+        }
+        0
+    }
+}

@@ -1,0 +1,36 @@
+namespace flame
+
+priv fn settings() -> Vec<str> {
+    [
+        "Displays|Displays-Settings.extension",
+        "Wi-Fi|wifi-settings-extension",
+        "Bluetooth|BluetoothSettings",
+        "Sound|Sound-Settings.extension",
+        "Keyboard|Keyboard-Settings.extension",
+        "Trackpad|Trackpad-Settings.extension",
+        "Mouse|Mouse-Settings.extension",
+        "Network|Network-Settings.extension",
+        "Battery|Battery-Settings.extension",
+        "Privacy & Security|settings.PrivacySecurity.extension",
+        "Accessibility|Accessibility-Settings.extension",
+        "Notifications|Notifications-Settings.extension",
+        "Focus|Focus-Settings.extension",
+        "Desktop & Dock|Desktop-Settings.extension",
+        "Wallpaper|Wallpaper-Settings.extension",
+        "Appearance|Appearance-Settings.extension",
+        "Storage|settings.Storage",
+        "Login Items & Extensions|LoginItems-Settings.extension",
+        "Software Update|Software-Update-Settings.extension",
+        "Spotlight|Spotlight-Settings.extension",
+        "Lock Screen|Lock-Screen-Settings.extension",
+        "Users & Groups|Users-Groups-Settings.extension",
+        "Date & Time|Date-Time-Settings.extension",
+        "Language & Region|Localization-Settings.extension",
+        "Printers & Scanners|Print-Scan-Settings.extension",
+        "Time Machine|Time-Machine-Settings.extension",
+        "Sharing|Sharing-Settings.extension",
+        "Touch ID & Password|Touch-ID-Settings.extension",
+        "Screen Time|Screen-Time-Settings.extension",
+        "AirDrop & Handoff|AirDrop-Handoff-Settings.extension",
+    ]
+}

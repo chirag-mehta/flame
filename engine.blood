@@ -1,0 +1,198 @@
+namespace flame
+
+priv fn boundary(c: u8) -> bool {
+    c == 32 || c == 45 || c == 46 || c == 47 || c == 95
+}
+
+priv fn relevance(name: [u8], query: [u8]) -> u64 {
+    if query.is_empty() { return 1 }
+    if query.len() > name.len() { return 0 }
+    let matched: u64 = 0
+    let consecutive: u64 = 0
+    let initials: u64 = 0
+    let best: u64 = 0
+    for i in 0..name.len() {
+        if name[i] == query[matched] {
+            if i == 0 || boundary(name[i - 1]) { initials += 1 }
+            if i > 0 && matched > 0 && name[i - 1] == query[matched - 1] { consecutive += 1 }
+            matched += 1
+            if matched == query.len() {
+                best = 80 + initials * 25 + consecutive * 10
+                break
+            }
+        }
+    }
+    if best == 0 { return 0 }
+    for start in 0..=(name.len() - query.len()) {
+        if name[start] != query[0] { continue }
+        let same = for j in 1..query.len() {
+            if name[start + j] != query[j] { break false }
+        } else { true }
+        if same {
+            if name.len() == query.len() { return 1000 }
+            if start == 0 { return 600 }
+            if boundary(name[start - 1]) { return 460 }
+            return 340
+        }
+    }
+    if query.len() < 2 { return 0 }
+    std.num.min(best, 300)
+}
+
+pub fn score(name: [u8], query: [u8], uses: u64, app: bool) -> u64 {
+    let base = relevance(name, query)
+    if base == 0 || (!app && base > 1 && base < 340) { return 0 }
+    if query.is_empty() { return 1 + std.num.min(uses, 1000000) }
+    let frequency = std.num.min(uses, 40)
+    let bonus = 300 * frequency / (frequency + 5)
+    base + bonus + (if app && base >= 460 { 450 } else if app { 45 } else { 0 })
+}
+
+priv fn word(c: u8) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 || c == 45
+}
+
+pub fn valid_trigger(key: [u8]) -> bool {
+    if key.len() < 2 || key.len() > 48 || key[0] != 58 { return false }
+    for i in 1..key.len() {
+        if !word(key[i]) { return false }
+    }
+    true
+}
+
+pub fn matches(prefix: [u8], key: [u8]) -> bool {
+    if !valid_trigger(key) || prefix.len() < key.len() { return false }
+    let offset = prefix.len() - key.len()
+    if offset > 0 {
+        let before = prefix[offset - 1]
+        if word(before) || before == 58 || before == 47 || before >= 128 { return false }
+    }
+    for i in 0..key.len() {
+        if prefix[offset + i] != key[i] { return false }
+    }
+    true
+}
+
+pub fn keep_history(count: u64, size: u64, age_seconds: u64) -> bool {
+    count <= 80 && size <= 67108864 && age_seconds < 86400
+}
+
+pub fn google(query: [u8], results: u64, pending: bool) -> bool {
+    !query.is_empty() && results == 0 && !pending
+}
+
+test "usage promotes often opened matches but cannot create one" {
+    assert score("notes", "no", 7, true) > score("notion", "no", 0, true)
+    assert score("notes", "no", 40, false) < score("no", "no", 0, false)
+    assert score("notes", "abc", 80, true) == 0
+}
+
+test "prefix beats word, substring and initials" {
+    assert relevance("spotlight", "sp") > relevance("my space", "sp")
+    assert relevance("my space", "sp") > relevance("asp", "sp")
+    assert relevance("asp", "sp") > relevance("system preferences", "sp")
+    assert relevance("system preferences", "sp") > 0
+    assert relevance("aaab", "aab") == 340
+}
+
+test "only expand complete standalone triggers" {
+    assert matches("Hello :linkedin", ":linkedin")
+    assert matches(":hi", ":hi")
+    assert !matches("https://site:hi", ":hi")
+    assert !matches("::hi", ":hi")
+    assert !matches(":hi there", ":hi")
+    assert !valid_trigger(":")
+    assert !valid_trigger(":a b")
+}
+
+test "limits and web fallback" {
+    assert keep_history(80, 67108864, 86399)
+    assert !keep_history(81, 20, 0)
+    assert !keep_history(1, 67108865, 0)
+    assert !keep_history(1, 20, 86400)
+    assert google("what time", 0, false)
+    assert !google("what time", 0, true)
+    assert !google("", 0, false)
+}
+
+pub fn rank(names: [u8], ends: [u64], uses: [u64], apps: u64, query: str, paths: Vec<str>, preferred: str, mut top: [u64]) -> u64 {
+    if uses.len() != ends.len() || top.len() > 32 { return 0 }
+    let words = query.split(" ")
+    let scores = Vec.filled<u64>(top.len(), 0)
+    let count: u64 = 0
+    let start: u64 = 0
+    for i in 0..ends.len() {
+        let end = ends[i]
+        if end < start || end > names.len() { return 0 }
+        let value = score(names[start..end], query, uses[i], i < apps)
+        if value == 0 && i >= apps && i < paths.len() && words.len() > 1 {
+            let primary = score(names[start..end], words[0], uses[i], false)
+            if primary > 0 {
+                let full = paths[i].lower()
+                let found = for j in 1..words.len() {
+                    if !full.contains(words[j]) { break false }
+                } else { true }
+                if found { value = primary / 2 }
+            }
+        }
+        start = end
+        if value == 0 { continue }
+        if !preferred.is_empty() && i < paths.len() && paths[i] == preferred { value += 2000 }
+        let pos: u64 = 0
+        while pos < count && scores[pos] >= value { pos += 1 }
+        if pos == top.len() { continue }
+        count = std.num.min(count + 1, top.len())
+        let j = count - 1
+        while j > pos {
+            top[j] = top[j - 1]
+            scores[j] = scores[j - 1]
+            j -= 1
+        }
+        top[pos] = i
+        scores[pos] = value
+    }
+    count
+}
+
+test "more launches never lower a result" (seed: u64, mut t: std.Tape) {
+    let uses = t.pick(100)
+    assert score("mail", "ma", uses + 1, true) >= score("mail", "ma", uses, true)
+}
+
+test "batch returns only the best matches in stable order" {
+    let top = Vec.filled<u64>(2, 0)
+    let ends: Vec<u64> = [4, 8, 13, 16]
+    let uses: Vec<u64> = [0, 0, 3, 0]
+    assert rank("mailmapsmagicabc", ends, uses, 3, "ma", [], "", mut top.items.slice_mut(0, 2)) == 2
+    assert top[0] == 2
+    assert top[1] == 0
+}
+
+
+test "path terms separate identical names" {
+    let paths: Vec<str> = ["/chess/assets", "/Football/assets"]
+    let ends: Vec<u64> = [6, 12]
+    let uses: Vec<u64> = [1, 0]
+    let top = Vec.filled<u64>(2, 0)
+    assert rank("assetsassets", ends, uses, 0, "assets football", paths, "", mut top.items.slice_mut(0, 2)) == 1
+    assert top[0] == 1
+    assert score("plan", "plan", 0, false) > score("photoshop lens assistant", "plan", 2, true)
+}
+
+test "home follows usage and a query remembers its chosen folder" {
+    assert score("cursor", "", 44, true) > score("about this mac", "", 0, true)
+    let paths: Vec<str> = ["/a/assets", "/b/assets"]
+    let ends: Vec<u64> = [6, 12]
+    let uses: Vec<u64> = [20, 1]
+    let top = Vec.filled<u64>(2, 0)
+    assert rank("assetsassets", ends, uses, 0, "assets", paths, "/b/assets", mut top.items.slice_mut(0, 2)) == 2
+    assert top[0] == 1
+}
+
+test "ChatGPT stays on page one above eight unused exact chat folders" {
+    let ends: Vec<u64> = [7, 11, 15, 19, 23, 27, 31, 35, 39]
+    let uses = Vec.filled<u64>(9, 0)
+    let top = Vec.filled<u64>(8, 0)
+    assert rank("chatgptchatchatchatchatchatchatchatchat", ends, uses, 1, "chat", [], "", mut top.items.slice_mut(0, 8)) == 8
+    assert top[0] == 0
+}

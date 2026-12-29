@@ -1,0 +1,7 @@
+.build/
+build/
+.blood/
+.DS_Store
+.env*
+*.pem
+*.key

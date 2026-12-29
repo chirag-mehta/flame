@@ -1,0 +1,68 @@
+namespace flame
+
+priv fn parent_parts(path: str) -> Vec<str> {
+    let parts = path.split("/")
+    let start: u64 = if parts.len() > 3 && parts[1] == "Users" { 3 } else { 1 }
+    let result: Vec<str> = []
+    for i in start..parts.len() {
+        if i + 1 < parts.len() { result.push(parts[i].clone()) }
+    }
+    result
+}
+
+priv fn breadcrumb(rows: Vec<ResultRow>, index: u64) -> str {
+    let row = rows[index]
+    let parts = parent_parts(row.value)
+    if parts.is_empty() { return "Home" }
+    let start = if parts.len() > 3 { parts.len() - 3 } else { 0 }
+    let required = Set.new<u64>()
+    for i in 0..rows.len() {
+        if i == index || rows[i].title != row.title { continue }
+        let other = parent_parts(rows[i].value)
+        let a = parts.len()
+        let b = other.len()
+        while a > 0 && b > 0 && parts[a - 1] == other[b - 1] {
+            a -= 1
+            b -= 1
+        }
+        if a > 0 {
+            start = std.num.min(start, a - 1)
+            let _added = required.insert(a - 1)
+        } else { start = 0 }
+    }
+    let shown: Vec<str> = []
+    let skipped = false
+    for i in start..parts.len() {
+        if parts.len() - start > 5 && !required.contains(i) && i > start && i + 3 < parts.len() {
+            if !skipped { shown.push("…") }
+            skipped = true
+            continue
+        }
+        skipped = false
+        shown.push(parts[i].clone())
+    }
+    std.text.join(shown, "  ›  ")
+}
+
+test "duplicate directories retain the project even below identical nested folders" {
+    let rows: Vec<ResultRow> = [
+        ResultRow { kind: "File", title: "assets", value: "/Users/me/projects/flame/app/web/build/dist/assets" },
+        ResultRow { kind: "File", title: "assets", value: "/Users/me/projects/other/app/web/build/dist/assets" },
+    ]
+    assert breadcrumb(rows, 0).starts_with("flame")
+    assert breadcrumb(rows, 1).starts_with("other")
+    assert breadcrumb(rows, 1).ends_with("dist")
+}
+
+test "worktrees with two differing ancestors remain distinguishable" {
+    let rows: Vec<ResultRow> = []
+    for dir in ["code", "work"] {
+        for branch in ["main", "beta"] {
+            rows.push(ResultRow { kind: "File", title: "assets", value: "/Users/me/$dir/shop/$branch/apps/web/public/assets" })
+        }
+    }
+    let seen = Set.new<str>()
+    for i in 0..rows.len() {
+        assert seen.insert(breadcrumb(rows, i))
+    }
+}

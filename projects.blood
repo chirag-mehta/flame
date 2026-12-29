@@ -1,0 +1,60 @@
+namespace flame
+
+priv fn ignored_dir(name: str) -> bool {
+    match name {
+        "node_modules" | "vendor" | "build" | "dist" | "target" | "coverage" | "venv" | "__pycache__" => true
+        _ => name.ends_with(".app")
+    }
+}
+
+priv fn project_names(roots: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let pending: Vec<str> = []
+    for root in roots {
+        let path = root.trim()
+        if path.starts_with("/") && path != "/" { pending.push(path) }
+    }
+    let paths: Vec<str> = []
+    let visited = Set.new<str>()
+    let pos: u64 = 0
+    while pos < pending.len() && paths.len() < 50000 {
+        let dir = pending[pos].clone()
+        pos += 1
+        if !visited.insert(dir.clone()) { continue }
+        let items = std.sys.Fs.list(dir) ?? continue
+        for item in items {
+            if item.name.starts_with(".") || item.hidden { continue }
+            let path = std.path.join(dir, item.name)
+            match item.kind {
+                .Dir => {
+                    if ignored_dir(item.name) { continue }
+                    pending.push(path.clone())
+                }
+                .File => {}
+                _ => continue
+            }
+            paths.push(path)
+            if paths.len() == 50000 { break }
+        }
+    }
+    paths
+}
+
+priv fn scan(home: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let path = "$home/Library/Application Support/Flame/roots.txt"
+    let configured = std.sys.Fs.read_text(path) ?? ""
+    let names = project_names(configured.lines())
+    std.sys.Stdio.write_out(std.json.encode(names))?
+}
+
+test "project names include migrations and skip dependencies and hidden files" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/app/sql")?
+        std.sys.Fs.make_dir_all("/app/node_modules")?
+        std.sys.write_text("/app/sql/create.sql", "")?
+        std.sys.write_text("/app/.env", "")?
+        std.sys.write_text("/app/node_modules/lib.js", "")?
+        let names = project_names(["/app"])
+        assert names.contains("/app/sql/create.sql")
+        assert names.len() == 2
+    }
+}

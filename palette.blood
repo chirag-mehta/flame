@@ -1,0 +1,63 @@
+namespace flame
+
+priv fn scroll(cursor: u64, offset: u64, count: u64) -> u64 {
+    if count <= 8 { return 0 }
+    if cursor < offset { return cursor }
+    if cursor >= offset + 8 { return cursor - 7 }
+    std.num.min(offset, count - 8)
+}
+
+test "scroll only when crossing a visible edge" {
+    assert scroll(8, 0, 12) == 1
+    assert scroll(7, 1, 12) == 1
+    assert scroll(0, 1, 12) == 0
+}
+
+priv fn draw(s: State) needs { Mac } {
+    let split = s.mode != 0
+    let title = match s.mode { 0 => "Flame", 1 => "Clipboard", _ => "Snippets" }
+    let prompt = match s.mode { 0 => "Search apps, files, or the web", 1 => "Find a copy", _ => "Find a snippet" }
+    Mac.frame(title, prompt, split)
+    let width: u64 = if split { 279 } else { 656 }
+    let offset = s.offset
+    for i in offset..std.num.min(s.rows.len(), offset + 8) {
+        let row = s.rows[i]
+        let pos = i - offset
+        let y = 83 + pos * 47
+        Mac.row(pos, y, width, i == s.cursor, row.kind, row.value, row.clip, row.title)
+        let style = if i == s.cursor { "selected" } else { "normal" }
+        if row.kind == "Setting" {
+            Mac.label(row.title, 65, y + 2, width - 117, 15, style)
+            Mac.label("System Settings", 65, y + 22, width - 117, 12, "muted")
+        } else if row.kind == "File" {
+            Mac.label(row.title, 65, y + 2, width - 117, 15, style)
+            Mac.label(breadcrumb(s.rows, i), 65, y + 22, width - 117, 12, "muted")
+        } else {
+            Mac.label(row.title, 65, y + 12, width - 117, 16, style)
+        }
+        Mac.label("⌘${pos + 1}", width - 27, y + 14, 34, 12, "muted")
+    }
+    if s.rows.is_empty() {
+        let message = if s.waiting { "Searching files…" }
+            else if !s.query.is_empty() { "No matches" }
+            else if s.mode == 1 { if s.paused { "Clipboard history is paused" } else { "Your next copy will appear here" } }
+            else if s.mode == 2 { "No snippets yet" } else { "Indexing applications…" }
+        Mac.label(message, 26, 104, width - 24, 14, "muted")
+        if s.mode == 2 { Mac.preview(0, "Add a snippet from an AI app or Terminal.\n\nflame snippet set :hello 'Hello there!'") }
+    } else if split {
+        let row = s.rows[s.cursor]
+        Mac.preview(row.clip, row.value)
+    }
+    let detail = if s.cursor >= s.rows.len() { "Tab   Switch mode" }
+        else if split { "${s.cursor + 1} of ${s.rows.len()}     ·     Tab   Switch mode" }
+        else if s.rows[s.cursor].kind == "File" { "⌘R   Reveal in Finder     ·     Tab   Clipboard" }
+        else { "Tab   Clipboard      ·      ⌘↵   Google" }
+    let action = if s.rows.is_empty() { "" } else if split { if Mac.count("trusted") == 1 { "Paste   ↵" } else { "Copy   ↵" } }
+        else if !s.rows.is_empty() && s.rows[s.cursor].kind == "Google" { "Search   ↵" } else { "Open   ↵" }
+    let footer = if !split && s.rows.len() > 8 {
+        let count = if s.rows.len() == 32 { "32+" } else { "${s.rows.len()}" }
+        "${s.cursor + 1} of $count     ·     $detail"
+    } else { detail.clone() }
+    Mac.label(footer, 25, 481, 505, 13, "muted")
+    Mac.label(action, 544, 480, 110, 14, "action")
+}

@@ -1,0 +1,12 @@
+Package {
+    name: "flame"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["mac_*"]
+        macos: Link {
+            c_sources: ["Mac/Bridge.m"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["Cocoa", "Carbon", "QuartzCore", "ApplicationServices"]
+        }
+    }
+}

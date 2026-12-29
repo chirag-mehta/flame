@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p build
+blood test
+blood check
+blood lint
+clang -fobjc-arc -framework Cocoa -framework Carbon -framework QuartzCore -framework ApplicationServices tests/host.m -o build/host-test
+build/host-test

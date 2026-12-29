@@ -1,0 +1,23 @@
+namespace flame
+
+priv fn benchmark() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let catalog = Catalog {}
+    for i in 0..5000 {
+        let name = "project-$i-assets"
+        for j in 0..name.len() { catalog.names.push(name.byte(j)) }
+        catalog.ends.push(catalog.names.len())
+        catalog.uses.push(i % 9)
+    }
+    let top = Vec.filled<u64>(8, 0)
+    let times: Vec<u64> = []
+    let hits: u64 = 0
+    let queries: Vec<str> = ["as", "assets", "pro", "nomatch", "pjt"]
+    for i in 0..505 {
+        let begin = std.perf.now_ns()
+        hits += rank(catalog.names, catalog.ends, catalog.uses, 0, queries[i % 5], catalog.paths, "", mut top.items.slice_mut(0, 8))
+        let elapsed = std.perf.now_ns() - begin
+        if i >= 5 { times.push(elapsed) }
+    }
+    times.sort()
+    std.sys.Stdio.write_out("500 rankings of 5000 synthetic names, 5 warmups, ${hits} total hits. Median ${times[249] / 1000} us, p95 ${times[474] / 1000} us.\n")?
+}
