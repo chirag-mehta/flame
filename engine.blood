@@ -4,6 +4,23 @@ priv fn boundary(c: u8) -> bool {
     c == 32 || c == 45 || c == 46 || c == 47 || c == 95
 }
 
+priv fn literal_match(name: [u8], query: [u8]) -> u64 {
+    if query.is_empty() || query.len() > name.len() { return 0 }
+    for start in 0..=(name.len() - query.len()) {
+        if name[start] != query[0] { continue }
+        let same = for j in 1..query.len() {
+            if name[start + j] != query[j] { break false }
+        } else { true }
+        if same {
+            if name.len() == query.len() { return 1000 }
+            if start == 0 { return 600 }
+            if boundary(name[start - 1]) { return 460 }
+            return 340
+        }
+    }
+    0
+}
+
 priv fn relevance(name: [u8], query: [u8]) -> u64 {
     if query.is_empty() { return 1 }
     if query.len() > name.len() { return 0 }
@@ -23,26 +40,16 @@ priv fn relevance(name: [u8], query: [u8]) -> u64 {
         }
     }
     if best == 0 { return 0 }
-    for start in 0..=(name.len() - query.len()) {
-        if name[start] != query[0] { continue }
-        let same = for j in 1..query.len() {
-            if name[start + j] != query[j] { break false }
-        } else { true }
-        if same {
-            if name.len() == query.len() { return 1000 }
-            if start == 0 { return 600 }
-            if boundary(name[start - 1]) { return 460 }
-            return 340
-        }
-    }
+    let direct = literal_match(name, query)
+    if direct > 0 { return direct }
     if query.len() < 2 { return 0 }
     std.num.min(best, 300)
 }
 
 pub fn score(name: [u8], query: [u8], uses: u64, app: bool) -> u64 {
-    let base = relevance(name, query)
-    if base == 0 || (!app && base > 1 && base < 340) { return 0 }
     if query.is_empty() { return 1 + std.num.min(uses, 1000000) }
+    let base = if app { relevance(name, query) } else { literal_match(name, query) }
+    if base == 0 { return 0 }
     let frequency = std.num.min(uses, 40)
     let bonus = 300 * frequency / (frequency + 5)
     base + bonus + (if app && base >= 460 { 450 } else if app { 45 } else { 0 })
@@ -115,26 +122,58 @@ test "limits and web fallback" {
     assert !google("", 0, false)
 }
 
+priv fn search_terms(query: str) -> Vec<str> {
+    let terms: Vec<str> = []
+    for part in query.replace("/", " ").split(" ") {
+        if !part.is_empty() && !terms.contains(part) { terms.push(part.clone()) }
+    }
+    terms
+}
+
+priv fn location_bonus(path: str, terms: Vec<str>) -> u64 {
+    let generated = path.contains("/dist/") || path.contains("/build/") || path.contains("/target/") || path.contains("/coverage/")
+    if generated && !terms.contains("dist") && !terms.contains("build") && !terms.contains("target") && !terms.contains("coverage") { return 0 }
+    if path.contains("worktrees/") && !terms.contains("worktrees") { return 35 }
+    if path.contains("/Documents/") || path.contains("/Desktop/") {
+        if path.contains("/outputs/") || path.contains("/dist/") || path.contains("/build/") { return 55 }
+        return 150
+    }
+    95
+}
+
+priv fn file_match(name: [u8], path: str, query: str, terms: Vec<str>, uses: u64) -> u64 {
+    let whole = score(name, query, uses, false)
+    if whole > 0 { return whole + location_bonus(path, terms) }
+    if terms.len() < 2 { return 0 }
+    let strongest: u64 = 0
+    for term in terms {
+        strongest = std.num.max(strongest, score(name, term, uses, false))
+    }
+    if strongest == 0 { return 0 }
+    let full = path.lower()
+    let parent = std.path.parent(full) ?? ""
+    let direct = std.path.file_name_in(.Posix, parent) ?? ""
+    let nearby: u64 = 0
+    for term in terms {
+        if !full.contains(term) { return 0 }
+        if direct == term { nearby = 200 }
+        else if direct.starts_with(term) { nearby = std.num.max(nearby, 135) }
+    }
+    (strongest + nearby + location_bonus(path, terms)) * 3 / 4
+}
+
 pub fn rank(names: [u8], ends: [u64], uses: [u64], apps: u64, query: str, paths: Vec<str>, preferred: str, mut top: [u64]) -> u64 {
     if uses.len() != ends.len() || top.len() > 32 { return 0 }
-    let words = query.split(" ")
+    let words = search_terms(query)
     let scores = Vec.filled<u64>(top.len(), 0)
     let count: u64 = 0
     let start: u64 = 0
     for i in 0..ends.len() {
         let end = ends[i]
         if end < start || end > names.len() { return 0 }
-        let value = score(names[start..end], query, uses[i], i < apps)
-        if value == 0 && i >= apps && i < paths.len() && words.len() > 1 {
-            let primary = score(names[start..end], words[0], uses[i], false)
-            if primary > 0 {
-                let full = paths[i].lower()
-                let found = for j in 1..words.len() {
-                    if !full.contains(words[j]) { break false }
-                } else { true }
-                if found { value = primary / 2 }
-            }
-        }
+        let value = if i >= apps && i < paths.len() {
+            file_match(names[start..end], paths[i], query, words, uses[i])
+        } else { score(names[start..end], query, uses[i], i < apps) }
         start = end
         if value == 0 { continue }
         if !preferred.is_empty() && i < paths.len() && paths[i] == preferred { value += 2000 }
@@ -195,4 +234,36 @@ test "ChatGPT stays on page one above eight unused exact chat folders" {
     let top = Vec.filled<u64>(8, 0)
     assert rank("chatgptchatchatchatchatchatchatchatchat", ends, uses, 1, "chat", [], "", mut top.items.slice_mut(0, 8)) == 8
     assert top[0] == 0
+}
+
+test "a parent can come before or after a leaf and must explain every term" {
+    let path = "/Users/me/Documents/Orchid/Assets"
+    for q in ["orchid assets", "assets orchid", "orch ass", "orchid/assets", "assets  orchid"] {
+        let hit = file_match("assets", path, q, search_terms(q), 0)
+        assert hit > 0
+        assert hit > file_match("orchid-site-assets", "/orchid-site-assets", q, search_terms(q), 0)
+        assert hit > file_match("assets", "/orchid/demo/dist/assets", q, search_terms(q), 0)
+        assert file_match("other", "/orchid/assets/other", q, search_terms(q), 0) == 0
+    }
+    assert file_match("assets", path, "orchid assets ghost", search_terms("orchid assets ghost"), 0) == 0
+}
+
+test "a useful folder survives more than a page of identical generated matches" {
+    let paths: Vec<str> = []
+    let ends: Vec<u64> = []
+    let names = ""
+    for i in 0..41 {
+        names.push("assets")
+        ends.push(names.len())
+        if i == 40 { paths.push("/Users/me/Documents/Orchid/Assets") }
+        else { paths.push("/code/demo-$i/dist/assets") }
+    }
+    let uses = Vec.filled<u64>(41, 0)
+    let top = Vec.filled<u64>(32, 0)
+    assert rank(names, ends, uses, 0, "assets", paths, "", mut top.items.slice_mut(0, 32)) == 32
+    assert top[0] == 40
+    assert rank(names, ends, uses, 0, "dist assets", paths, "", mut top.items.slice_mut(0, 32)) == 32
+    assert top[0] == 0
+    assert rank(names, ends, uses, 0, "assets", paths, paths[30], mut top.items.slice_mut(0, 32)) == 32
+    assert top[0] == 30
 }
