@@ -257,13 +257,14 @@ void mac_row(uint64_t index,uint64_t y,uint64_t width,bool selected,SLICE(kind),
             if (icon) [icons setObject:icon forKey:file];
         }
     }
+    else if (IS(type,"Folder")) icon = [NSImage imageNamed:NSImageNameFolder];
     else if (IS(type,"Setting")) icon = [NSWorkspace.sharedWorkspace iconForFile:@"/System/Applications/System Settings.app"];
     else icon = [NSImage imageWithSystemSymbolName:clip ? @"doc.on.clipboard" : IS(type,"Google") ? @"globe" : @"text.quote" accessibilityDescription:type];
     imageAt(icon, NSMakeRect(26,y+7,30,30));
     NSButton *button = control(NSButton.class, NSMakeRect(12,y,width,44));
     button.bordered = NO; button.transparent = YES;
     button.accessibilityLabel = STR(title);
-    if (IS(type,"File")) {
+    if (IS(type,"File") || IS(type,"Folder")) {
         button.toolTip = [STR(path) stringByAbbreviatingWithTildeInPath];
         button.accessibilityHelp = button.toolTip;
     } else if (button.toolTip) {
@@ -575,7 +576,7 @@ bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
         target = nil;
         return [NSWorkspace.sharedWorkspace openURL:url.URL];
     }
-    if (IS(type,"File") || IS(type,"Application") || IS(type,"Setting")) {
+    if (IS(type,"File") || IS(type,"Folder") || IS(type,"Application") || IS(type,"Setting")) {
         target = nil;
         NSURL *url = IS(type,"Setting") ? [NSURL URLWithString:value] : [NSURL fileURLWithPath:value];
         if (![NSWorkspace.sharedWorkspace openURL:url]) { NSBeep(); return false; }

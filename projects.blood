@@ -14,13 +14,25 @@ priv struct ScanReport {
     limited: bool = false
 }
 
-priv fn project_names(roots: Vec<str>, limit: u64) -> ScanReport needs { std.sys.Fs } {
-    let pending: Vec<str> = []
+priv fn root_paths(roots: Vec<str>) -> Set<str> {
     let configured = Set.new<str>()
     for root in roots {
         let path = std.path.normalize(root.trim())
-        if path.starts_with("/") && path != "/" && configured.insert(path.clone()) { pending.push(path) }
+        if path.starts_with("/") && path != "/" { let _added = configured.insert(path) }
     }
+    configured
+}
+
+priv fn saved_folders(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let path = "$home/Library/Application Support/Flame/roots.txt"
+    let text = std.sys.Fs.read_text(path) ?? ""
+    text.lines()
+}
+
+priv fn project_names(roots: Vec<str>, limit: u64) -> ScanReport needs { std.sys.Fs } {
+    let configured = root_paths(roots)
+    let pending: Vec<str> = []
+    for dir in configured.items_view() { pending.push(dir.clone()) }
     let report = ScanReport {}
     let visited = Set.new<str>()
     let pos: u64 = 0
@@ -59,9 +71,7 @@ priv fn project_names(roots: Vec<str>, limit: u64) -> ScanReport needs { std.sys
 }
 
 priv fn scan(home: str, details: bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let path = "$home/Library/Application Support/Flame/roots.txt"
-    let configured = std.sys.Fs.read_text(path) ?? ""
-    let report = project_names(configured.lines(), 50000)
+    let report = project_names(saved_folders(home), 50000)
     std.sys.Stdio.write_out(if details { std.json.encode(report) } else { std.json.encode(report.paths) })?
 }
 
@@ -97,5 +107,15 @@ test "a full scan still checks remaining configured folders" {
         let report = project_names(["/a", "/important"], 1)
         assert report.limited
         assert report.paths.contains("/important")
+    }
+}
+
+test "a saved folder shortcut needs no directory access" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/me/Library/Application Support/Flame")?
+        std.sys.write_text("/me/Library/Application Support/Flame/roots.txt", "/docs/Orchid/Assets/\n/docs/Orchid/Assets\n")?
+        let roots = root_paths(saved_folders("/me"))
+        assert roots.len() == 1
+        assert roots.contains("/docs/Orchid/Assets")
     }
 }

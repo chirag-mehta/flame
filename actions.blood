@@ -3,7 +3,7 @@ namespace flame
 priv fn actions(row: ResultRow) -> str {
     match row.kind {
         "File" => "Open\nPreview\nReveal in Finder\nCopy Path\nCopy File"
-        "Application" => "Open\nReveal in Finder\nCopy Path"
+        "Application" | "Folder" => "Open\nReveal in Finder\nCopy Path"
         "Clipboard" => "Use Clipboard Item\nUse Plain Text\nCopy Only\nRemove from History"
         "Snippet" => "Use Snippet\nCopy Only"
         _ => "Open"

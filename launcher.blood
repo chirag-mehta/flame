@@ -55,12 +55,13 @@ priv struct Catalog {
     uses: Vec<u64> = []
     apps: u64 = 0
     installed: u64 = 0
+    saved_end: u64 = 0
     panes: Vec<str> = []
     known: Set<str> = Set.new()
     warm_offset: u64 = 0
 }
 
-priv fn load_index() -> Catalog needs { Mac } {
+priv fn load_index() -> Catalog needs { Mac, std.sys.Fs, std.sys.Env } {
     let catalog = Catalog {}
     let apps = Mac.count("apps")
     catalog.installed = apps
@@ -73,6 +74,12 @@ priv fn load_index() -> Catalog needs { Mac } {
         index_name(mut catalog, "x-apple.systempreferences:com.apple.${pair[1]}", pair[0].lower().replace("wi-fi", "wifi"))
     }
     catalog.apps = catalog.paths.len()
+    let saved = root_paths(saved_folders(std.sys.Env.var("HOME") ?? ""))
+    for path in saved.items_view() {
+        let name = std.path.file_name_in(.Posix, path) ?? continue
+        index_name(mut catalog, path, name.lower())
+    }
+    catalog.saved_end = catalog.paths.len()
     catalog
 }
 
@@ -125,10 +132,10 @@ priv fn search(mut s: State) needs { Mac } {
     for i in 0..count {
         let index = top[i]
         let path = s.catalog.paths[index].clone()
-        if index >= s.catalog.apps && Mac.count("exists $path") == 0 { continue }
+        if index >= s.catalog.saved_end && Mac.count("exists $path") == 0 { continue }
         let pane = index >= s.catalog.installed && index < s.catalog.apps
         s.rows.push(ResultRow {
-            kind: if pane { "Setting" } else if index < s.catalog.installed { "Application" } else { "File" }
+            kind: if pane { "Setting" } else if index < s.catalog.installed { "Application" } else if index < s.catalog.saved_end { "Folder" } else { "File" }
             title: if pane { s.catalog.panes[index - s.catalog.installed].clone() }
                 else if index < s.catalog.installed { read("title", index) }
                 else { std.path.file_name_in(.Posix, path) ?? path.clone() }
@@ -217,7 +224,7 @@ priv fn choose(mut s: State, web: bool) needs { Mac } {
     } else if s.cursor < s.rows.len() {
         let row = s.rows[s.cursor]
         if Mac.run(row.kind, row.value, row.clip) {
-            if row.kind == "Application" || row.kind == "File" || row.kind == "Setting" {
+            if row.kind == "Application" || row.kind == "File" || row.kind == "Setting" || row.kind == "Folder" {
                 for i in 0..s.catalog.paths.len() {
                     if s.catalog.paths[i] == row.value { s.catalog.uses[i] += 1; break }
                 }
