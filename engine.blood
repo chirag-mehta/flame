@@ -267,3 +267,29 @@ test "a useful folder survives more than a page of identical generated matches" 
     assert rank(names, ends, uses, 0, "assets", paths, paths[30], mut top.items.slice_mut(0, 32)) == 32
     assert top[0] == 30
 }
+
+test "a late user folder survives five thousand competing matches" {
+    let paths: Vec<str> = []
+    let ends: Vec<u64> = []
+    let names = ""
+    for i in 0..30000 {
+        if i == 29999 {
+            paths.push("/Users/me/Documents/Orchid/Assets")
+            names.push("assets")
+        } else if i % 6 == 0 {
+            let dir = if i % 12 == 0 { "dist" } else { "worktrees" }
+            paths.push("/Users/me/src/orchid/$i/$dir/assets")
+            names.push("assets")
+        } else {
+            paths.push("/Users/me/src/other/$i/readme")
+            names.push("readme")
+        }
+        ends.push(names.len())
+    }
+    let uses = Vec.filled<u64>(30000, 0)
+    let top = Vec.filled<u64>(32, 0)
+    for query in ["orchid assets", "assets orchid", "orchid/assets"] {
+        assert rank(names, ends, uses, 0, query, paths, "", mut top.items.slice_mut(0, 32)) == 32
+        assert top[0] == 29999
+    }
+}
