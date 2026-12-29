@@ -620,10 +620,11 @@ bool mac_prepare(bool personal) {
     catalog();
     warmIndex();
     double deadline = CACurrentMediaTime()+30;
-    while ((!warm || !apps) && CACurrentMediaTime() < deadline) {
+    double foldersDeadline = CACurrentMediaTime()+5;
+    while ((!spotlightPaths || !apps || (scanning && CACurrentMediaTime() < foldersDeadline)) && CACurrentMediaTime() < deadline) {
         [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
     }
-    return warm && apps;
+    return spotlightPaths && apps;
 }
 
 bool mac_settle(void) {

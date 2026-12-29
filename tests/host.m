@@ -49,7 +49,7 @@ int main(void) {
         }
         double start = CACurrentMediaTime();
         warmIndex();
-        while (!warm && CACurrentMediaTime()-start < 30) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
+        while (!spotlightPaths && CACurrentMediaTime()-start < 30) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
         printf("Warm index: %lu entries, %lu assets in %.2f seconds\n",warm.count,[warm filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF ENDSWITH[cd] %@",@"/assets"]].count,CACurrentMediaTime()-start);
         assert(warm.count > 0);
         for (NSString *term in @[@"assets", @"saf", @"zzzz-flamenomatch-78787", @"assets", @"project assets", @"assets project", @"project public assets"]) {

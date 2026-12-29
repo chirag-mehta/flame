@@ -22,14 +22,44 @@ static NSDictionary *projectNames(void) {
     return [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
 }
 
+static NSArray *spotlightPaths, *projectPaths;
+static BOOL scanning, refreshRequested;
+
+static void publishIndex(void) {
+    warm = [(projectPaths ?: @[]) arrayByAddingObjectsFromArray:spotlightPaths ?: @[]];
+    emit(19);
+}
+
+static void scanFolders(void) {
+    if (scanning) { refreshRequested = YES; return; }
+    scanning = YES;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+        NSDictionary *scan = projectNames();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            scanning = NO;
+            missingRoot = [scan[@"unavailable"] firstObject];
+            if (missingRoot) indexNotice = [NSString stringWithFormat:@"Check access to %@",missingRoot.lastPathComponent];
+            else if (!scan) indexNotice = @"Folder scan failed";
+            else if ([scan[@"limited"] boolValue]) indexNotice = @"Folder scan limit reached";
+            else indexNotice = nil;
+            NSMenuItem *item = [status.menu itemWithTag:30];
+            item.hidden = !indexNotice;
+            item.title = indexNotice ?: @"Search folders";
+            item.toolTip = missingRoot;
+            projectPaths = scan[@"paths"] ?: @[];
+            publishIndex();
+            if (refreshRequested) { refreshRequested = NO; scanFolders(); }
+        });
+    });
+}
+
 static void warmIndex(void) {
+    scanFolders();
     NSUInteger generation = ++indexGeneration;
     NSArray *previous = counts.allKeys;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
         NSMutableOrderedSet *paths = [NSMutableOrderedSet new];
         for (NSString *p in previous) if (included(p) && [NSFileManager.defaultManager fileExistsAtPath:p]) [paths addObject:p];
-        NSDictionary *scan = projectNames();
-        [paths addObjectsFromArray:scan[@"paths"] ?: @[]];
         NSUInteger limit = paths.count + 30000;
         for (NSString *filter in @[@"kMDItemLastUsedDate >= $time.today(-60)", @"kMDItemContentType == 'public.folder'"]) {
             MDQueryRef q = MDQueryCreate(NULL,(__bridge CFStringRef)filter,NULL,NULL);
@@ -51,17 +81,8 @@ static void warmIndex(void) {
         }];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (generation != indexGeneration) return;
-            missingRoot = [scan[@"unavailable"] firstObject];
-            if (missingRoot) indexNotice = [NSString stringWithFormat:@"Check access to %@",missingRoot.lastPathComponent];
-            else if (!scan) indexNotice = @"Folder scan failed";
-            else if ([scan[@"limited"] boolValue]) indexNotice = @"Folder scan limit reached";
-            else indexNotice = nil;
-            NSMenuItem *item = [status.menu itemWithTag:30];
-            item.hidden = !indexNotice;
-            item.title = indexNotice ?: @"Search folders";
-            item.toolTip = missingRoot;
-            warm = result;
-            emit(19);
+            spotlightPaths = result;
+            publishIndex();
         });
     });
 }
@@ -97,5 +118,6 @@ static void addSearchFolder(void) {
             return;
         }
     }
-    warmIndex();
+    emit(20);
+    scanFolders();
 }
