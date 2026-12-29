@@ -67,6 +67,11 @@ priv fn draw(s: State) needs { Mac } {
         let count = if s.rows.len() == 32 { "32+" } else { "${s.rows.len()}" }
         "${s.cursor + 1} of $count     ·     $detail"
     } else { detail.clone() }
+    if s.mode == 0 && !inspect {
+        let notice = read("notice", 0)
+        if !notice.is_empty() { footer = "$notice     ·     ⌘⇧F   Add folder" }
+        else if !s.rows.is_empty() && s.rows[s.cursor].kind == "Google" { footer = "⌘⇧F   Add a search folder     ·     ⌘↵   Google" }
+    }
     Mac.label(footer, 25, 481, 505, 13, "muted")
     Mac.label(action, 544, 480, 110, 14, "action")
     Mac.finish()

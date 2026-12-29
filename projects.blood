@@ -7,23 +7,38 @@ priv fn ignored_dir(name: str) -> bool {
     }
 }
 
-priv fn project_names(roots: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+@derive(std.Json)
+priv struct ScanReport {
+    paths: Vec<str> = []
+    unavailable: Vec<str> = []
+    limited: bool = false
+}
+
+priv fn project_names(roots: Vec<str>, limit: u64) -> ScanReport needs { std.sys.Fs } {
     let pending: Vec<str> = []
+    let configured = Set.new<str>()
     for root in roots {
-        let path = root.trim()
-        if path.starts_with("/") && path != "/" { pending.push(path) }
+        let path = std.path.normalize(root.trim())
+        if path.starts_with("/") && path != "/" && configured.insert(path.clone()) { pending.push(path) }
     }
-    let paths: Vec<str> = []
+    let report = ScanReport {}
     let visited = Set.new<str>()
     let pos: u64 = 0
-    while pos < pending.len() && paths.len() < 50000 {
+    while pos < pending.len() {
         let dir = pending[pos].clone()
         pos += 1
         if !visited.insert(dir.clone()) { continue }
-        let items = std.sys.Fs.list(dir) ?? continue
+        let items = std.sys.Fs.list(dir) catch {
+            std.sys.IoError { .. } => {
+                if configured.contains(dir) { report.unavailable.push(dir.clone()) }
+                continue
+            }
+        }
+        if configured.contains(dir) { report.paths.push(dir.clone()) }
         for item in items {
             if item.name.starts_with(".") || item.hidden { continue }
             let path = std.path.join(dir, item.name)
+            if configured.contains(path) { continue }
             match item.kind {
                 .Dir => {
                     if ignored_dir(item.name) { continue }
@@ -32,18 +47,22 @@ priv fn project_names(roots: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
                 .File => {}
                 _ => continue
             }
-            paths.push(path)
-            if paths.len() == 50000 { break }
+            if report.paths.len() >= limit {
+                report.limited = true
+                break
+            }
+            report.paths.push(path)
         }
+        if report.limited && pos >= configured.len() { break }
     }
-    paths
+    report
 }
 
-priv fn scan(home: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn scan(home: str, details: bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let path = "$home/Library/Application Support/Flame/roots.txt"
     let configured = std.sys.Fs.read_text(path) ?? ""
-    let names = project_names(configured.lines())
-    std.sys.Stdio.write_out(std.json.encode(names))?
+    let report = project_names(configured.lines(), 50000)
+    std.sys.Stdio.write_out(if details { std.json.encode(report) } else { std.json.encode(report.paths) })?
 }
 
 test "project names include migrations and skip dependencies and hidden files" {
@@ -53,8 +72,30 @@ test "project names include migrations and skip dependencies and hidden files" {
         std.sys.write_text("/app/sql/create.sql", "")?
         std.sys.write_text("/app/.env", "")?
         std.sys.write_text("/app/node_modules/lib.js", "")?
-        let names = project_names(["/app"])
+        let names = project_names(["/app"], 100).paths
         assert names.contains("/app/sql/create.sql")
-        assert names.len() == 2
+        assert names.len() == 3
+    }
+}
+
+test "configured roots are searchable even when empty and overlapping" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/docs/Studio/Assets")?
+        let report = project_names(["/docs/Studio", "/docs/Studio/Assets/", "/docs/Studio/Assets", "/missing", "/", "relative"], 10)
+        assert report.paths.len() == 2
+        assert report.paths.contains("/docs/Studio/Assets")
+        assert report.unavailable.len() == 1
+        assert report.unavailable[0] == "/missing"
+        assert !report.limited
+    }
+}
+
+test "a full scan still checks remaining configured folders" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/a/b/c")?
+        std.sys.Fs.make_dir_all("/important")?
+        let report = project_names(["/a", "/important"], 1)
+        assert report.limited
+        assert report.paths.contains("/important")
     }
 }

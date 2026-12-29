@@ -67,6 +67,7 @@ static void emit(int code) {
         if (cmd) {
             NSText *editor = input.currentEditor;
             switch (e.keyCode) {
+                case kVK_ANSI_F: if (e.modifierFlags & NSEventModifierFlagShift) { emit(29); return; } break;
                 case kVK_ANSI_K: emit(27); return;
                 case kVK_ANSI_Y: emit(24); return;
                 case kVK_ANSI_R: emit(18); return;
@@ -367,13 +368,13 @@ void mac_start(void) {
     InstallApplicationEventHandler(hot,1,&spec,NULL,NULL);
     EventHotKeyRef ref;
     NSMenu *menu = [NSMenu new];
-    NSArray *titles = @[@"Search", @"Clipboard", @"Snippets", @"Pause History", @"Clear History", @"Enable Accessibility…", @"Quit Flame"];
-    int tags[] = {1,2,3,16,15,17,0};
-    for(int i=0;i<7;i++) {
+    NSArray *titles = @[@"Search", @"Clipboard", @"Snippets", @"Pause History", @"Clear History", @"Enable Accessibility…", @"Search folders", @"Add Search Folder…", @"Refresh Index", @"Quit Flame"];
+    int tags[] = {1,2,3,16,15,17,30,29,31,0};
+    for(NSUInteger i=0;i<titles.count;i++) {
         NSString *title = titles[i];
         if (i<2 && !RegisterEventHotKey(i ? kVK_ANSI_V : kVK_Space,controlKey|optionKey,(EventHotKeyID){'Flme',i+1},GetApplicationEventTarget(),0,&ref))
             title = [title stringByAppendingString:i ? @"     ⌃⌥V" : @"     ⌃⌥Space"];
-        if (i==3 || i==6) [menu addItem:NSMenuItem.separatorItem];
+        if (i==3 || i==6 || i==9) [menu addItem:NSMenuItem.separatorItem];
         NSMenuItem *item = [menu addItemWithTitle:title action:@selector(action:) keyEquivalent:@""];
         item.target = panel; item.tag = tags[i];
     }
@@ -501,6 +502,7 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
         s = [input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (IS(key,"query")) s = fold(s);
     } else if (IS(key,"preferred")) s = choices[fold([input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet])];
+    else if (IS(key,"notice")) s = indexNotice;
     else if (IS(key,"clip")) s = clips[@(index)][@"title"];
     else if (IS(key,"before")) { s = suffix; suffix = nil; }
     else if (IS(key,"warm")) s = warm[index];
@@ -523,6 +525,8 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
 
 bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
     NSString *type = STR(k), *value = STR(v);
+    if (IS(type,"Add Folder")) { addSearchFolder(); return true; }
+    if (IS(type,"Refresh")) { catalog(); warmIndex(); return true; }
     if (IS(type,"Copy Path") || IS(type,"Copy File") || IS(type,"Copy Only")) {
         if (index) {
             if (!restore(board(),clips[@(index)])) return false;

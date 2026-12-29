@@ -273,7 +273,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
             provide { Mac } { Mac.summon(args[1]) }
             return 0
         }
-        if args.len() == 1 && args[0] == "--scan" { scan(std.sys.Env.var("HOME") ?? "")?; return 0 }
+        if args.len() == 1 && (args[0] == "--scan" || args[0] == "index") {
+            scan(std.sys.Env.var("HOME") ?? "", args[0] == "index")?
+            return 0
+        }
         if args.len() == 1 && args[0] == "bench" { benchmark()?; return 0 }
         if args.len() > 0 && !args[0].starts_with("-psn") { return cli(args)? }
         let home = std.sys.Env.var("HOME") ?? ""
@@ -294,6 +297,11 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
                     25 => run_action(mut s, "Copy Path")
                     26 => run_action(mut s, "Use Plain Text")
                     27 => menu(mut s)
+                    29 | 30 => {
+                        if s.visible { hide(mut s) }
+                        let _added = Mac.run("Add Folder", "", 0)
+                    }
+                    31 => { let _refreshed = Mac.run("Refresh", "", 0) }
                     28 => {
                         if s.preview { s.preview = false; draw(s) } else { hide(mut s) }
                     }
