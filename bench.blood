@@ -29,7 +29,7 @@ priv fn report(name: str, mut times: Vec<u64>) needs { std.sys.Stdio } fails { s
 }
 
 priv fn bench_panel() needs { Mac, std.sys.Stdio } fails { std.sys.IoError } {
-    if !Mac.prepare() { std.sys.Stdio.eprintln("Catalog unavailable"); return }
+    if !Mac.prepare(false) { std.sys.Stdio.eprintln("Catalog unavailable"); return }
     let s = State { visible: true, catalog: load_index() }
     while index_chunk(mut s.catalog) { Mac.flush() }
     std.sys.Stdio.write_out("${s.catalog.paths.len()} entries. AppKit offscreen, 10 warmups.\n")?
@@ -53,4 +53,30 @@ priv fn bench_panel() needs { Mac, std.sys.Stdio } fails { std.sys.IoError } {
     }
     report("Input to local panel update", mut edits)?
     if !arrows.is_empty() { report("Selection update", mut arrows)? }
+}
+
+@derive(std.Json)
+priv struct SearchReport {
+    query: str
+    local: Vec<ResultRow>
+    settled: Vec<ResultRow>
+}
+
+priv fn results(args: Vec<str>) -> u8 needs { Mac, std.sys.Stdio } fails { std.sys.IoError } {
+    if !Mac.prepare(true) { std.sys.Stdio.eprintln("Catalog unavailable"); return 1 }
+    let s = State { visible: true, catalog: load_index() }
+    while index_chunk(mut s.catalog) { Mac.flush() }
+    for i in 1..args.len() {
+        Mac.fill(args[i])
+        edit(mut s)
+        let local = s.rows.clone()
+        if !Mac.settle() { std.sys.Stdio.eprintln("Spotlight timed out"); return 1 }
+        merge_files(mut s)
+        update(mut s, true)
+        let report = SearchReport { query: args[i].clone(), local: local, settled: s.rows.clone() }
+        std.sys.Stdio.write_out(std.json.encode(report))?
+        std.sys.Stdio.write_out("\n")?
+        Mac.flush()
+    }
+    0
 }

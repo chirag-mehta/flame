@@ -3,7 +3,8 @@ namespace flame
 extern service Mac {
     fn menu(items: [u8]) -> u64 = "mac_menu"
     fn inspect(path: [u8]) = "mac_inspect"
-    fn prepare() -> bool = "mac_prepare"
+    fn prepare(personal: bool) -> bool = "mac_prepare"
+    fn settle() -> bool = "mac_settle"
     fn fill(query: [u8]) = "mac_fill"
     fn flush() = "mac_flush"
     fn summon(query: [u8]) = "mac_summon"
@@ -32,6 +33,7 @@ priv fn read(field: str, index: u64) -> str needs { Mac } {
     std.bytes.to_str(buf.view_of()[0..n]) ?? ""
 }
 
+@derive(std.Json)
 priv struct ResultRow {
     kind: str
     title: str
@@ -166,6 +168,14 @@ priv fn update(mut s: State, preserve: bool) needs { Mac } {
     draw(s)
 }
 
+priv fn merge_files(mut s: State) needs { Mac } {
+    let apps = Mac.count("apps")
+    for i in apps..(apps + Mac.count("files")) {
+        index_name(mut s.catalog, read("path", i), read("name", i))
+    }
+    s.waiting = Mac.count("waiting") > 0
+}
+
 priv fn edit(mut s: State) needs { Mac } {
     s.preview = false
     s.navigated = false
@@ -252,6 +262,9 @@ priv fn expand(s: State) needs { Mac } {
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     provide { std.sys.Host } {
         let args = std.os.args()
+        if args.len() > 1 && args[0] == "results" {
+            provide { Mac } { return results(args)? }
+        }
         if args.len() == 2 && args[0] == "bench" && args[1] == "ui" {
             provide { Mac } { bench_panel()? }
             return 0
@@ -305,11 +318,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
                         if s.visible && s.mode == 0 && (!pending || event == 20) { update(mut s, true) }
                     }
                     11 => {
-                        let apps = Mac.count("apps")
-                        for i in apps..(apps + Mac.count("files")) {
-                            index_name(mut s.catalog, read("path", i), read("name", i))
-                        }
-                        s.waiting = Mac.count("waiting") > 0
+                        merge_files(mut s)
                         if s.visible && s.mode == 0 {
                             update(mut s, true)
                             if s.awaiting_enter && !s.waiting { choose(mut s, false) }

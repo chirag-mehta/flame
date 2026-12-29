@@ -341,14 +341,18 @@ void mac_hide(void) {
 }
 
 static void clipboardTick(void);
+static void loadPreferences(void) {
+    counts = [[NSUserDefaults.standardUserDefaults dictionaryForKey:@"launches"] mutableCopy] ?: [NSMutableDictionary new];
+    choices = [[NSUserDefaults.standardUserDefaults dictionaryForKey:@"choices"] mutableCopy] ?: [NSMutableDictionary new];
+}
+
 void mac_start(void) {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     events = [NSMutableArray new];
     clips = [NSMutableDictionary new];
     boardVersion = NSPasteboard.generalPasteboard.changeCount;
-    counts = [[NSUserDefaults.standardUserDefaults dictionaryForKey:@"launches"] mutableCopy] ?: [NSMutableDictionary new];
-    choices = [[NSUserDefaults.standardUserDefaults dictionaryForKey:@"choices"] mutableCopy] ?: [NSMutableDictionary new];
+    loadPreferences();
     [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
         NSRunningApplication *active = n.userInfo[NSWorkspaceApplicationKey];
         NSString *path = active.bundleURL.path;
@@ -569,13 +573,16 @@ void mac_summon(SLICE(query)) {
 }
 
 static void *benchmarkPool;
-bool mac_prepare(void) {
+bool mac_prepare(bool personal) {
     benchmarkPool = objc_autoreleasePoolPush();
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
     events = [NSMutableArray new];
-    counts = [NSMutableDictionary new];
-    choices = [NSMutableDictionary new];
+    if (personal) loadPreferences();
+    else {
+        counts = [NSMutableDictionary new];
+        choices = [NSMutableDictionary new];
+    }
     accent = NSColor.systemRedColor;
     icons = [NSCache new];
     setup();
@@ -586,6 +593,14 @@ bool mac_prepare(void) {
         [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
     }
     return warm && apps;
+}
+
+bool mac_settle(void) {
+    double deadline = CACurrentMediaTime()+8;
+    while (lookup && CACurrentMediaTime() < deadline) {
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
+    }
+    return !lookup;
 }
 
 void mac_fill(SLICE(q)) { input.stringValue = STR(q); }

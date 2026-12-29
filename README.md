@@ -62,3 +62,7 @@ build/Flame.app/Contents/MacOS/Flame bench ui
 See [performance measurements](BLOOD.md#speed-and-coverage) for what each benchmark includes. The host checks use a private pasteboard and a real macOS Spotlight index. Use `blood test` for isolated logic tests. The build is ad hoc signed for local use. Quit the running copy before replacing it. Rebuilding can require granting Accessibility again.
 
 For a first installation, copy build/Flame.app to ~/Applications and link its Contents/MacOS/Flame executable as ~/.local/bin/flame. Link skills/flame into ~/.agents/skills for compatible agents. With the app running, `flame search Chat` opens a query via a local distributed notification. Do not use that command for private text.
+
+## Diagnose a missing result
+
+Run `flame results 'project assets' 'assets project'` to see one JSON object per query. Compare `local` with `settled` after Spotlight finishes. This uses the real catalog and ranking without opening anything, recording a choice or searching the web. Paths and query text appear in the output. The command runs under your terminal's permissions, which may differ from the installed app's access to Documents, Desktop and Downloads.
