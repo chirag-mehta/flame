@@ -9,13 +9,27 @@
 @property NSString *savedTrigger;
 @property NSString *savedReplacement;
 @property BOOL accessPage;
+@property BOOL intro;
 @property BOOL refreshOnReturn;
 @end
 
 static PreferencesWindow *prefs;
 
+static void dismissIntro(void) {
+    if (prefs.intro && prefs.visible) [prefs close];
+}
+
+static void shortcutStateChanged(void) {
+    if (prefs.visible && (prefs.intro || [prefs.contentView viewWithTag:39])) emit(53);
+    if (panel.visible) emit(71);
+}
+
 static NSString *shortcutStatus(void) {
-    return registrations[0] && registrations[1] ? @"" : @"A shortcut is unavailable. Click it to choose another.";
+    if (!registrations[0]) return @"Search shortcut unavailable. Choose new keys.";
+    if (!registrations[1]) return @"Clipboard shortcut unavailable. Choose new keys.";
+    if (awaitingDefault[0] && !spotlightConflict) return @"⌘Space is in use by another app.";
+    if (awaitingDefault[1]) return @"⌥⌘C is in use by another app.";
+    return @"";
 }
 
 static void tell(NSString *text, BOOL problem) {
@@ -148,6 +162,7 @@ static NSURL *privacyPane(BOOL disk) {
         self.refreshOnReturn = NO;
         emit(31);
     }
+    if (self.intro || [self.contentView viewWithTag:39]) retryShortcuts();
     if (self.accessPage) emit(53);
 }
 - (void)handle:(NSButton *)sender {
@@ -156,10 +171,16 @@ static NSURL *privacyPane(BOOL disk) {
     if (tag == 39 || tag == 40) {
         recording = tag - 39;
         ((Keycaps *)sender).keys = @"";
-        tell(@"Include ⌘, ⌃ or ⌥. Press Esc to cancel.",NO);
+        tell(@"",NO);
         return;
     }
     if (tag == 41 || tag == 42) { saveShortcut(tag-41,defaultBinding(tag-41)); return; }
+    if (tag == 73) { emit(1); return; }
+    if (tag == 43) {
+        if (![NSWorkspace.sharedWorkspace openURL:spotlightShortcutsURL()])
+            tell(@"Open Keyboard → Keyboard Shortcuts → Spotlight.",YES);
+        return;
+    }
     if (tag == 44 || tag == 45) {
         self.refreshOnReturn = tag == 44;
         if (tag == 45 && !AXIsProcessTrusted()) {
@@ -246,7 +267,8 @@ static NSURL *privacyPane(BOOL disk) {
 @end
 
 void mac_preferences(uint64_t page, bool editing) {
-    NSRect frame = NSMakeRect(0,0,680,500);
+    CGFloat height = page == 72 ? 290 : page == 36 ? (spotlightConflict ? 380 : 290) : page == 38 ? 376 : 500;
+    NSRect frame = NSMakeRect(0,0,page == 72 ? 440 : 680,height);
     if (!prefs) {
         prefs = [[PreferencesWindow alloc] initWithContentRect:frame
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskFullSizeContentView
@@ -258,6 +280,12 @@ void mac_preferences(uint64_t page, bool editing) {
         prefs.backgroundColor = coal();
         prefs.delegate = prefs;
         [prefs center];
+    }
+    prefs.intro = page == 72;
+    if (!NSEqualSizes(prefs.frame.size,frame.size)) {
+        NSRect previous = prefs.frame;
+        NSRect next = NSMakeRect(NSMidX(previous)-NSWidth(frame)/2,NSMaxY(previous)-height,NSWidth(frame),height);
+        [prefs setFrame:[prefs constrainFrameRect:next toScreen:prefs.screen] display:NO];
     }
     prefs.title = editing ? @"Flame Snippet" : @"Flame Settings";
     highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
@@ -366,6 +394,12 @@ static void buttonWidget(NSString *style, NSInteger tag, NSString *text, NSRect 
         button.accessibilitySelected = selected;
         return;
     }
+    if (IS(style,"quiet")) {
+        button.bordered = NO;
+        button.contentTintColor = ash();
+        button.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+        return;
+    }
     button.controlSize = NSControlSizeLarge;
     if (IS(style,"primary")) {
         button.bordered = NO;
@@ -381,10 +415,10 @@ static void buttonWidget(NSString *style, NSInteger tag, NSString *text, NSRect 
 }
 
 static void textWidget(NSString *style, NSString *text, NSRect rect) {
-    BOOL heading = IS(style,"heading"), title = IS(style,"title") || IS(style,"center");
+    BOOL heading = IS(style,"heading") || IS(style,"hero"), title = IS(style,"title") || IS(style,"center");
     BOOL strong = heading || title || IS(style,"caption");
     NSTextField *label = prefLabel(prefs.contentView,text,rect,heading ? 22 : title ? 16 : 13,strong ? NSFontWeightSemibold : NSFontWeightRegular,strong ? cream() : ash());
-    if (IS(style,"hint") || IS(style,"center")) label.alignment = NSTextAlignmentCenter;
+    if (IS(style,"hint") || IS(style,"center") || IS(style,"hero")) label.alignment = NSTextAlignmentCenter;
     if (IS(style,"body") || IS(style,"message")) {
         label.usesSingleLineMode = NO;
         label.cell.wraps = YES;
@@ -406,7 +440,10 @@ void mac_widget(SLICE(role),uint64_t tag,SLICE(t),uint64_t x,uint64_t y,uint64_t
             [NSApp activateIgnoringOtherApps:YES];
             [prefs makeKeyAndOrderFront:nil];
         }
-        if (prefs.trigger) {
+        if (prefs.trigger && prefs.savedTrigger.length) {
+            [prefs makeFirstResponder:prefs.replacement];
+            prefs.replacement.selectedRange = NSMakeRange(prefs.replacement.string.length,0);
+        } else if (prefs.trigger) {
             [prefs makeFirstResponder:prefs.trigger];
             ((NSTextView *)prefs.trigger.currentEditor).insertionPointColor = caretRed();
         }

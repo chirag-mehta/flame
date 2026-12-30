@@ -155,7 +155,13 @@ static BOOL scrollList(NSEvent *e) {
 static OSStatus hot(EventHandlerCallRef ref, EventRef e, void *data) {
     EventHotKeyID key;
     if (!GetEventParameter(e, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof key, NULL, &key)) {
-        if (recording < 0) emit(key.id);
+        if (recording < 0) {
+            if (key.id == 1 && !usedSearchShortcut) {
+                usedSearchShortcut = YES;
+                [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"usedSearchShortcut"];
+            }
+            emit(key.id);
+        }
         else finishRecording(recording + 1 == key.id ? @"" : @"That shortcut already belongs to Flame.");
     }
     return noErr;
@@ -255,7 +261,9 @@ static void setup(void) {
     [body addSubview:input];
 }
 
+static void dismissIntro(void);
 void mac_show(void) {
+    dismissIntro();
     if (!panel.visible) {
         kinds = nil;
         target = NSWorkspace.sharedWorkspace.frontmostApplication;
@@ -346,10 +354,10 @@ void mac_start(bool background) {
     catalog();
     warmIndex();
     [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer){ clipboardTick(); }];
-    [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *timer){ emit(13); }];
+    [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *timer){ retryShortcuts(); emit(13); }];
     [NSTimer scheduledTimerWithTimeInterval:300 repeats:YES block:^(NSTimer *timer){ catalog(); warmIndex(); }];
     emit(13);
-    if (!background) emit(1);
+    if (!background) emit(spotlightConflict ? 72 : awaitingDefault[0] ? 36 : 1);
 }
 
 extern void *objc_autoreleasePoolPush(void);
@@ -469,6 +477,10 @@ uint64_t mac_app_points(uint64_t index) {
 uint64_t mac_count(SLICE(f)) {
     NSString *key = STR(f);
     if (IS(key,"preferencesOpen")) return prefs.visible;
+    if (IS(key,"spaceConflict")) return spotlightConflict;
+    if (IS(key,"searchPending")) return !registrations[0] ? 2 : awaitingDefault[0];
+    if (IS(key,"clipboardPending")) return !registrations[1] ? 2 : awaitingDefault[1];
+    if (IS(key,"teachSearch")) return !usedSearchShortcut && registrations[0];
     if (IS(key,"replacement")) return [prefs.replacement.string lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     if ([key hasPrefix:@"project "]) return inProject([key substringFromIndex:8]);
     if (IS(key,"listing")) return directoryData.length;

@@ -10,8 +10,30 @@ priv fn tab(event: u64, page: u64, name: str, x: u64, width: u64) needs { Mac } 
     Mac.widget(if event == page { "tab selected" } else { "tab" }, event, name, x, 40, width, 36)
 }
 
+priv fn spotlight_setup() needs { Mac } {
+    Mac.widget("mark", 0, "", 191, 30, 58, 58)
+    let pending = Mac.count("searchPending")
+    if Mac.count("spaceConflict") > 0 {
+        Mac.widget("hero", 0, "Spotlight is using ⌘Space", 16, 104, 408, 30)
+        Mac.widget("hint", 0, "Turn off “Show Spotlight search” to switch to Flame.", 16, 141, 408, 20)
+        Mac.widget("primary", 43, "Open Keyboard Settings", 110, 182, 220, 40)
+        let keys = read("binding", 0)
+        let alternate = if pending == 1 { "Use $keys for now" } else { "Open Flame" }
+        Mac.widget("quiet", 73, alternate, 98, 229, 244, 30)
+    } else if pending > 0 {
+        Mac.widget("hero", 0, "⌘Space is still in use", 16, 112, 408, 32)
+        Mac.widget("primary", 36, "Choose a shortcut", 110, 183, 220, 40)
+    } else {
+        Mac.widget("hero", 0, "Press ⌘Space", 16, 110, 408, 32)
+        Mac.widget("hint", 0, "Flame is ready.", 16, 148, 408, 20)
+        Mac.widget("quiet", 73, "Open Flame", 110, 190, 220, 36)
+    }
+    Mac.widget("ready", 0, "", 0, 0, 0, 0)
+}
+
 priv fn preference_page(p: Preferences, snippets: Vec<Snippet>) needs { Mac } {
     Mac.preferences(p.page, p.editing)
+    if p.page == 72 { spotlight_setup(); return }
     Mac.widget("mark", 0, "", 30, 42, 32, 32)
     if p.editing { editor_page(p.original) }
     else {
@@ -25,59 +47,41 @@ priv fn preference_page(p: Preferences, snippets: Vec<Snippet>) needs { Mac } {
     Mac.widget("ready", 0, "", 0, 0, 0, 0)
 }
 
-priv fn shortcut_row(slot: u64, title: str, detail: str, y: u64) needs { Mac } {
-    Mac.widget("title", 0, title, 32, y + 16, 250, 22)
-    Mac.widget("body", 0, detail, 32, y + 40, 250, 20)
-    Mac.widget("reset", 41 + slot, "Reset", 288, y + 22, 72, 32)
+priv fn shortcut_row(slot: u64, title: str, y: u64, pending: bool) needs { Mac } {
+    Mac.widget("title", 0, title, 32, y + (if pending { 14 } else { 28 }), 250, 22)
+    if pending { Mac.widget("body", 0, "Temporary shortcut", 32, y + 39, 250, 20) }
+    if !pending { Mac.widget("reset", 41 + slot, "Reset", 288, y + 22, 72, 32) }
     Mac.widget("shortcut", 39 + slot, read("binding", slot), 364, y + 15, 284, 48)
 }
 
-priv fn key_line(key: str, action: str, x: u64, y: u64) needs { Mac } {
-    Mac.widget("key", 0, key, x, y, 0, 0)
-    Mac.widget("body", 0, action, x + 50, y + 3, 246, 20)
-}
-
 priv fn shortcuts_page() needs { Mac } {
-    shortcut_row(0, "Open Flame", "Click the keys to change this shortcut.", 98)
-    Mac.widget("rule", 0, "", 32, 176, 616, 1)
-    shortcut_row(1, "Open clipboard history", "Choose a recent copy to paste.", 177)
-    Mac.widget("rule", 0, "", 32, 255, 616, 1)
-    Mac.widget("message", 0, read("shortcutStatus", 0), 32, 265, 616, 36)
-    Mac.widget("caption", 0, "Once Flame is open", 32, 316, 616, 20)
-    key_line("↵", "Open the selected result", 32, 346)
-    key_line("→", "Look inside a folder", 32, 378)
-    key_line("tab", "Switch to clipboard or snippets", 32, 410)
-    key_line("esc", "Step back, then close", 32, 442)
-    key_line("⌘", "Hold to see shortcuts", 352, 346)
-    key_line("⌘K", "Show actions", 352, 378)
-    key_line("⌘Y", "Preview a file", 352, 410)
-    key_line("⌘↵", "Search Google", 352, 442)
+    let conflict = Mac.count("spaceConflict") > 0
+    let start: u64 = if conflict { 180 } else { 90 }
+    if conflict {
+        Mac.widget("title", 0, "Spotlight is using ⌘Space", 32, 98, 408, 22)
+        Mac.widget("body", 0, "Turn off “Show Spotlight search” to switch to Flame.", 32, 125, 408, 22)
+        Mac.widget("primary", 43, "Spotlight Shortcuts…", 463, 106, 185, 36)
+        Mac.widget("rule", 0, "", 32, 171, 616, 1)
+    }
+    shortcut_row(0, "Open Flame", start, Mac.count("searchPending") == 1)
+    Mac.widget("rule", 0, "", 32, start + 78, 616, 1)
+    shortcut_row(1, "Clipboard history", start + 79, Mac.count("clipboardPending") == 1)
+    Mac.widget("message", 0, read("shortcutStatus", 0), 32, start + 158, 616, 32)
 }
 
 priv fn access_page() needs { Mac } {
     let trusted = Mac.count("trusted") > 0
-    Mac.widget("body", 0, "You can search and launch apps without granting extra access.", 32, 90, 616, 20)
-
-    Mac.widget("title", 0, if trusted { "Accessibility is on" } else { "Accessibility is off" }, 32, 128, 460, 22)
-    if trusted {
-        Mac.widget("body", 0, "Flame can paste clips for you and expand snippets as you type.", 32, 153, 460, 36)
-        Mac.widget("button", 45, "Manage…", 520, 136, 128, 34)
-    } else {
-        Mac.widget("body", 0, "Turn on Flame in System Settings to expand snippets and paste clips. If it’s missing, add Flame from Applications.", 32, 153, 460, 36)
-        Mac.widget("primary", 45, "Set Up…", 520, 136, 128, 34)
-    }
-    Mac.widget("rule", 0, "", 32, 204, 616, 1)
-
-    Mac.widget("title", 0, "Search folders", 32, 220, 460, 22)
-    Mac.widget("body", 0, "Missing a file? Add its folder to search by name, even when Spotlight misses it.", 32, 245, 460, 36)
-    Mac.widget("button", 29, "Add Folder…", 520, 228, 128, 34)
-    Mac.widget("rule", 0, "", 32, 296, 616, 1)
-
-    Mac.widget("title", 0, "Full Disk Access", 32, 312, 460, 22)
-    Mac.widget("body", 0, "Lets Flame read protected data, including Mail and Messages. The search index still covers only selected locations and has size limits.", 32, 337, 616, 36)
-    Mac.widget("body", 0, "Turn on Flame in System Settings. If it’s missing, use Show Flame in Finder, then drag the app into the list.", 32, 381, 616, 36)
-    Mac.widget("button", 44, "Open Full Disk Access", 32, 432, 190, 34)
-    Mac.widget("button", 47, "Show Flame in Finder", 228, 432, 184, 34)
+    Mac.widget("title", 0, "Paste and expand snippets", 32, 112, 424, 22)
+    Mac.widget("body", 0, if trusted { "Accessibility is on" } else { "Accessibility is off" }, 32, 138, 424, 22)
+    Mac.widget(if trusted { "button" } else { "primary" }, 45, if trusted { "Manage…" } else { "Enable…" }, 488, 117, 160, 36)
+    Mac.widget("rule", 0, "", 32, 184, 616, 1)
+    Mac.widget("title", 0, "Search folders", 32, 207, 424, 22)
+    Mac.widget("body", 0, "Include files Spotlight misses.", 32, 233, 424, 22)
+    Mac.widget("button", 29, "Add Folder…", 488, 212, 160, 36)
+    Mac.widget("rule", 0, "", 32, 279, 616, 1)
+    Mac.widget("title", 0, "Full Disk Access", 32, 302, 424, 22)
+    Mac.widget("body", 0, "Optional. Includes protected data like Mail and Messages.", 32, 328, 440, 22)
+    Mac.widget("button", 44, "Open Settings…", 488, 307, 160, 36)
 }
 
 priv fn snippets_page(snippets: Vec<Snippet>) needs { Mac } {
@@ -85,18 +89,14 @@ priv fn snippets_page(snippets: Vec<Snippet>) needs { Mac } {
         Mac.widget("key", 0, ":email", 236, 176, 0, 0)
         Mac.widget("icon", 0, "arrow.right", 304, 179, 16, 16)
         Mac.widget("body", 0, "sam@example.org", 334, 179, 140, 20)
-        Mac.widget("center", 0, "No snippets yet", 32, 226, 616, 24)
-        Mac.widget("hint", 0, "Give text you use often a short trigger. Type the trigger and Flame swaps it in.", 32, 256, 616, 20)
-        Mac.widget("primary", 48, "New Snippet", 274, 294, 132, 34)
+        Mac.widget("primary", 48, "New Snippet", 274, 238, 132, 34)
     } else {
         Mac.widget("primary", 48, "New Snippet", 516, 41, 132, 34)
         Mac.widget("list", 52, std.json.encode(snippets), 32, 96, 616, 334)
     }
-    if Mac.count("trusted") == 0 {
-        Mac.widget("body", 0, "Auto-expansion is off. Enable Accessibility to use triggers.", 32, 452, 460, 20)
-        Mac.widget("button", 38, "Set Up…", 534, 444, 114, 34)
-    } else {
-        Mac.widget("body", 0, "Triggers work in most apps. Anywhere they don’t, pick the snippet from Flame.", 32, 452, 616, 20)
+    if !snippets.is_empty() && Mac.count("trusted") == 0 {
+        Mac.widget("body", 0, "Auto-expansion is off", 32, 452, 460, 20)
+        Mac.widget("button", 45, "Enable…", 534, 444, 114, 34)
     }
 }
 
@@ -104,8 +104,7 @@ priv fn editor_page(original: Snippet) needs { Mac } {
     let adding = original.key.is_empty()
     Mac.widget("heading", 0, if adding { "New snippet" } else { "Edit snippet" }, 74, 43, 400, 30)
     Mac.widget("caption", 0, "When you type", 32, 100, 616, 20)
-    Mac.widget("trigger", 0, original.key, 32, 125, 260, 42)
-    Mac.widget("body", 0, "Start with a colon, then use up to 47 letters, numbers, underscores or hyphens.", 312, 129, 336, 36)
+    Mac.widget("trigger", 0, original.key, 32, 125, 616, 42)
     Mac.widget("caption", 0, "Flame inserts", 32, 186, 616, 20)
     Mac.widget("text", 0, original.text, 32, 211, 616, 178)
     Mac.widget("message", 0, "", 32, 399, 616, 34)
@@ -122,12 +121,13 @@ priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.s
         return
     }
     if event == 54 {
+        if s.prefs.page == 72 { s.prefs.page = 36 }
         s.prefs.editing = false
         s.prefs.original = Snippet { key: "", text: "" }
         return
     } else if event == 53 {
-        if s.prefs.editing || s.prefs.page == 36 || Mac.count("preferencesOpen") == 0 { return }
-    } else if event >= 36 && event <= 38 {
+        if s.prefs.editing || Mac.count("preferencesOpen") == 0 { return }
+    } else if event == 72 || (event >= 36 && event <= 38) {
         s.prefs.page = event
     } else if event == 48 || event == 52 {
         s.prefs.page = 37

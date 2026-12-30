@@ -1,10 +1,36 @@
 static EventHotKeyRef registrations[2];
 static NSDictionary *bindings[2];
 static NSInteger recording = -1;
+static BOOL awaitingDefault[2];
+static BOOL spotlightConflict;
+static BOOL usedSearchShortcut;
+static void shortcutStateChanged(void);
 static void finishRecording(NSString *message);
 
 static NSDictionary *defaultBinding(NSUInteger slot) {
+    return @{@"key": @(slot ? kVK_ANSI_C : kVK_Space), @"flags": @(slot ? optionKey | cmdKey : cmdKey), @"name": slot ? @"C" : @"Space"};
+}
+
+static NSDictionary *temporaryBinding(NSUInteger slot) {
     return @{@"key": @(slot ? kVK_ANSI_V : kVK_Space), @"flags": @(controlKey | optionKey), @"name": slot ? @"V" : @"Space"};
+}
+
+static BOOL sameShortcut(NSDictionary *a, NSDictionary *b) {
+    return [a[@"key"] isEqual:b[@"key"]] && [a[@"flags"] isEqual:b[@"flags"]];
+}
+
+static BOOL systemUsesSpace(NSArray *shortcuts) {
+    for (NSDictionary *shortcut in shortcuts) {
+        if ([shortcut[(__bridge id)kHISymbolicHotKeyEnabled] boolValue] &&
+            [shortcut[(__bridge id)kHISymbolicHotKeyCode] intValue] == kVK_Space &&
+            [shortcut[(__bridge id)kHISymbolicHotKeyModifiers] intValue] == cmdKey) return YES;
+    }
+    return NO;
+}
+
+static BOOL commandSpaceReserved(void) {
+    CFArrayRef shortcuts = NULL;
+    return CopySymbolicHotKeys(&shortcuts) == noErr && systemUsesSpace(CFBridgingRelease(shortcuts));
 }
 
 static NSString *bindingName(NSDictionary *binding) {
@@ -16,8 +42,7 @@ static NSString *bindingName(NSDictionary *binding) {
 static NSString *bindingKey(NSUInteger slot) { return slot ? @"clipboardShortcut" : @"searchShortcut"; }
 
 static BOOL usesDefault(NSUInteger slot) {
-    NSDictionary *standard = defaultBinding(slot);
-    return [bindings[slot][@"key"] isEqual:standard[@"key"]] && [bindings[slot][@"flags"] isEqual:standard[@"flags"]];
+    return sameShortcut(bindings[slot],defaultBinding(slot));
 }
 
 static void updateShortcutMenu(NSUInteger slot) {
@@ -31,7 +56,8 @@ static void updateShortcutMenu(NSUInteger slot) {
 
 static BOOL registerShortcut(NSUInteger slot, NSDictionary *binding) {
     UInt32 key = [binding[@"key"] unsignedIntValue], flags = [binding[@"flags"] unsignedIntValue];
-    if (registrations[slot] && [bindings[slot][@"key"] unsignedIntValue] == key && [bindings[slot][@"flags"] unsignedIntValue] == flags) return YES;
+    if (registrations[slot] && sameShortcut(bindings[slot],binding)) return YES;
+    if (key == kVK_Space && flags == cmdKey && commandSpaceReserved()) return NO;
     EventHotKeyRef next = NULL;
     if (RegisterEventHotKey(key,flags,(EventHotKeyID){'Flme',(UInt32)slot+1},GetApplicationEventTarget(),kEventHotKeyExclusive,&next)) return NO;
     if (registrations[slot]) UnregisterEventHotKey(registrations[slot]);
@@ -41,17 +67,63 @@ static BOOL registerShortcut(NSUInteger slot, NSDictionary *binding) {
     return YES;
 }
 
-static void startShortcuts(void) {
-    for (NSUInteger i=0; i<2; i++) {
-        bindings[i] = [NSUserDefaults.standardUserDefaults dictionaryForKey:bindingKey(i)] ?: defaultBinding(i);
-        registerShortcut(i,bindings[i]);
+static NSURL *spotlightShortcutsURL(void) {
+    return [NSURL URLWithString:@"x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Spotlight"];
+}
+
+static void configureShortcut(NSUInteger slot, NSDictionary *saved) {
+    NSDictionary *wanted = saved ?: defaultBinding(slot);
+    bindings[slot] = wanted;
+    if (registerShortcut(slot,wanted)) return;
+    if (usesDefault(slot)) {
+        awaitingDefault[slot] = YES;
+        if (!slot) spotlightConflict = commandSpaceReserved();
+        registerShortcut(slot,temporaryBinding(slot));
     }
 }
 
+static void startShortcuts(void) {
+    usedSearchShortcut = [NSUserDefaults.standardUserDefaults boolForKey:@"usedSearchShortcut"];
+    for (NSUInteger i=0; i<2; i++) {
+        configureShortcut(i,[NSUserDefaults.standardUserDefaults dictionaryForKey:bindingKey(i)]);
+    }
+}
+
+static void retryShortcuts(void) {
+    if (recording >= 0) return;
+    BOOL changed = NO;
+    for (NSUInteger i=0; i<2; i++) {
+        if (!awaitingDefault[i]) continue;
+        if (registerShortcut(i,defaultBinding(i))) {
+            awaitingDefault[i] = NO;
+            if (!i) spotlightConflict = NO;
+            [NSUserDefaults.standardUserDefaults removeObjectForKey:bindingKey(i)];
+            changed = YES;
+        } else if (!i && spotlightConflict && !commandSpaceReserved()) {
+            spotlightConflict = NO;
+            changed = YES;
+        }
+    }
+    if (changed) shortcutStateChanged();
+}
+
 static void saveShortcut(NSUInteger slot, NSDictionary *binding) {
-    if (!registerShortcut(slot,binding)) { finishRecording(@"That shortcut is in use. Try a different one."); return; }
-    [NSUserDefaults.standardUserDefaults setObject:binding forKey:bindingKey(slot)];
+    BOOL standard = sameShortcut(binding,defaultBinding(slot));
+    if (!registerShortcut(slot,binding)) {
+        if (standard) {
+            awaitingDefault[slot] = YES;
+            if (!slot) spotlightConflict = commandSpaceReserved();
+            finishRecording(@"");
+            shortcutStateChanged();
+        } else finishRecording(@"Shortcut in use. Try another.");
+        return;
+    }
+    awaitingDefault[slot] = NO;
+    if (!slot) spotlightConflict = NO;
+    if (standard) [NSUserDefaults.standardUserDefaults removeObjectForKey:bindingKey(slot)];
+    else [NSUserDefaults.standardUserDefaults setObject:binding forKey:bindingKey(slot)];
     finishRecording(@"");
+    shortcutStateChanged();
 }
 
 static void recordShortcut(NSEvent *event) {

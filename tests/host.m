@@ -47,8 +47,19 @@ static void verifyDrawing(void) {
 }
 
 static void verifyPreferences(void) {
-    assert([bindingName(defaultBinding(0)) isEqual:@"⌃⌥Space"]);
-    assert([bindingName(defaultBinding(1)) isEqual:@"⌃⌥V"]);
+    assert([bindingName(defaultBinding(0)) isEqual:@"⌘Space"]);
+    assert([bindingName(defaultBinding(1)) isEqual:@"⌥⌘C"]);
+    assert([bindingName(temporaryBinding(0)) isEqual:@"⌃⌥Space"]);
+    assert([bindingName(temporaryBinding(1)) isEqual:@"⌃⌥V"]);
+    assert([NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:spotlightShortcutsURL()]);
+    NSMutableDictionary *spotlight = [@{(__bridge id)kHISymbolicHotKeyCode:@(kVK_Space),
+        (__bridge id)kHISymbolicHotKeyModifiers:@(cmdKey), (__bridge id)kHISymbolicHotKeyEnabled:@YES} mutableCopy];
+    assert(systemUsesSpace(@[spotlight]));
+    spotlight[(__bridge id)kHISymbolicHotKeyEnabled] = @NO;
+    assert(!systemUsesSpace(@[spotlight]));
+    spotlight[(__bridge id)kHISymbolicHotKeyEnabled] = @YES;
+    spotlight[(__bridge id)kHISymbolicHotKeyModifiers] = @(optionKey|cmdKey);
+    assert(!systemUsesSpace(@[spotlight]));
     for (int i=0;i<2;i++) assert([NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:privacyPane(i)]);
     setup();
     NSEvent *comma = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:panel.windowNumber context:nil characters:@"," charactersIgnoringModifiers:@"," isARepeat:NO keyCode:kVK_ANSI_Comma];
