@@ -457,6 +457,10 @@ bool mac_query(SLICE(q)) {
 
 #import "Preferences.h"
 
+uint64_t mac_app_points(uint64_t index) {
+    return index < apps.count ? [counts[apps[index]] unsignedLongLongValue] : 0;
+}
+
 uint64_t mac_count(SLICE(f)) {
     NSString *key = STR(f);
     if (IS(key,"preferencesOpen")) return prefs.visible;

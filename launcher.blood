@@ -16,6 +16,7 @@ extern service Mac {
     fn event() -> u64 = "mac_event"
     fn read(field: [u8], index: u64, mut data: [u8]) -> u64 = "mac_read"
     fn count(field: [u8]) -> u64 = "mac_count"
+    fn app_points(index: u64) -> u64 = "mac_app_points"
     fn show() = "mac_show"
     fn hide() = "mac_hide"
     fn query(q: [u8]) -> bool = "mac_query"
@@ -162,7 +163,11 @@ priv fn search(mut s: State) needs { Mac } {
         s.rows.clear()
         let count = if s.query.is_empty() {
             let n = s.catalog.installed
-            rank(s.catalog.names, s.catalog.ends.view_of()[0..n], s.catalog.uses.view_of()[0..n], n, s.query, s.catalog.paths, preferred, mut top.items.slice_mut(0, limit))
+            let weights = Vec.filled<u64>(n, 0)
+            for i in 0..n {
+                weights[i] = home_weight(s.catalog.uses[i], Mac.app_points(i))
+            }
+            rank(s.catalog.names, s.catalog.ends.view_of()[0..n], weights, n, s.query, s.catalog.paths, preferred, mut top.items.slice_mut(0, limit))
         } else {
             rank_index(s.catalog.names, s.catalog.ends, s.catalog.uses, s.catalog.apps, s.query, s.catalog.paths, preferred, s.catalog.hints, mut top.items.slice_mut(0, limit))
         }

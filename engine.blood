@@ -46,6 +46,12 @@ priv fn relevance(name: [u8], query: [u8]) -> u64 {
     std.num.min(best, 300)
 }
 
+priv fn home_weight(combined: u64, observed: u64) -> u64 {
+    let local = std.num.min(observed, 30000)
+    let estimate = combined - std.num.min(combined, observed)
+    local * 32 + std.num.min(estimate, 112)
+}
+
 pub fn score(name: [u8], query: [u8], uses: u64, app: bool) -> u64 {
     if query.is_empty() { return 1 + std.num.min(uses, 1000000) }
     let base = if app { relevance(name, query) } else { literal_match(name, query) }
@@ -281,6 +287,19 @@ test "path terms separate identical names" {
     assert rank("assetsassets", ends, uses, 0, "assets football", paths, "", mut top.items.slice_mut(0, 2)) == 1
     assert top[0] == 1
     assert score("plan", "plan", 0, false) > score("photoshop lens assistant", "plan", 2, true)
+}
+
+test "home learns from regular switches even when Spotlight favors other apps" {
+    let ends: Vec<u64> = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    let weights = Vec.filled<u64>(10, home_weight(112, 0))
+    weights[8] = home_weight(4, 4)
+    weights[9] = home_weight(20, 15)
+    let top = Vec.filled<u64>(8, 0)
+    assert rank("abcdefghij", ends, weights, 10, "", [], "", mut top.items.slice_mut(0, 8)) == 8
+    assert top[0] == 9 && top[1] == 8
+    assert home_weight(80, 0) > home_weight(40, 0)
+    assert home_weight(1, 1) < home_weight(112, 0)
+    assert home_weight(4, 4) > home_weight(10000, 0)
 }
 
 test "home follows usage and a query remembers its chosen folder" {
