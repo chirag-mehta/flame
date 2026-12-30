@@ -4,90 +4,265 @@ namespace flame
 // The names are the ones GitHub and Slack use, from gemoji (see emoji-license.txt). Newer emoji and the other
 // words come from the Unicode names.
 const EMOJI: str = """
-😂 joy|face tears
-❤️ heart|
-👍 thumbsup +1|thumbs up
-🎉 tada|party popper
-🙏 pray|person folded hands
-🔥 fire|
-😊 blush|smiling face eyes
-✅ white_check_mark|
-👀 eyes|
-🚀 rocket|
-💯 100|hundred points
-👋 wave|waving hand
-😅 sweat_smile|smiling face open mouth cold
-😭 sob|loudly crying face
-🤔 thinking|face
-💪 muscle|flexed biceps
-👏 clap|clapping hands
-🙌 raised_hands|person raising both celebration
-😍 heart_eyes|smiling face shaped
-🥳 partying_face|party horn hat
-😎 sunglasses|smiling face
-👌 ok_hand|
-✨ sparkles|
-🤝 handshake|
-🫡 saluting_face|
-😉 wink|winking face
-🙂 slightly_smiling_face|
-🤷 shrug|
-🤦 facepalm|face palm
-😬 grimacing|face
-🥲 smiling_face_with_tear|
-🤣 rofl|rolling floor laughing
-💡 bulb|electric light
-⚠️ warning|
-❌ x|cross mark
-🐛 bug|
-😀 grinning|face
-😁 grin|grinning face smiling eyes
-😃 smiley|smiling face open mouth
-😄 smile|smiling face open mouth eyes
-😆 laughing satisfied|smiling face open mouth tightly closed eyes
-😇 innocent|smiling face halo
-😈 smiling_imp|face horns
+😂 joy|face tears laugh laughing lol haha funny lmao
+❤️ heart|love red like
+👍 thumbsup +1|thumbs up yes ok okay good great nice agree approve like sure
+🎉 tada|party popper celebrate celebration congrats congratulations yay hooray launch
+🙏 pray|person folded hands thanks thank thankyou please hope namaste grateful
+🔥 fire|hot lit flame amazing
+😊 blush|smiling face eyes happy smile pleased glad
+✅ white_check_mark|done yes ok tick complete completed correct approved finished
+👀 eyes|look looking see watch watching
+🚀 rocket|launch ship fast space startup go deploy
+💯 100|hundred points perfect score agree full
+👋 wave|waving hand hi hello hey bye goodbye welcome
+😅 sweat_smile|smiling face open mouth cold nervous phew awkward relief
+😭 sob|loudly crying face sad cry tears sobbing
+🤔 thinking|face think hmm wonder consider question unsure
+💪 muscle|flexed biceps strong strength flex gym power workout
+👏 clap|clapping hands applause bravo congrats well
+🙌 raised_hands|person raising both celebration praise hooray yay celebrate
+😍 heart_eyes|smiling face shaped love adore crush beautiful
+🥳 partying_face|party horn hat birthday celebrate celebration
+😎 sunglasses|smiling face cool awesome chill
+👌 ok_hand|perfect fine good okay
+✨ sparkles|magic shiny new clean glitter ai
+🤝 handshake|deal agreement partnership shake
+🫡 saluting_face|salute respect roger sir yes
+😉 wink|winking face joke flirt
+🙂 slightly_smiling_face|happy fine smile
+🤷 shrug|dunno idk whatever unsure
+🤦 facepalm|face palm ugh stupid disbelief
+😬 grimacing|face awkward yikes nervous cringe
+🥲 smiling_face_with_tear|happy cry bittersweet touched
+🤣 rofl|rolling floor laughing laugh lol haha funny lmao
+💡 bulb|electric light idea insight tip
+⚠️ warning|caution alert careful danger
+❌ x|cross mark no wrong cancel delete fail failed incorrect
+🐛 bug|insect defect issue
+😁 grin|grinning face smiling eyes happy smile
+😀 grinning|face happy smile
+😃 smiley|smiling face open mouth happy smile
+😄 smile|smiling face open mouth eyes happy laugh
+😆 laughing satisfied|smiling face open mouth tightly closed eyes laugh haha lol funny
+🥰 smiling_face_with_three_hearts|eyes love adore hearts sweet
+😘 kissing_heart|face throwing kiss love
+🤩 star_struck|grinning face eyes wow excited amazing star
+🤗 hugs|hugging face hug thanks
+🤯 exploding_head|shocked face mindblown wow explode
+😇 innocent|smiling face halo angel good
+🥺 pleading_face|eyes please begging puppy
+😢 cry|crying face sad tear
+😔 pensive|face sad sorry
+😞 disappointed|face sad
+🙁 slightly_frowning_face|sad unhappy
+😕 confused|face unsure
+😳 flushed|face embarrassed shy
+😱 scream|face screaming fear scared shocked omg
+😮 open_mouth|face wow surprised shocked
+😴 sleeping|face sleep tired zzz night
+🥱 yawning_face|bored tired sleepy
+😩 weary|face tired ugh
+😫 tired_face|tired exhausted
+😤 triumph|face look frustrated proud
+😡 pout rage|pouting face angry mad
+😠 angry|face mad annoyed
+🤬 cursing_face|serious symbols covering mouth swear angry cursing
+🙄 roll_eyes|face rolling whatever annoyed eyeroll
+😏 smirk|smirking face smug sly
+😌 relieved|face calm peaceful
+😐 neutral_face|meh blank
+😑 expressionless|face meh annoyed
+😶 no_mouth|face without speechless silent
+🤫 shushing_face|finger covering closed lips quiet secret shh
+🤐 zipper_mouth_face|secret quiet
+🤨 raised_eyebrow|face one suspicious skeptical doubt really
+🧐 monocle_face|curious inspect fancy
+🤓 nerd_face|geek smart
+🤭 hand_over_mouth|smiling face eyes covering oops giggle
+🤠 cowboy_hat_face|howdy
+🤒 face_with_thermometer|sick ill fever
+😷 mask|face medical sick ill
+🤢 nauseated_face|sick gross disgusting
+🤮 vomiting_face|open mouth sick gross puke
+🤧 sneezing_face|cold sick
+🥵 hot_face|overheated heat sweating
+🥶 cold_face|freezing cold winter
+🥴 woozy_face|uneven eyes wavy mouth drunk dizzy
+😈 smiling_imp|face horns evil devil
+💀 skull|dead death lol
+☠️ skull_and_crossbones|danger poison death
+💩 hankey poop shit|pile poo crap
+🤡 clown_face|silly joke
+👻 ghost|halloween boo
+🤖 robot|face bot ai machine
+🙈 see_no_evil|monkey shy oops hide
+💔 broken_heart|breakup sad heartbroken
+💙 blue_heart|love
+💚 green_heart|love
+💛 yellow_heart|love
+🧡 orange_heart|love
+💜 purple_heart|love
+🖤 black_heart|love
+💥 boom collision|explosion bang
+💬 speech_balloon|chat message comment talk
+💭 thought_balloon|thinking dream
+💤 zzz|sleeping sleep
+👎 thumbsdown -1|thumbs down no bad disagree dislike
+👊 facepunch fist_oncoming punch|fisted hand bump
+✊ fist fist_raised|power solidarity
+🤞 crossed_fingers|hand index middle luck lucky hope
+✌️ v|victory hand peace two
+🤟 love_you_gesture|i hand love rock
+🤘 metal|horns rock
+🤙 call_me_hand|call shaka
+👉 point_right|pointing backhand index right point this
+👈 point_left|pointing backhand index left point
+👆 point_up_2|pointing backhand index up point above
+👇 point_down|pointing backhand index down point below
+☝️ point_up|pointing index one up point
+✋ hand raised_hand|stop highfive
+🧠 brain|smart mind think
+👨‍💻 man_technologist|personal computer developer coder programmer code work
+👩‍💻 woman_technologist|personal computer developer coder programmer code work
+🏃 runner running|run fast hurry
+💃 dancer woman_dancing|dance party
+🕺 man_dancing|dance party
+👑 crown|king queen royal
+🎁 gift|wrapped present birthday
+🎂 birthday|cake
+🎈 balloon|party birthday
+🎊 confetti_ball|celebrate party
+🏆 trophy|win winner award champion
+🥇 1st_place_medal|first win winner gold
+🎯 dart|direct hit goal target bullseye focus
+⭐ star|medium favorite rating
+🌟 star2|glowing star shine
+⚡ zap|high voltage fast energy power lightning quick
+☀️ sunny|sun rays weather summer
+🌧️ cloud_with_rain|rain weather
+❄️ snowflake|snow cold winter
+🌈 rainbow|pride
+🌍 earth_africa|globe europe world
+🌙 crescent_moon|moon night
+🌱 seedling|grow growth plant new
+🌹 rose|flower love
+🌸 cherry_blossom|flower spring
+💐 bouquet|flowers
+☕ coffee|hot beverage break morning tea
+🍺 beer|mug drink pub
+🍻 beers|clinking beer mugs cheers drinks
+🥂 clinking_glasses|cheers toast champagne celebrate
+🍷 wine_glass|drink
+🍕 pizza|slice food
+🍔 hamburger|burger food
+🍿 popcorn|movie drama
+🍰 cake|shortcake dessert
+🐶 dog|face puppy pet
+🐱 cat|face kitten pet
+🦄 unicorn|face magic startup
+🐢 turtle|slow
+🐍 snake|python
+🦀 crab|rust
+🐳 whale|spouting docker
+🐧 penguin|linux
+🔧 wrench|fix tool repair
+🔨 hammer|build tool
+🛠️ hammer_and_wrench|tools build fix
+⚙️ gear|settings config
+🔒 lock|secure private security
+🔓 unlock|open lock
+🔑 key|password access
+🔍 mag|left pointing magnifying glass search find
+🔗 link|url chain
+📎 paperclip|attach attachment clip
+📌 pushpin|pin important
+📍 round_pushpin|location place here
+📝 memo pencil|note notes write
+✏️ pencil2|pencil edit write
+📅 date|calendar schedule day
+📆 calendar|tear off schedule day
+⏰ alarm_clock|time wake
+⏳ hourglass_flowing_sand|wait waiting time loading
+📈 chart_with_upwards_trend|up growth increase graph
+📉 chart_with_downwards_trend|down decrease graph
+📊 bar_chart|stats data graph
+💰 moneybag|money bag cash rich
+💵 dollar|banknote money cash
+💸 money_with_wings|spend expensive
+💳 credit_card|pay payment
+📧 e-mail|e mail
+✉️ email envelope|mail letter
+📞 telephone_receiver|call
+📱 iphone|mobile phone cell
+💻 computer|personal laptop work code
+🖥️ desktop_computer|screen monitor
+⌨️ keyboard|type
+🎥 movie_camera|video film
+📷 camera|photo picture
+🎵 musical_note|song
+🎧 headphones|headphone music listen
+🎤 microphone|sing talk
+🎮 video_game|play gaming
+🏠 house|building home
+🏢 office|building work
+✈️ airplane|travel flight fly trip plane
+🚗 car red_car|automobile drive
+🚨 rotating_light|police cars revolving emergency alert urgent siren
+🛑 stop_sign|octagonal stop
+🚫 no_entry_sign|no forbidden ban blocked
+⛔ no_entry|stop forbidden
+❓ question|mark ornament what help
+❗ exclamation heavy_exclamation_mark|important
+➡️ arrow_right|rightwards next
+⬅️ arrow_left|leftwards back previous
+🔄 arrows_counterclockwise|anticlockwise downwards upwards open circle refresh sync reload
+♻️ recycle|universal recycling reuse refactor
+➕ heavy_plus_sign|add more
+➖ heavy_minus_sign|remove subtract
+🗑️ wastebasket|trash delete remove bin garbage
+📦 package|box release ship
+🚢 ship|deploy release
+🧪 test_tube|experiment lab
+🔬 microscope|science research
+🩹 adhesive_bandage|fix patch
+🧹 broom|clean cleanup sweep
+🎨 art|artist palette design paint
+📚 books|read study docs learn
+📖 book open_book|read docs
+📣 mega|cheering megaphone announce announcement
+🔔 bell|notification reminder
+🔇 mute|speaker cancellation stroke silent
+💎 gem|stone ruby diamond valuable
+🪄 magic_wand|wizard
+🧵 thread|spool discussion
+☑️ ballot_box_with_check|done yes tick
+✔️ heavy_check_mark|done yes tick
+🔴 red_circle|large live stop
+🟢 green_circle|large go online
+🇮🇳 india|bharat
+🇺🇸 us|america usa
 😋 yum|face savouring delicious food
-😌 relieved|face
-😏 smirk|smirking face
-😐 neutral_face|
-😑 expressionless|face
 😒 unamused|face
 😓 sweat|face cold
-😔 pensive|face
-😕 confused|face
 😖 confounded|face
 😗 kissing|face
-😘 kissing_heart|face throwing kiss
 😙 kissing_smiling_eyes|face
 😚 kissing_closed_eyes|face
 😛 stuck_out_tongue|face
 😜 stuck_out_tongue_winking_eye|face
 😝 stuck_out_tongue_closed_eyes|face tightly
-😞 disappointed|face
 😟 worried|face
-😠 angry|face
-😡 pout rage|pouting face
-😢 cry|crying face
 😣 persevere|persevering face
-😤 triumph|face look
 😥 disappointed_relieved|but face
 😦 frowning|face open mouth
 😧 anguished|face
 😨 fearful|face
-😩 weary|face
 😪 sleepy|face
-😫 tired_face|
-😮 open_mouth|face
 😯 hushed|face
 😰 cold_sweat|face open mouth
-😱 scream|face screaming fear
 😲 astonished|face
-😳 flushed|face
-😴 sleeping|face
 😵 dizzy_face|
-😶 no_mouth|face without
-😷 mask|face medical
 😸 smile_cat|grinning face smiling eyes
 😹 joy_cat|face tears
 😺 smiley_cat|smiling face open mouth
@@ -97,9 +272,7 @@ const EMOJI: str = """
 😾 pouting_cat|face
 😿 crying_cat_face|
 🙀 scream_cat|weary face
-🙁 slightly_frowning_face|
 🙃 upside_down_face|
-🙄 roll_eyes|face rolling
 🙅 no_good|face gesture
 🙅‍♀️ ng_woman no_good_woman|face gesture female
 🙅‍♂️ ng_man no_good_man|face gesture male
@@ -109,7 +282,6 @@ const EMOJI: str = """
 🙇 bow|person bowing deeply
 🙇‍♀️ bowing_woman|person deeply female
 🙇‍♂️ bowing_man|person deeply male
-🙈 see_no_evil|monkey
 🙉 hear_no_evil|monkey
 🙊 speak_no_evil|monkey
 🙋 raising_hand|happy person one
@@ -121,45 +293,19 @@ const EMOJI: str = """
 🙎 pouting_face|person
 🙎‍♀️ pouting_woman|person face female
 🙎‍♂️ pouting_man|person face male
-🤐 zipper_mouth_face|
 🤑 money_mouth_face|
-🤒 face_with_thermometer|
-🤓 nerd_face|
 🤕 face_with_head_bandage|
-🤖 robot|face
-🤗 hugs|hugging face
-🤘 metal|horns
-🤙 call_me_hand|
 🤚 raised_back_of_hand|
 🤛 fist_left|facing
 🤜 fist_right|facing
-🤞 crossed_fingers|hand index middle
-🤟 love_you_gesture|i hand
-🤠 cowboy_hat_face|
-🤡 clown_face|
-🤢 nauseated_face|
 🤤 drooling_face|
 🤥 lying_face|
 🤦‍♀️ woman_facepalming|face palm female
 🤦‍♂️ man_facepalming|face palm male
-🤧 sneezing_face|
-🤨 raised_eyebrow|face one
-🤩 star_struck|grinning face eyes
 🤪 zany_face|grinning one large small eye
-🤫 shushing_face|finger covering closed lips
-🤬 cursing_face|serious symbols covering mouth
-🤭 hand_over_mouth|smiling face eyes covering
-🤮 vomiting_face|open mouth
-🤯 exploding_head|shocked face
-🥰 smiling_face_with_three_hearts|eyes
-🥱 yawning_face|
-🥴 woozy_face|uneven eyes wavy mouth
-🥵 hot_face|overheated
-🥶 cold_face|freezing
 🥷 ninja|
 🥸 disguised_face|
 🥹 face_holding_back_tears|
-🥺 pleading_face|eyes
 🫠 melting_face|
 🫢 face_with_open_eyes_and_hand_over_mouth|
 🫣 face_with_peeking_eye|
@@ -174,12 +320,10 @@ const EMOJI: str = """
 🌅 sunrise|
 🌆 city_sunset|cityscape at dusk
 🌇 city_sunrise|sunset over buildings
-🌈 rainbow|
 🌉 bridge_at_night|
 🌊 ocean|water wave
 🌋 volcano|
 🌌 milky_way|
-🌍 earth_africa|globe europe
 🌎 earth_americas|globe
 🌏 earth_asia|globe australia
 🌐 globe_with_meridians|
@@ -191,19 +335,16 @@ const EMOJI: str = """
 🌖 waning_gibbous_moon|
 🌗 last_quarter_moon|
 🌘 waning_crescent_moon|
-🌙 crescent_moon|
 🌚 new_moon_with_face|
 🌛 first_quarter_moon_with_face|
 🌜 last_quarter_moon_with_face|
 🌝 full_moon_with_face|
 🌞 sun_with_face|
-🌟 star2|glowing star
 🌠 stars|shooting star
 🌡️ thermometer|
 🌤️ sun_behind_small_cloud|
 🌥️ sun_behind_large_cloud|
 🌦️ sun_behind_rain_cloud|
-🌧️ cloud_with_rain|
 🌨️ cloud_with_snow|
 🌩️ cloud_with_lightning|
 🌪️ tornado|cloud
@@ -213,15 +354,12 @@ const EMOJI: str = """
 🌮 taco|
 🌯 burrito|
 🌰 chestnut|
-🌱 seedling|
 🌲 evergreen_tree|
 🌳 deciduous_tree|
 🌴 palm_tree|
 🌵 cactus|
 🌶️ hot_pepper|
 🌷 tulip|
-🌸 cherry_blossom|
-🌹 rose|
 🌺 hibiscus|
 🌻 sunflower|
 🌼 blossom|
@@ -248,8 +386,6 @@ const EMOJI: str = """
 🍑 peach|
 🍒 cherries|
 🍓 strawberry|
-🍔 hamburger|
-🍕 pizza|slice
 🍖 meat_on_bone|
 🍗 poultry_leg|
 🍘 rice_cracker|
@@ -276,32 +412,23 @@ const EMOJI: str = """
 🍭 lollipop|
 🍮 custard|
 🍯 honey_pot|
-🍰 cake|shortcake
 🍱 bento|box
 🍲 stew|pot food
 🍳 fried_egg|cooking
 🍴 fork_and_knife|
 🍵 tea|teacup without handle
 🍶 sake|bottle cup
-🍷 wine_glass|
 🍸 cocktail|glass
 🍹 tropical_drink|
-🍺 beer|mug
-🍻 beers|clinking beer mugs
 🍼 baby_bottle|
 🍽️ plate_with_cutlery|fork knife
 🍾 champagne|bottle popping cork
-🍿 popcorn|
 🎀 ribbon|
-🎁 gift|wrapped present
-🎂 birthday|cake
 🎃 jack_o_lantern|
 🎄 christmas_tree|
 🎅 santa|father christmas
 🎆 fireworks|
 🎇 sparkler|firework
-🎈 balloon|
-🎊 confetti_ball|
 🎋 tanabata_tree|
 🎌 crossed_flags|
 🎍 bamboo|pine decoration
@@ -322,24 +449,17 @@ const EMOJI: str = """
 🎡 ferris_wheel|
 🎢 roller_coaster|
 🎣 fishing_pole_and_fish|
-🎤 microphone|
-🎥 movie_camera|
 🎦 cinema|
-🎧 headphones|headphone
-🎨 art|artist palette
 🎩 tophat|top hat
 🎪 circus_tent|
 🎫 ticket|
 🎬 clapper|board
 🎭 performing_arts|
-🎮 video_game|
-🎯 dart|direct hit
 🎰 slot_machine|
 🎱 8ball|billiards
 🎲 game_die|
 🎳 bowling|
 🎴 flower_playing_cards|
-🎵 musical_note|
 🎶 notes|multiple musical
 🎷 saxophone|
 🎸 guitar|
@@ -353,14 +473,12 @@ const EMOJI: str = """
 🏀 basketball|hoop
 🏁 checkered_flag|chequered
 🏂 snowboarder|
-🏃 runner running|
 🏃‍♀️ running_woman|runner female
 🏃‍♂️ running_man|runner male
 🏄 surfer|
 🏄‍♀️ surfing_woman|surfer female
 🏄‍♂️ surfing_man|surfer male
 🏅 medal_sports|
-🏆 trophy|
 🏇 horse_racing|
 🏈 football|american
 🏉 rugby_football|
@@ -392,9 +510,7 @@ const EMOJI: str = """
 🏝️ desert_island|
 🏞️ national_park|
 🏟️ stadium|
-🏠 house|building
 🏡 house_with_garden|
-🏢 office|building
 🏣 post_office|japanese
 🏤 european_post_office|
 🏥 hospital|
@@ -434,7 +550,6 @@ const EMOJI: str = """
 🐊 crocodile|
 🐋 whale2|whale
 🐌 snail|
-🐍 snake|
 🐎 racehorse|horse
 🐏 ram|
 🐐 goat|
@@ -455,12 +570,10 @@ const EMOJI: str = """
 🐟 fish|
 🐠 tropical_fish|
 🐡 blowfish|
-🐢 turtle|
 🐣 hatching_chick|
 🐤 baby_chick|
 🐥 hatched_chick|front facing baby
 🐦 bird|
-🐧 penguin|
 🐨 koala|
 🐩 poodle|
 🐪 dromedary_camel|
@@ -470,12 +583,9 @@ const EMOJI: str = """
 🐮 cow|face
 🐯 tiger|face
 🐰 rabbit|face
-🐱 cat|face
 🐲 dragon_face|
-🐳 whale|spouting
 🐴 horse|face
 🐵 monkey_face|
-🐶 dog|face
 🐷 pig|face
 🐸 frog|face
 🐹 hamster|face
@@ -491,14 +601,7 @@ const EMOJI: str = """
 👃 nose|
 👄 lips|mouth
 👅 tongue|
-👆 point_up_2|pointing backhand index
-👇 point_down|pointing backhand index
-👈 point_left|pointing backhand index
-👉 point_right|pointing backhand index
-👊 facepunch fist_oncoming punch|fisted hand
-👎 thumbsdown -1|thumbs down
 👐 open_hands|
-👑 crown|
 👒 womans_hat|
 👓 eyeglasses|
 👔 necktie|
@@ -549,7 +652,6 @@ const EMOJI: str = """
 👨‍👩‍👧 family_man_woman_girl|
 👨‍👩‍👧‍👦 family_man_woman_girl_boy|
 👨‍👩‍👧‍👧 family_man_woman_girl_girl|
-👨‍💻 man_technologist|personal computer
 👨‍💼 man_office_worker|briefcase
 👨‍🔧 man_mechanic|wrench
 👨‍🔬 man_scientist|microscope
@@ -587,7 +689,6 @@ const EMOJI: str = """
 👩‍👩‍👧 family_woman_woman_girl|
 👩‍👩‍👧‍👦 family_woman_woman_girl_boy|
 👩‍👩‍👧‍👧 family_woman_woman_girl_girl|
-👩‍💻 woman_technologist|personal computer
 👩‍💼 woman_office_worker|briefcase
 👩‍🔧 woman_mechanic|wrench
 👩‍🔬 woman_scientist|microscope
@@ -627,19 +728,16 @@ const EMOJI: str = """
 👸 princess|
 👹 japanese_ogre|
 👺 japanese_goblin|
-👻 ghost|
 👼 angel|baby
 👽 alien|extraterrestrial
 👾 space_invader|alien monster
 👿 imp|
-💀 skull|
 💁 information_desk_person tipping_hand_person|
 💁‍♀️ sassy_woman tipping_hand_woman|information desk person female
 💁‍♂️ sassy_man tipping_hand_man|information desk person male
 💂 guard|guardsman
 💂‍♀️ guardswoman|guardsman female
 💂‍♂️ guardsman|male
-💃 dancer woman_dancing|
 💄 lipstick|
 💅 nail_care|polish
 💆 massage|face
@@ -654,49 +752,32 @@ const EMOJI: str = """
 💋 kiss|mark
 💌 love_letter|
 💍 ring|
-💎 gem|stone
 💏 couplekiss|kiss
-💐 bouquet|
 💑 couple_with_heart|
 💒 wedding|
 💓 heartbeat|beating heart
-💔 broken_heart|
 💕 two_hearts|
 💖 sparkling_heart|
 💗 heartpulse|growing heart
 💘 cupid|heart arrow
-💙 blue_heart|
-💚 green_heart|
-💛 yellow_heart|
-💜 purple_heart|
 💝 gift_heart|ribbon
 💞 revolving_hearts|
 💟 heart_decoration|
 💠 diamond_shape_with_a_dot_inside|
 💢 anger|
 💣 bomb|
-💤 zzz|sleeping
-💥 boom collision|
 💦 sweat_drops|splashing
 💧 droplet|
 💨 dash|
-💩 hankey poop shit|pile poo
 💫 dizzy|
-💬 speech_balloon|
-💭 thought_balloon|
 💮 white_flower|
-💰 moneybag|money bag
 💱 currency_exchange|
 💲 heavy_dollar_sign|
-💳 credit_card|
 💴 yen|banknote
-💵 dollar|banknote
 💶 euro|banknote
 💷 pound|banknote
-💸 money_with_wings|
 💹 chart|upwards trend yen
 💺 seat|
-💻 computer|personal
 💼 briefcase|
 💽 minidisc|
 💾 floppy_disk|
@@ -706,16 +787,8 @@ const EMOJI: str = """
 📂 open_file_folder|
 📃 page_with_curl|
 📄 page_facing_up|
-📅 date|calendar
-📆 calendar|tear off
 📇 card_index|
-📈 chart_with_upwards_trend|
-📉 chart_with_downwards_trend|
-📊 bar_chart|
 📋 clipboard|
-📌 pushpin|
-📍 round_pushpin|
-📎 paperclip|
 📏 straight_ruler|
 📐 triangular_ruler|
 📑 bookmark_tabs|
@@ -723,24 +796,17 @@ const EMOJI: str = """
 📓 notebook|
 📔 notebook_with_decorative_cover|
 📕 closed_book|
-📖 book open_book|
 📗 green_book|
 📘 blue_book|
 📙 orange_book|
-📚 books|
 📛 name_badge|
 📜 scroll|
-📝 memo pencil|
-📞 telephone_receiver|
 📟 pager|
 📠 fax|machine
 📡 satellite|antenna
 📢 loudspeaker|public address
-📣 mega|cheering megaphone
 📤 outbox_tray|
 📥 inbox_tray|
-📦 package|
-📧 e-mail|e mail
 📨 incoming_envelope|
 📩 envelope_with_arrow|downwards above
 📪 mailbox_closed|lowered flag
@@ -750,13 +816,11 @@ const EMOJI: str = """
 📮 postbox|
 📯 postal_horn|
 📰 newspaper|
-📱 iphone|mobile phone
 📲 calling|mobile phone rightwards arrow at left
 📳 vibration_mode|
 📴 mobile_phone_off|
 📵 no_mobile_phones|
 📶 signal_strength|antenna bars
-📷 camera|
 📸 camera_flash|
 📹 video_camera|
 📺 tv|television
@@ -768,26 +832,18 @@ const EMOJI: str = """
 🔁 repeat|clockwise rightwards leftwards open circle arrows
 🔂 repeat_one|clockwise rightwards leftwards open circle arrows circled overlay
 🔃 arrows_clockwise|downwards upwards open circle
-🔄 arrows_counterclockwise|anticlockwise downwards upwards open circle
 🔅 low_brightness|
 🔆 high_brightness|
-🔇 mute|speaker cancellation stroke
 🔈 speaker|
 🔉 sound|speaker one wave
 🔊 loud_sound|speaker three waves
 🔋 battery|
 🔌 electric_plug|
-🔍 mag|left pointing magnifying glass
 🔎 mag_right|pointing magnifying glass
 🔏 lock_with_ink_pen|
 🔐 closed_lock_with_key|
-🔑 key|
-🔒 lock|
-🔓 unlock|open lock
-🔔 bell|
 🔕 no_bell|cancellation stroke
 🔖 bookmark|
-🔗 link|
 🔘 radio_button|
 🔙 back|leftwards arrow above
 🔚 end|leftwards arrow above
@@ -802,12 +858,9 @@ const EMOJI: str = """
 🔣 symbols|input
 🔤 abc|input latin letters
 🔦 flashlight|electric torch
-🔧 wrench|
-🔨 hammer|
 🔩 nut_and_bolt|
 🔪 hocho knife|
 🔫 gun|pistol
-🔬 microscope|
 🔭 telescope|
 🔮 crystal_ball|
 🔯 six_pointed_star|middle dot
@@ -815,7 +868,6 @@ const EMOJI: str = """
 🔱 trident|emblem
 🔲 black_square_button|
 🔳 white_square_button|
-🔴 red_circle|large
 🔵 large_blue_circle|
 🔶 large_orange_diamond|
 🔷 large_blue_diamond|
@@ -866,7 +918,6 @@ const EMOJI: str = """
 🕷️ spider|
 🕸️ spider_web|
 🕹️ joystick|
-🕺 man_dancing|
 🖇️ paperclips|linked
 🖊️ pen|lower left ballpoint
 🖋️ fountain_pen|lower left
@@ -875,8 +926,6 @@ const EMOJI: str = """
 🖐️ raised_hand_with_fingers_splayed|
 🖕 fu middle_finger|reversed hand extended
 🖖 vulcan_salute|raised hand part between middle ring fingers
-🖤 black_heart|
-🖥️ desktop_computer|
 🖨️ printer|
 🖱️ computer_mouse|three button
 🖲️ trackball|
@@ -884,7 +933,6 @@ const EMOJI: str = """
 🗂️ card_index_dividers|
 🗃️ card_file_box|
 🗄️ file_cabinet|
-🗑️ wastebasket|
 🗒️ spiral_notepad|note pad
 🗓️ spiral_calendar|pad
 🗜️ clamp|compression
@@ -923,7 +971,6 @@ const EMOJI: str = """
 🚔 oncoming_police_car|
 🚕 taxi|
 🚖 oncoming_taxi|
-🚗 car red_car|automobile
 🚘 oncoming_automobile|
 🚙 blue_car|recreational vehicle
 🚚 truck|delivery
@@ -934,7 +981,6 @@ const EMOJI: str = """
 🚟 suspension_railway|
 🚠 mountain_cableway|
 🚡 aerial_tramway|
-🚢 ship|
 🚣 rowboat|
 🚣‍♀️ rowing_woman|rowboat female
 🚣‍♂️ rowing_man|rowboat male
@@ -942,10 +988,8 @@ const EMOJI: str = """
 🚥 traffic_light|horizontal
 🚦 vertical_traffic_light|
 🚧 construction|
-🚨 rotating_light|police cars revolving
 🚩 triangular_flag_on_post|
 🚪 door|
-🚫 no_entry_sign|
 🚬 smoking|
 🚭 no_smoking|
 🚮 put_litter_in_its_place|
@@ -984,7 +1028,6 @@ const EMOJI: str = """
 🛎️ bellhop_bell|
 🛏️ bed|
 🛐 place_of_worship|
-🛑 stop_sign|octagonal
 🛒 shopping_cart|trolley
 🛕 hindu_temple|
 🛖 hut|
@@ -994,7 +1037,6 @@ const EMOJI: str = """
 🛝 playground_slide|
 🛞 wheel|
 🛟 ring_buoy|
-🛠️ hammer_and_wrench|
 🛡️ shield|
 🛢️ oil_drum|
 🛣️ motorway|
@@ -1016,7 +1058,6 @@ const EMOJI: str = """
 🛼 roller_skate|
 🟠 orange_circle|large
 🟡 yellow_circle|large
-🟢 green_circle|large
 🟣 purple_circle|large
 🟤 brown_circle|large
 🟥 red_square|large
@@ -1059,11 +1100,9 @@ const EMOJI: str = """
 🤿 diving_mask|
 🥀 wilted_flower|
 🥁 drum|drumsticks
-🥂 clinking_glasses|
 🥃 tumbler_glass|
 🥄 spoon|
 🥅 goal_net|
-🥇 1st_place_medal|first
 🥈 2nd_place_medal|second
 🥉 3rd_place_medal|third
 🥊 boxing_glove|
@@ -1109,11 +1148,9 @@ const EMOJI: str = """
 🥽 goggles|
 🥾 hiking_boot|
 🥿 flat_shoe|
-🦀 crab|
 🦁 lion|face
 🦂 scorpion|
 🦃 turkey|
-🦄 unicorn|face
 🦅 eagle|
 🦆 duck|
 🦇 bat|
@@ -1199,7 +1236,6 @@ const EMOJI: str = """
 🧏 deaf_person|
 🧏‍♀️ deaf_woman|person female
 🧏‍♂️ deaf_man|person male
-🧐 monocle_face|
 🧑 adult|
 🧑‍⚕️ health_worker|adult staff aesculapius
 🧑‍⚖️ judge|adult scales
@@ -1259,8 +1295,6 @@ const EMOJI: str = """
 🧟 zombie|
 🧟‍♀️ zombie_woman|female
 🧟‍♂️ zombie_man|male
-🧠 brain|
-🧡 orange_heart|
 🧢 billed_cap|
 🧣 scarf|
 🧤 gloves|
@@ -1269,7 +1303,6 @@ const EMOJI: str = """
 🧧 red_envelope|gift
 🧨 firecracker|
 🧩 jigsaw|puzzle piece
-🧪 test_tube|
 🧫 petri_dish|
 🧬 dna|double helix
 🧭 compass|
@@ -1280,11 +1313,9 @@ const EMOJI: str = """
 🧲 magnet|
 🧳 luggage|
 🧴 lotion_bottle|
-🧵 thread|spool
 🧶 yarn|ball
 🧷 safety_pin|
 🧸 teddy_bear|
-🧹 broom|
 🧺 basket|
 🧻 roll_of_paper|
 🧼 soap|bar
@@ -1300,7 +1331,6 @@ const EMOJI: str = """
 🩶 grey_heart|
 🩷 pink_heart|
 🩸 drop_of_blood|
-🩹 adhesive_bandage|
 🩺 stethoscope|
 🩻 x_ray|
 🩼 crutch|
@@ -1308,7 +1338,6 @@ const EMOJI: str = """
 🪁 kite|
 🪂 parachute|
 🪃 boomerang|
-🪄 magic_wand|
 🪅 pinata|
 🪆 nesting_dolls|
 🪇 maracas|
@@ -1417,7 +1446,6 @@ const EMOJI: str = """
 ↪️ arrow_right_hook|rightwards
 ⌚ watch|
 ⌛ hourglass|
-⌨️ keyboard|
 ⏏️ eject_button|
 ⏩ fast_forward|right pointing double triangle
 ⏪ rewind|left pointing double triangle
@@ -1426,10 +1454,8 @@ const EMOJI: str = """
 ⏭️ next_track_button|right pointing double triangle vertical bar
 ⏮️ previous_track_button|left pointing double triangle vertical bar
 ⏯️ play_or_pause_button|right pointing triangle double vertical bar
-⏰ alarm_clock|
 ⏱️ stopwatch|
 ⏲️ timer_clock|
-⏳ hourglass_flowing_sand|
 ⏸️ pause_button|double vertical bar
 ⏹️ stop_button|square
 ⏺️ record_button|circle
@@ -1442,18 +1468,13 @@ const EMOJI: str = """
 ◼️ black_medium_square|
 ◽ white_medium_small_square|
 ◾ black_medium_small_square|
-☀️ sunny|sun rays
 ☁️ cloud|
 ☂️ open_umbrella|
 ☃️ snowman_with_snow|
 ☄️ comet|
 ☎️ phone telephone|
-☑️ ballot_box_with_check|
 ☔ umbrella|rain drops
-☕ coffee|hot beverage
 ☘️ shamrock|
-☝️ point_up|pointing index
-☠️ skull_and_crossbones|
 ☢️ radioactive|
 ☣️ biohazard|
 ☦️ orthodox_cross|
@@ -1483,7 +1504,6 @@ const EMOJI: str = """
 ♥️ hearts|heart suit
 ♦️ diamonds|diamond suit
 ♨️ hotsprings|hot springs
-♻️ recycle|universal recycling
 ♾️ infinity|permanent paper
 ♿ wheelchair|
 ⚒️ hammer_and_pick|
@@ -1492,10 +1512,8 @@ const EMOJI: str = """
 ⚕️ medical_symbol|staff aesculapius
 ⚖️ balance_scale|scales
 ⚗️ alembic|
-⚙️ gear|
 ⚛️ atom_symbol|
 ⚜️ fleur_de_lis|
-⚡ zap|high voltage
 ⚪ white_circle|medium
 ⚫ black_circle|medium
 ⚰️ coffin|
@@ -1509,7 +1527,6 @@ const EMOJI: str = """
 ⛏️ pick|
 ⛑️ rescue_worker_helmet|cross
 ⛓️ chains|
-⛔ no_entry|
 ⛩️ shinto_shrine|
 ⛪ church|
 ⛰️ mountain|
@@ -1526,42 +1543,27 @@ const EMOJI: str = """
 ⛺ tent|
 ⛽ fuelpump|fuel pump
 ✂️ scissors|
-✈️ airplane|
-✉️ email envelope|
-✊ fist fist_raised|
-✋ hand raised_hand|
-✌️ v|victory hand
 ✍️ writing_hand|
-✏️ pencil2|pencil
 ✒️ black_nib|
-✔️ heavy_check_mark|
 ✖️ heavy_multiplication_x|
 ✝️ latin_cross|
 ✡️ star_of_david|
 ✳️ eight_spoked_asterisk|
 ✴️ eight_pointed_black_star|
-❄️ snowflake|
 ❇️ sparkle|
 ❎ negative_squared_cross_mark|
-❓ question|mark ornament
 ❔ grey_question|mark ornament
 ❕ grey_exclamation|mark ornament
-❗ exclamation heavy_exclamation_mark|
 ❣️ heavy_heart_exclamation|mark ornament
-➕ heavy_plus_sign|
-➖ heavy_minus_sign|
 ➗ heavy_division_sign|
-➡️ arrow_right|rightwards
 ➰ curly_loop|
 ➿ loop|double curly
 ⤴️ arrow_heading_up|pointing rightwards then curving upwards
 ⤵️ arrow_heading_down|pointing rightwards then curving downwards
-⬅️ arrow_left|leftwards
 ⬆️ arrow_up|upwards
 ⬇️ arrow_down|downwards
 ⬛ black_large_square|
 ⬜ white_large_square|
-⭐ star|medium
 ⭕ o|large circle
 〰️ wavy_dash|
 〽️ part_alternation_mark|
@@ -1723,7 +1725,6 @@ const EMOJI: str = """
 🇮🇪 ireland|
 🇮🇱 israel|
 🇮🇲 isle_of_man|
-🇮🇳 india|
 🇮🇴 british_indian_ocean_territory|
 🇮🇶 iraq|
 🇮🇷 iran|
@@ -1853,7 +1854,6 @@ const EMOJI: str = """
 🇺🇬 uganda|
 🇺🇲 us_outlying_islands|
 🇺🇳 united_nations|
-🇺🇸 us|
 🇺🇾 uruguay|
 🇺🇿 uzbekistan|
 🇻🇦 vatican_city|
@@ -1899,15 +1899,18 @@ priv fn same(list: [u8], start: u64, name: [u8]) -> bool {
     true
 }
 
-// How well one typed word fits: a whole name, the start of one, a later part of one, another word, or anywhere.
+// How well one typed word fits. A whole name wins, then any whole word, then the start of either.
 priv fn fit(names: str, words: str, term: str) -> u64 {
     let best: u64 = 0
     for name in names.split(" ") {
-        if name == term { return 5 }
+        if name == term { return 6 }
         let score: u64 = if name.starts_with(term) { 4 } else if name.contains("_$term") { 3 } else if name.contains(term) { 1 } else { 0 }
         best = std.num.max(best, score)
     }
-    if best < 2 && " $words".contains(" $term") { return 2 }
+    for word in words.split(" ") {
+        if word == term { return 5 }
+        if word.starts_with(term) { best = std.num.max(best, 4) }
+    }
     best
 }
 
@@ -1917,7 +1920,7 @@ priv struct EmojiMatch {
     uses: u64
 }
 
-priv fn emoji_rows(query: str) -> Vec<ResultRow> needs { Mac } {
+priv fn emoji_rows(query: str, least: u64 = 1) -> Vec<ResultRow> needs { Mac } {
     let terms: Vec<str> = []
     for term in query.replace(":", " ").split(" ") {
         if !term.is_empty() { terms.push(term.clone()) }
@@ -1928,9 +1931,9 @@ priv fn emoji_rows(query: str) -> Vec<ResultRow> needs { Mac } {
         let gap = parts[0].find(" ") ?? continue
         let symbol = parts[0][..gap]
         let names = parts[0][gap + 1..].clone()
-        let score: u64 = 5
+        let score: u64 = 6
         for term in terms { score = std.num.min(score, fit(names, parts[1], term)) }
-        if score == 0 { continue }
+        if score < least { continue }
         found.push(EmojiMatch {
             row: ResultRow { kind: "Emoji", title: ":${names.replace(" ", ":  :")}:", value: symbol.clone() }
             score: score
@@ -1952,9 +1955,10 @@ test "emoji are found by exact name only when typed" {
 }
 
 test "emoji search prefers names over descriptions" {
-    assert fit("tada", "party popper", "tada") == 5
+    assert fit("tada", "party popper", "tada") == 6
+    assert fit("tada", "party popper", "party") == 5
     assert fit("thumbsup +1", "thumbs up", "thu") == 4
     assert fit("broken_heart", "", "heart") == 3
-    assert fit("tada", "party popper", "pop") == 2
+    assert fit("tada", "party popper", "pop") == 4
     assert fit("tada", "party popper", "fire") == 0
 }
