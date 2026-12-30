@@ -166,7 +166,7 @@ static NSURL *privacyPane(BOOL disk) {
         emit(31);
     }
     if (self.intro || [self.contentView viewWithTag:39]) retryShortcuts();
-    if (self.accessPage) emit(53);
+    if (self.accessPage || [self.contentView viewWithTag:79]) emit(53);
 }
 - (void)handle:(NSButton *)sender {
     NSInteger tag = sender.tag;
@@ -308,7 +308,7 @@ static NSURL *privacyPane(BOOL disk) {
 @end
 
 void mac_preferences(uint64_t page, bool editing) {
-    CGFloat height = page == 72 ? 290 : page == 36 ? (spotlightConflict ? 380 : 290) : page == 38 ? 376 : 500;
+    CGFloat height = page == 72 ? 290 : page == 36 ? (spotlightConflict ? 458 : 368) : page == 38 ? 376 : 500;
     NSRect frame = NSMakeRect(0,0,page == 72 ? 440 : 680,height);
     if (!prefs) {
         prefs = [[PreferencesWindow alloc] initWithContentRect:frame
@@ -502,6 +502,16 @@ void mac_widget(SLICE(role),uint64_t tag,SLICE(t),uint64_t x,uint64_t y,uint64_t
         NSView *line = [[NSView alloc] initWithFrame:rect];
         rounded(line,[cream() colorWithAlphaComponent:.1],0);
         [parent addSubview:line];
+    } else if ([style hasPrefix:@"switch"]) {
+        NSSwitch *toggle = [NSSwitch new];
+        [toggle sizeToFit];
+        toggle.frameOrigin = NSMakePoint(NSMaxX(rect)-NSWidth(toggle.frame),NSMidY(rect)-NSHeight(toggle.frame)/2);
+        toggle.state = IS(style,"switch on") ? NSControlStateValueOn : NSControlStateValueOff;
+        toggle.tag = tag;
+        toggle.target = prefs;
+        toggle.action = @selector(handle:);
+        toggle.accessibilityLabel = text;
+        [parent addSubview:toggle];
     } else if (IS(style,"key")) {
         Hint *key = [[Hint alloc] initWithFrame:NSMakeRect(x,y,capWidth(text),22)];
         key.title = @"";

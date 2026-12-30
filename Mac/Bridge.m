@@ -43,6 +43,7 @@ static void emit(int code) {
 @end
 
 #import "Mark.h"
+#import "Login.h"
 #import "History.h"
 static BOOL protectedLocation(NSString *path);
 #import "Drawing.h"
@@ -368,6 +369,9 @@ void mac_start(bool background) {
         requestedQuery = n.object;
         emit(23);
     }];
+    if (!background) [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidFinishLaunchingNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+        if (!openedAtLogin()) emit(spotlightConflict ? 72 : awaitingDefault[0] ? 36 : 1);
+    }];
     [NSApp finishLaunching];
     watchFocus();
     catalog();
@@ -376,7 +380,6 @@ void mac_start(bool background) {
     [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *timer){ retryShortcuts(); syncWindowKeys(); emit(13); }];
     [NSTimer scheduledTimerWithTimeInterval:300 repeats:YES block:^(NSTimer *timer){ catalog(); warmIndex(); }];
     emit(13);
-    if (!background) emit(spotlightConflict ? 72 : awaitingDefault[0] ? 36 : 1);
 }
 
 extern void *objc_autoreleasePoolPush(void);
@@ -503,6 +506,8 @@ uint64_t mac_count(SLICE(f)) {
     NSString *key = STR(f);
     if (IS(key,"preferencesOpen")) return prefs.visible;
     if (IS(key,"spaceConflict")) return spotlightConflict;
+    if (IS(key,"login")) return loginState();
+    if (IS(key,"loginSettled")) return loginSettled();
     if (IS(key,"searchPending")) return !registrations[0] ? 2 : awaitingDefault[0];
     if (IS(key,"clipboardPending")) return !registrations[1] ? 2 : awaitingDefault[1];
     if (IS(key,"teachSearch")) return !usedSearchShortcut && registrations[0];
@@ -598,6 +603,8 @@ bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
     if (IS(type,"Settings")) { emit(35); return true; }
     if (IS(type,"Show Settings")) { [NSApp activateIgnoringOtherApps:YES]; [prefs makeKeyAndOrderFront:nil]; return true; }
     if (IS(type,"Editor Error")) { tell(value,YES); return true; }
+    if (IS(type,"Open at Login")) return openAtLogin(IS(value,"on"));
+    if (IS(type,"Login Settings")) { [SMAppService openSystemSettingsLoginItems]; return true; }
     if (IS(type,"Add Folder")) { addSearchFolder(); return true; }
     if (IS(type,"Refresh")) { catalog(); warmIndex(); return true; }
     if (IS(type,"Copy Path") || IS(type,"Copy File") || IS(type,"Copy Only")) {

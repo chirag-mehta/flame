@@ -7,7 +7,7 @@ Package {
             c_sources: ["Mac/Bridge.m"]
             c_flags: ["-fobjc-arc"]
             libs: ["sqlite3"]
-            frameworks: ["Security", "Cocoa", "Carbon", "QuartzCore", "Quartz", "ApplicationServices", "ImageIO"]
+            frameworks: ["Security", "Cocoa", "Carbon", "QuartzCore", "Quartz", "ApplicationServices", "ImageIO", "ServiceManagement"]
         }
     }
 }

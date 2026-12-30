@@ -444,6 +444,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
             Mac.history_start(oldest_clip(Mac.count("time")))
             defer Mac.history_finish()
             defer Mac.unwatch()
+            if Mac.count("loginSettled") == 0 { let _signed_up = Mac.run("Open at Login", "on", 0) }
             let s = State { catalog: load_index(), home: home.clone(), paused: Mac.count("paused") > 0 }
             loop {
                 let event = Mac.event()
@@ -456,7 +457,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         let access = s.visible && s.mode != 0 && Mac.count("canPaste") == 0
                         preferences_event(mut s, if access { 38 } else { 35 }, "$home/Library/Application Support/Flame")
                     }
-                    36 | 37 | 38 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 72 => preferences_event(mut s, event, "$home/Library/Application Support/Flame")
+                    36 | 37 | 38 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 72 | 79 => preferences_event(mut s, event, "$home/Library/Application Support/Flame")
                     23 => show(mut s, 0)
                     4 => hide(mut s)
                     24 => run_action(mut s, "Preview")

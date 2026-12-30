@@ -1,5 +1,6 @@
 #import <Cocoa/Cocoa.h>
 #import <Carbon/Carbon.h>
+#import <ServiceManagement/ServiceManagement.h>
 #include <assert.h>
 
 static int pasteEvents;
@@ -33,6 +34,20 @@ static void capturePost(CGEventTapLocation place, CGEventRef event) {
 }
 static pid_t testFront = 1;
 
+// macOS's list of apps that open at login.
+static SMAppServiceStatus testLogin = SMAppServiceStatusNotFound;
+static BOOL loginBlocked;
+@interface FakeService : NSObject
+@property (class,readonly) FakeService *mainAppService;
+@property (readonly) SMAppServiceStatus status;
+@end
+@implementation FakeService
++ (FakeService *)mainAppService { return [FakeService new]; }
+- (SMAppServiceStatus)status { return testLogin; }
+- (BOOL)registerAndReturnError:(NSError **)error { testLogin = loginBlocked ? SMAppServiceStatusRequiresApproval : SMAppServiceStatusEnabled; return !loginBlocked; }
+- (BOOL)unregisterAndReturnError:(NSError **)error { testLogin = SMAppServiceStatusNotRegistered; return YES; }
++ (void)openSystemSettingsLoginItems {}
+@end
 static void captureTap(CGEventTapProxy proxy, CGEventRef event) { record(event); }
 
 // A window that behaves like one on a real display. Its bottom edge can't leave the screen.
@@ -107,6 +122,7 @@ static CFDataRef testExport(SecKeyRef key, CFErrorRef *error) {
 #define CGEventPostToPid captureInput
 #define CGEventPost capturePost
 #define AXIsProcessTrusted() true
+#define SMAppService FakeService
 #define GetProcessPID(serial,pid) (*(pid) = testFront)
 #define CGEventTapPostEvent captureTap
 #define AXUIElementSetAttributeValue fakeSet
@@ -116,6 +132,7 @@ static CFDataRef testExport(SecKeyRef key, CFErrorRef *error) {
 #undef CGEventPostToPid
 #undef CGEventPost
 #undef AXIsProcessTrusted
+#undef SMAppService
 #undef GetProcessPID
 #undef CGEventTapPostEvent
 #undef AXUIElementSetAttributeValue
@@ -377,6 +394,21 @@ static void verifyPaste(void) {
     puts("Paste: captured Command-V for original app only, cancelled after focus or clipboard change");
 }
 
+static uint64_t countOf(const char *key) { return mac_count((uint8_t *)key,strlen(key)); }
+static bool login(const char *value) { return mac_run((uint8_t *)"Open at Login",13,(uint8_t *)value,strlen(value),0); }
+static void verifyLogin(void) {
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:loginDecided];
+    assert(countOf("loginSettled") && !countOf("login")); // This test runs from a build folder.
+    assert(login("on") && countOf("login")==1 && [NSUserDefaults.standardUserDefaults boolForKey:loginDecided]);
+    assert(login("off") && !countOf("login"));
+    loginBlocked = YES;
+    assert(!login("on") && countOf("login")==2);
+    loginBlocked = NO;
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:loginDecided];
+    assert(!openedAtLogin());
+    puts("Login: on, off, blocked in System Settings, and never from a build folder");
+}
+
 static void verifyPreferences(void) {
     assert([bindingName(defaultBinding(0)) isEqual:@"⌘Space"]);
     assert([bindingName(defaultBinding(1)) isEqual:@"⌥⌘C"]);
@@ -428,6 +460,7 @@ int main(void) {
         accent = NSColor.redColor;
         verifyCopy();
         verifyPreferences();
+        verifyLogin();
         verifyDrawing();
         NSDictionary *item = @{NSMetadataItemFSNameKey: @"Assets"};
         assert([filenameQuery(@[@"studio", @"assets"], YES) evaluateWithObject:item]);

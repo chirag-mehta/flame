@@ -37,10 +37,10 @@ priv fn preference_page(p: Preferences, snippets: Vec<Snippet>) needs { Mac } {
     Mac.widget("mark", 0, "", 30, 42, 32, 32)
     if p.editing { editor_page(p.original) }
     else {
-        tab(36, p.page, "Shortcuts", 74, 116)
-        tab(37, p.page, "Snippets", 200, 106)
-        tab(38, p.page, "Access", 316, 90)
-        if p.page == 36 { shortcuts_page() }
+        tab(36, p.page, "General", 74, 100)
+        tab(37, p.page, "Snippets", 184, 106)
+        tab(38, p.page, "Access", 300, 90)
+        if p.page == 36 { general_page() }
         else if p.page == 38 { access_page() }
         else { snippets_page(snippets) }
     }
@@ -54,7 +54,25 @@ priv fn shortcut_row(slot: u64, title: str, y: u64, pending: bool) needs { Mac }
     Mac.widget("shortcut", 39 + slot, read("binding", slot), 364, y + 15, 284, 48)
 }
 
-priv fn shortcuts_page() needs { Mac } {
+// Off can be your choice in Flame or in System Settings. Only the second needs explaining, because Flame can't undo it.
+priv fn login_note(state: u64) -> str {
+    if state == 2 { "Turned off in System Settings" } else { "" }
+}
+
+test "only a login setting that Flame cannot change is explained" {
+    assert login_note(0).is_empty() && login_note(1).is_empty()
+    assert !login_note(2).is_empty()
+}
+
+priv fn login_row(y: u64) needs { Mac } {
+    let state = Mac.count("login")
+    let note = login_note(state)
+    Mac.widget("title", 0, "Open at login", 32, y + (if note.is_empty() { 28 } else { 14 }), 250, 22)
+    if !note.is_empty() { Mac.widget("body", 0, note, 32, y + 39, 400, 20) }
+    Mac.widget(if state == 1 { "switch on" } else { "switch" }, 79, "Open at login", 548, y + 15, 100, 48)
+}
+
+priv fn general_page() needs { Mac } {
     let conflict = Mac.count("spaceConflict") > 0
     let start: u64 = if conflict { 180 } else { 90 }
     if conflict {
@@ -66,7 +84,9 @@ priv fn shortcuts_page() needs { Mac } {
     shortcut_row(0, "Open Flame", start, Mac.count("searchPending") == 1)
     Mac.widget("rule", 0, "", 32, start + 78, 616, 1)
     shortcut_row(1, "Clipboard history", start + 79, Mac.count("clipboardPending") == 1)
-    Mac.widget("message", 0, read("shortcutStatus", 0), 32, start + 158, 616, 32)
+    Mac.widget("rule", 0, "", 32, start + 157, 616, 1)
+    login_row(start + 158)
+    Mac.widget("message", 0, read("shortcutStatus", 0), 32, start + 236, 616, 32)
 }
 
 priv fn access_page() needs { Mac } {
@@ -157,6 +177,10 @@ priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.s
         }
         s.snippets = read_snippets("$dir/snippets.json") ?? []
         Mac.watch(std.json.encode(s.snippets))
+    }
+    if event == 79 {
+        let on = Mac.count("login") != 1
+        if !Mac.run("Open at Login", if on { "on" } else { "off" }, 0) && on { let _opened = Mac.run("Login Settings", "", 0) }
     }
     if event == 50 || event == 49 || event == 51 || (event >= 36 && event <= 38) {
         s.prefs.editing = false
