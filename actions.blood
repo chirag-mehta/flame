@@ -3,7 +3,8 @@ namespace flame
 priv fn actions(row: ResultRow) -> str {
     match row.kind {
         "File" => "Open\nPreview\nReveal in Finder\nCopy Path\nCopy File"
-        "Application" | "Folder" => "Open\nReveal in Finder\nCopy Path"
+        "Folder" => "Browse Folder\nOpen\nReveal in Finder\nCopy Path"
+        "Application" => "Open\nReveal in Finder\nCopy Path"
         "Clipboard" => "Use Clipboard Item\nUse Plain Text\nCopy Only\nRemove from History"
         "Snippet" => "Use Snippet\nCopy Only"
         _ => "Open"
@@ -15,6 +16,7 @@ priv fn run_action(mut s: State, action: str) needs { Mac } {
     let row = s.rows[s.cursor].clone()
     if !actions(row).split("\n").contains(action) { return }
     match action {
+        "Browse Folder" => enter_folder(mut s)
         "Preview" => {
             s.preview = !s.preview
             s.navigated = true

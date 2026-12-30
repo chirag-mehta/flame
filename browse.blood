@@ -1,0 +1,160 @@
+namespace flame
+
+priv struct Location {
+    dir: str = ""
+    filter: str = ""
+}
+
+priv fn location(raw: str, home: str) -> Location {
+    if raw == "~" { return Location { dir: home.clone() } }
+    if !raw.starts_with("~/") && !raw.starts_with("/") { return Location {} }
+    let path = if raw.starts_with("~/") { "$home${raw[1..]}" } else { raw.clone() }
+    let i = path.len()
+    while i > 0 && path.byte(i - 1) != 47 { i -= 1 }
+    Location { dir: std.path.normalize(path[0..i].clone()), filter: path[i..].clone() }
+}
+
+priv fn directory_text(path: str, home: str) -> str {
+    if path == "/" { return "/" }
+    if path == home { return "~/" }
+    if path.starts_with("$home/") { return "~${path[home.len()..]}/" }
+    "$path/"
+}
+
+priv struct Step {
+    raw: str
+    selected: str
+    offset: u64
+}
+
+@derive(std.Json)
+priv struct Child {
+    name: str
+    key: str
+    folder: bool
+}
+
+priv struct Browser {
+    location: Location = Location {}
+    trail: Vec<Step> = []
+    entries: Vec<Child> = []
+    error: str = ""
+    restore: str = ""
+}
+
+priv fn browsing(s: State) -> bool {
+    s.mode == 0 && !s.browser.location.dir.is_empty()
+}
+
+priv fn child_rows(entries: Vec<Child>, place: Location, query: str) -> Vec<ResultRow> {
+    let rows: Vec<ResultRow> = []
+    let words = search_terms(query)
+    let ordered: Vec<u64> = []
+    let scores: Vec<u64> = []
+    for i in 0..entries.len() {
+        let item = entries[i]
+        if item.name.starts_with(".") && !place.filter.starts_with(".") { continue }
+        let value = if query.is_empty() { 1 } else { file_match(item.key, item.key, query, words, 0) }
+        if value == 0 { continue }
+        ordered.push(i)
+        scores.push(value)
+    }
+    let order: Vec<u64> = []
+    for i in 0..ordered.len() { order.push(i) }
+    if !query.is_empty() { order.sort_by { a, b => scores[b].cmp(scores[a]) } }
+    for index in order {
+        let child = entries[ordered[index]]
+        rows.push(ResultRow {
+            kind: if child.folder { "Folder" } else { "File" }
+            title: child.name.clone()
+            value: std.path.join(place.dir, child.name)
+        })
+    }
+    rows
+}
+
+priv fn read_folder(mut s: State) needs { Mac } {
+    if !browsing(s) || Mac.count("listingPending") > 0 { return }
+    s.waiting = false
+    let n = Mac.count("listing")
+    if n == 0 {
+        s.browser.error = read("folderError", 0)
+        return
+    }
+    let buf = Vec.filled<u8>(n, 0)
+    let written = Mac.read("listing", 0, mut buf.items.slice_mut(0, n))
+    let data = std.bytes.to_str(buf.view_of()[0..written]) ?? ""
+    s.browser.entries = std.json.decode<Vec<Child>>(data) ?? []
+}
+
+priv fn enter_folder(mut s: State) needs { Mac } {
+    if s.mode != 0 || s.cursor >= s.rows.len() || s.rows[s.cursor].kind != "Folder" { return }
+    let path = s.rows[s.cursor].value.clone()
+    s.browser.trail.push(Step { raw: s.raw.clone(), selected: path.clone(), offset: s.offset })
+    Mac.fill(directory_text(path, s.home))
+    edit(mut s)
+}
+
+priv fn go_back(mut s: State) needs { Mac } {
+    if !browsing(s) { return }
+    if !s.browser.trail.is_empty() {
+        let step = s.browser.trail.pop() ?? return
+        Mac.fill(step.raw)
+        s.offset = step.offset
+        edit(mut s)
+        restore_selection(mut s, step.selected)
+    } else {
+        let path = s.browser.location.dir.clone()
+        let parent = std.path.parent(path) ?? "/"
+        if path == s.home || path == "/" {
+            Mac.fill("")
+            edit(mut s)
+        } else {
+            Mac.fill(directory_text(parent, s.home))
+            edit(mut s)
+            restore_selection(mut s, path)
+        }
+    }
+}
+
+priv fn restore_selection(mut s: State, selected: str) needs { Mac } {
+    s.browser.restore = selected.clone()
+    s.navigated = true
+    for i in 0..s.rows.len() {
+        if s.rows[i].value == selected {
+            s.cursor = i
+            s.offset = scroll(i, s.offset, s.rows.len())
+            s.browser.restore = ""
+            draw(s)
+            return
+        }
+    }
+}
+
+test "home and absolute paths preserve Unicode, spaces and the final search fragment" {
+    let home = "/Users/me"
+    assert location("~", home).dir == home
+    assert location("~/", home).dir == home
+    assert location("/", home).dir == "/"
+    assert location("/Users/me/notes/", home).dir == "/Users/me/notes"
+    let partial = location("~/Résumé drafts/猫", home)
+    assert partial.dir == "/Users/me/Résumé drafts"
+    assert partial.filter == "猫"
+    assert directory_text(partial.dir, home) == "~/Résumé drafts/"
+    assert directory_text("/Users/media", home) == "/Users/media/"
+    assert location("team/docs", home).dir.is_empty()
+    assert location("https://example.org", home).dir.is_empty()
+}
+
+test "browsing lists every visible child, never searches the web, and filters the leaf only" {
+    let entries: Vec<Child> = [Child { name: ".notes", key: ".notes", folder: false }]
+    for i in 0..75 { entries.push(Child { name: "Draft $i", key: "draft $i", folder: true }) }
+    let place = Location { dir: "/parent" }
+    assert child_rows(entries, place, "").len() == 75
+    assert child_rows(entries, place, "parent").is_empty()
+    let rows = child_rows(entries, place, "draft 74")
+    assert rows[0].value == "/parent/Draft 74"
+    assert rows[0].kind == "Folder"
+    place.filter = "."
+    assert child_rows(entries, place, ".")[0].title == ".notes"
+}

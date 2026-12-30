@@ -57,6 +57,17 @@ static void emit(int code) {
             emit(99 + (int)e.charactersIgnoringModifiers.integerValue);
             return;
         }
+        if (!(e.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption|NSEventModifierFlagShift))) {
+            NSTextView *editor = (NSTextView *)input.currentEditor;
+            NSRange range = editor.selectedRange;
+            NSString *text = editor.string ?: input.stringValue;
+            BOOL end = !range.length && range.location == text.length;
+            BOOL path = [text hasPrefix:@"/"] || [text hasPrefix:@"~/"] || IS(text,"~");
+            if (end && e.keyCode == kVK_RightArrow) { emit(32); return; }
+            if (path && !range.length && ((end && ([text hasSuffix:@"/"] || IS(text,"~"))) || range.location == 0)) {
+                if (e.keyCode == kVK_LeftArrow || (end && e.keyCode == kVK_Delete)) { emit(33); return; }
+            }
+        }
         switch (e.keyCode) {
             case kVK_Escape: emit(28); return;
             case kVK_UpArrow: emit(6); return;
@@ -238,6 +249,8 @@ void mac_frame(SLICE(title),SLICE(prompt),bool split) {
     previewScroll = nil;
     if (![input.placeholderString isEqual:STR(prompt)]) input.placeholderAttributedString = [[NSAttributedString alloc] initWithString:STR(prompt) attributes:@{NSFontAttributeName:input.font, NSForegroundColorAttributeName:[NSColor colorWithWhite:0.68 alpha:1]}];
     imageAt(logo, NSMakeRect(24,21,35,35));
+    CGFloat size = IS(STR(title),"Browse") ? 19 : 25;
+    if (input.font.pointSize != size) input.font = [NSFont systemFontOfSize:size weight:NSFontWeightMedium];
     label(STR(title),NSMakeRect(550,29,104,23),14,@"action");
     NSColor *line = [NSColor colorWithWhite:1 alpha:0.13];
     box(NSMakeRect(21,74,638,1),line,0);
@@ -327,9 +340,12 @@ void mac_show(void) {
     [NSApp activateIgnoringOtherApps:YES];
     [panel makeKeyAndOrderFront:nil];
     [panel makeFirstResponder:input];
+    input.currentEditor.selectedRange = NSMakeRange(input.stringValue.length,0);
 }
 
 static void cancelSearch(void);
+static NSString *fold(NSString *s);
+#import "Directory.h"
 
 void mac_hide(void) {
     cancelSearch();
@@ -418,6 +434,7 @@ uint64_t mac_event(void) {
 }
 
 static void cancelSearch(void) {
+    cancelDirectory();
     if (queryToken) [NSNotificationCenter.defaultCenter removeObserver:queryToken];
     queryToken = nil;
     NSMetadataQuery *old = lookup;
@@ -508,7 +525,14 @@ bool mac_query(SLICE(q)) {
 
 uint64_t mac_count(SLICE(f)) {
     NSString *key = STR(f);
-    if ([key hasPrefix:@"exists "]) return [NSFileManager.defaultManager fileExistsAtPath:[key substringFromIndex:7]];
+    if (IS(key,"listing")) return directoryData.length;
+    if (IS(key,"listingPending")) return directoryPending;
+    if ([key hasPrefix:@"kind "]) {
+        BOOL folder = NO;
+        NSString *path = [key substringFromIndex:5];
+        if (![NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&folder]) return 0;
+        return folder && ![NSWorkspace.sharedWorkspace isFilePackageAtPath:path] ? 2 : 1;
+    }
     if (IS(key,"apps")) return apps.count;
     if (IS(key,"warm")) return warm.count;
     if (IS(key,"files")) return files.count;
@@ -526,7 +550,13 @@ static NSString *fold(NSString *s) {
 
 uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     NSString *key = STR(f), *s = @"";
-    if (IS(key,"query") || IS(key,"raw")) {
+    if (IS(key,"listing")) {
+        if (directoryData.length > cap) return 0;
+        [directoryData getBytes:out length:directoryData.length];
+        return directoryData.length;
+    }
+    if (IS(key,"folderError")) s = directoryError;
+    else if (IS(key,"query") || IS(key,"raw")) {
         s = [input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (IS(key,"query")) s = fold(s);
     } else if (IS(key,"preferred")) s = choices[fold([input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet])];
@@ -631,13 +661,22 @@ bool mac_prepare(bool personal) {
 
 bool mac_settle(void) {
     double deadline = CACurrentMediaTime()+8;
-    while (lookup && CACurrentMediaTime() < deadline) {
+    while ((lookup || directoryPending) && CACurrentMediaTime() < deadline) {
         [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
     }
-    return !lookup;
+    return !lookup && !directoryPending;
 }
 
-void mac_fill(SLICE(q)) { input.stringValue = STR(q); }
+void mac_fill(SLICE(q)) {
+    NSString *text = STR(q);
+    input.stringValue = text;
+    NSText *editor = input.currentEditor;
+    if (editor) {
+        editor.string = text;
+        editor.selectedRange = NSMakeRange(text.length,0);
+        [editor scrollRangeToVisible:editor.selectedRange];
+    }
+}
 
 void mac_flush(void) {
     [panel.contentView layoutSubtreeIfNeeded];

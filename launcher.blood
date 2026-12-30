@@ -5,6 +5,7 @@ extern service Mac {
     fn inspect(path: [u8]) = "mac_inspect"
     fn prepare(personal: bool) -> bool = "mac_prepare"
     fn settle() -> bool = "mac_settle"
+    fn directory(path: [u8]) = "mac_directory"
     fn fill(query: [u8]) = "mac_fill"
     fn flush() = "mac_flush"
     fn summon(query: [u8]) = "mac_summon"
@@ -39,6 +40,7 @@ priv struct ResultRow {
     title: str
     value: str
     clip: u64 = 0
+    saved: bool = false
 }
 
 priv struct Clip {
@@ -102,6 +104,8 @@ priv fn index_chunk(mut catalog: Catalog) -> bool needs { Mac } {
 }
 
 priv struct State {
+    browser: Browser = Browser {}
+    home: str = ""
     mode: u64 = 0
     visible: bool = false
     waiting: bool = false
@@ -120,6 +124,10 @@ priv struct State {
 }
 
 priv fn search(mut s: State) needs { Mac } {
+    if browsing(s) {
+        s.rows = child_rows(s.browser.entries, s.browser.location, s.query)
+        return
+    }
     let limit: u64 = if s.query.is_empty() { 8 } else { 32 }
     let top = Vec.filled<u64>(limit, 0)
     let preferred = read("preferred", 0)
@@ -132,14 +140,17 @@ priv fn search(mut s: State) needs { Mac } {
     for i in 0..count {
         let index = top[i]
         let path = s.catalog.paths[index].clone()
-        if index >= s.catalog.saved_end && Mac.count("exists $path") == 0 { continue }
+        let saved = index >= s.catalog.apps && index < s.catalog.saved_end
+        let kind = if index >= s.catalog.saved_end { Mac.count("kind $path") } else { 1 }
+        if kind == 0 { continue }
         let pane = index >= s.catalog.installed && index < s.catalog.apps
         s.rows.push(ResultRow {
-            kind: if pane { "Setting" } else if index < s.catalog.installed { "Application" } else if index < s.catalog.saved_end { "Folder" } else { "File" }
+            kind: if pane { "Setting" } else if index < s.catalog.installed { "Application" } else if saved || kind == 2 { "Folder" } else { "File" }
             title: if pane { s.catalog.panes[index - s.catalog.installed].clone() }
                 else if index < s.catalog.installed { read("title", index) }
                 else { std.path.file_name_in(.Posix, path) ?? path.clone() }
             value: path
+            saved: saved
         })
     }
     if google(s.query, s.rows.len(), s.waiting) {
@@ -187,15 +198,30 @@ priv fn edit(mut s: State) needs { Mac } {
     s.preview = false
     s.navigated = false
     s.awaiting_enter = false
+    s.browser.restore = ""
     s.query = read("query", 0)
     s.raw = read("raw", 0)
     if s.query == "wi-fi" { s.query = "wifi" }
-    s.waiting = s.mode == 0 && Mac.query(std.text.join(search_terms(s.raw), " "))
+    let place = if s.mode == 0 { location(s.raw, s.home) } else { Location {} }
+    if !place.dir.is_empty() {
+        if place.dir != s.browser.location.dir {
+            s.browser.entries.clear()
+            s.browser.error = ""
+            Mac.directory(place.dir)
+            s.waiting = true
+        }
+        s.query = location(s.query, s.home).filter
+        s.browser.location = place
+    } else {
+        s.browser = Browser {}
+        s.waiting = Mac.query(if s.mode == 0 { std.text.join(search_terms(s.raw), " ") } else { "" })
+    }
 
     update(mut s, false)
 }
 
 priv fn show(mut s: State, mode: u64) needs { Mac } {
+    s.browser = Browser {}
     s.preview = false
     s.visible = true
     s.mode = mode
@@ -212,11 +238,13 @@ priv fn show(mut s: State, mode: u64) needs { Mac } {
 priv fn hide(mut s: State) needs { Mac } {
     s.awaiting_enter = false
     s.visible = false
+    s.browser = Browser {}
     s.rows.clear()
     Mac.hide()
 }
 
 priv fn choose(mut s: State, web: bool) needs { Mac } {
+    if browsing(s) && web { return }
     if s.mode == 0 && s.waiting && s.rows.is_empty() && !web { s.awaiting_enter = true; return }
     s.awaiting_enter = false
     if web && s.mode == 0 && !s.raw.is_empty() {
@@ -289,7 +317,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         let path = "$home/Library/Application Support/Flame/snippets.json"
         provide { Mac } {
             Mac.start()
-            let s = State { catalog: load_index() }
+            let s = State { catalog: load_index(), home: home.clone() }
             loop {
                 let event = Mac.event()
                 match event {
@@ -308,11 +336,27 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
                         let _added = Mac.run("Add Folder", "", 0)
                     }
                     31 => { let _refreshed = Mac.run("Refresh", "", 0) }
+                    32 => enter_folder(mut s)
+                    33 => go_back(mut s)
+                    34 => {
+                        if s.visible && browsing(s) {
+                            read_folder(mut s)
+                            update(mut s, true)
+                            if !s.browser.restore.is_empty() {
+                                let selected = s.browser.restore.clone()
+                                restore_selection(mut s, selected)
+                            }
+                            if s.awaiting_enter && !s.waiting { choose(mut s, false) }
+                        }
+                    }
                     28 => {
-                        if s.preview { s.preview = false; draw(s) } else { hide(mut s) }
+                        if s.preview { s.preview = false; draw(s) }
+                        else if browsing(s) && !s.browser.trail.is_empty() { go_back(mut s) }
+                        else { hide(mut s) }
                     }
                     5 => edit(mut s)
                     6 | 7 => {
+                        s.awaiting_enter = false
                         if !s.rows.is_empty() {
                             s.navigated = true
                             let n = s.rows.len()
@@ -329,13 +373,14 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
                         if event == 19 { s.catalog.warm_offset = 0 }
                         let pending = index_chunk(mut s.catalog)
                         if pending { Mac.more() }
-                        if s.visible && s.mode == 0 && (!pending || event == 20) { update(mut s, true) }
+                        if s.visible && s.mode == 0 && !browsing(s) && (!pending || event == 20) { update(mut s, true) }
                     }
                     11 => {
+                        if !s.visible || s.mode != 0 || browsing(s) { continue }
                         merge_files(mut s)
                         if s.visible && s.mode == 0 {
                             update(mut s, true)
-                            if s.awaiting_enter && (!s.waiting || !s.rows.is_empty()) { choose(mut s, false) }
+                            if s.awaiting_enter && !s.waiting { choose(mut s, false) }
                         }
                     }
                     12 => remember(mut s)
