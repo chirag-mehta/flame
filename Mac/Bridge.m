@@ -89,6 +89,8 @@ static BOOL scrollList(NSEvent *e) {
     return YES;
 }
 
+#import "Windows.h"
+
 @interface Window : NSPanel <NSTextFieldDelegate>
 @end
 @implementation Window
@@ -152,6 +154,11 @@ static BOOL scrollList(NSEvent *e) {
     [super sendEvent:e];
 }
 - (void)action:(NSControl *)sender {
+    if (sender.tag == 78) {
+        [NSUserDefaults.standardUserDefaults setBool:snappingEnabled() forKey:@"disableSnapping"];
+        syncWindowKeys();
+        return;
+    }
     if (sender.tag == 31) fullScanRequested = YES;
     if (sender.tag == 16) {
         paused = !paused;
@@ -368,7 +375,7 @@ void mac_start(bool background) {
     catalog();
     warmIndex();
     [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer){ clipboardTick(); }];
-    [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *timer){ retryShortcuts(); emit(13); }];
+    [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *timer){ retryShortcuts(); syncWindowKeys(); emit(13); }];
     [NSTimer scheduledTimerWithTimeInterval:300 repeats:YES block:^(NSTimer *timer){ catalog(); warmIndex(); }];
     emit(13);
     if (!background) emit(spotlightConflict ? 72 : awaitingDefault[0] ? 36 : 1);
@@ -525,6 +532,10 @@ uint64_t mac_count(SLICE(f)) {
     if (IS(key,"files")) return files.count;
     if (IS(key,"waiting")) return lookup != nil;
     if (IS(key,"time")) return NSDate.date.timeIntervalSince1970;
+    if (IS(key,"screenW")) return snapArea.size.width;
+    if (IS(key,"screenH")) return snapArea.size.height;
+    if (IS(key,"windowW")) return snapFrame.size.width;
+    if (IS(key,"windowH")) return snapFrame.size.height;
     if (IS(key,"historyLocked")) return historyLocked;
     if (IS(key,"canPaste")) return CGPreflightPostEventAccess();
     if (IS(key,"trusted")) return AXIsProcessTrusted();
@@ -586,6 +597,7 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
 bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
     NSString *type = STR(k), *value = STR(v);
     if (IS(type,"Unlock History")) { unlockHistory(); return true; }
+    if (IS(type,"Access")) { emit(38); return true; }
     if (IS(type,"Settings")) { emit(35); return true; }
     if (IS(type,"Show Settings")) { [NSApp activateIgnoringOtherApps:YES]; [prefs makeKeyAndOrderFront:nil]; return true; }
     if (IS(type,"Editor Error")) { tell(value,YES); return true; }

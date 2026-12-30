@@ -88,6 +88,7 @@ priv fn draw_row(s: State, i: u64, edge: u64) needs { Mac } {
 
 priv fn verb(kind: str) -> str needs { Mac } {
     match kind {
+        "Window" => "Arrange"
         "Google" => "Search"
         "Clipboard" | "Snippet" => if Mac.count("canPaste") == 1 { "Paste" } else { "Copy" }
         _ => "Open"
@@ -114,6 +115,7 @@ priv fn row_detail(s: State, i: u64, wide: bool) -> str needs { Mac } {
         return "${clip.kind}  ·  $when"
     }
     match row.kind {
+        "Window" => "Window    ·    ${row.value}"
         "Setting" => "System Settings"
         "Preferences" => "Shortcuts, snippets and access"
         "Google" => "No match in Flame’s index or Spotlight"

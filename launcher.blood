@@ -1,6 +1,10 @@
 namespace flame
 
 extern service Mac {
+    fn windows(actions: [u8]) = "mac_windows"
+    fn end_drag() = "mac_end_drag"
+    fn focus_window(slot: u64, preview: bool, drag: bool) -> bool = "mac_focus_window"
+    fn place_window(x: u64, y: u64, w: u64, h: u64) -> bool = "mac_place_window"
     fn preferences(page: u64, editing: bool) = "mac_preferences"
     fn widget(style: [u8], tag: u64, text: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_widget"
     fn menu(items: [u8], right: u64, y: u64) -> u64 = "mac_menu"
@@ -53,6 +57,7 @@ priv struct ResultRow {
     value: str
     clip: u64 = 0
     saved: bool = false
+    slot: u64 = 0
 }
 
 priv struct Clip {
@@ -201,6 +206,14 @@ priv fn search(mut s: State) needs { Mac } {
     if s.query.len() >= 4 && ("flame settings".starts_with(s.query) || s.query == "flame preferences") {
         s.rows.insert(0, ResultRow { kind: "Preferences", title: "Flame Settings", value: "preferences" }) ?? return
     }
+    let windows = window_matches(s.query)
+    if !windows.is_empty() {
+        let i = windows.len()
+        while i > 0 {
+            i -= 1
+            s.rows.insert(0, windows[i].clone()) ?? break
+        }
+    }
     if google(s.query, s.rows.len(), s.waiting) {
         s.rows.push(ResultRow { kind: "Google", title: "Search Google for “${s.raw}”", value: s.raw.clone() })
     }
@@ -330,6 +343,12 @@ priv fn choose(mut s: State) needs { Mac } {
     s.awaiting_enter = false
     if s.cursor < s.rows.len() {
         let row = s.rows[s.cursor]
+        if row.kind == "Window" {
+            if Mac.count("trusted") == 0 { let _access = Mac.run("Access", "", 0); return }
+            if arrange_window(row.slot, false, false) { hide(mut s) }
+            else { s.failure = "This window can’t move or resize."; draw(s) }
+            return
+        }
         if row.kind == "Preferences" {
             hide(mut s)
             let _requested = Mac.run("Settings", "", 0)
@@ -430,6 +449,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
         let path = "$home/Library/Application Support/Flame/snippets.json"
         provide { Mac } {
             Mac.start(background)
+            Mac.windows(std.text.join(window_actions(), "\n"))
             Mac.history_start(oldest_clip(Mac.count("time")))
             defer Mac.history_finish()
             let s = State { catalog: load_index(), home: home.clone(), paused: Mac.count("paused") > 0 }
@@ -548,7 +568,14 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         if s.visible && s.mode == 1 { draw(s) }
                     }
                     _ => {
-                        if event >= 100 && event < 108 {
+                        if event >= 200 && event < 422 {
+                            if Mac.count("trusted") == 0 { preferences_event(mut s, 38, "$home/Library/Application Support/Flame") }
+                            else {
+                                let moved = arrange_window(event % 100, event >= 300 && event < 400, event >= 300)
+                                if event >= 400 { Mac.end_drag() }
+                                if event < 300 && s.visible && moved { hide(mut s) }
+                            }
+                        } else if event >= 100 && event < 108 {
                             let target = s.offset + event - 100
                             if target < s.rows.len() { s.cursor = target; choose(mut s) }
                         }

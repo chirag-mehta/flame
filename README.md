@@ -51,6 +51,12 @@ Search for an app, a filename or one of the 30 [System Settings panes](settings.
 
 The home list starts with macOS usage and recency estimates. Flame gives each observed app switch 32 points and each successful open through Flame 128 points. The macOS estimate contributes at most 112 points, so four switches or one intentional launch can outrank an app seen only by macOS. Typed searches use their own scoring. Choosing a result teaches Flame to prefer that path for the same query. Successful local choices, including the query and path, and usage counts persist in the app's local preferences. Web searches and clipboard history are not saved there.
 
+## Windows
+
+Type `snap left` or `snap` in Flame, or choose Window in the menu bar. Allow Accessibility to move windows. Drag a window by its title bar to the side for a half, a corner for a quarter, the top to maximize or the bottom for the lower half. Hold Option to skip snapping.
+
+Hold Control Option and press an arrow for halves, U/I/J/K for corners, Return to maximize, C to center or Delete to restore the original frame. D/F/G select thirds and E/T select two thirds. Add Command to the left or right arrow to change displays. The Window menu lists registered shortcuts. Rectangle takes priority while running. You can turn shortcuts and edge snapping off in that menu.
+
 ## Clipboard and snippets
 
 Allow pasteboard access if macOS asks. Use the menu bar to pause or clear history. Command K lets you copy an item without pasting or remove just that item from history. New copies are captured every 350 ms, so rapid successive copies can be missed. History and the pause setting survive relaunches. Flame keeps copies for 30 days, with no item count or total history size cap. Older copies expire while Flame runs or on its next launch. Rich formats and images are restored together. The receiving app chooses the format. A preview can show plain text even when the restored item has HTML. Concealed and transient types are skipped. Unmarked sensitive data can still be captured.
@@ -61,7 +67,7 @@ Earlier versions kept the key in your login Keychain. If you have clips from the
 
 Flame loads titles for search and fetches full copies for preview or paste. A cache holds recent data. To protect the Mac, Flame skips a copy if queued raw data would exceed one sixteenth of physical memory or if free space is below 1 GiB plus twice the incoming size. SQLite also limits individual rows. The menu and clipboard footer show save failures. Clearing history removes Flame’s stored copies and leaves the system clipboard alone.
 
-In Flame, choose **Settings → Access → Enable**. Enable Flame in **System Settings → Privacy & Security → Accessibility**. If the switch is already on but Flame reports it off after a rebuild, remove the old entry with − and add `/Applications/Flame.app` with +. Full Disk Access is separate.
+Snippets, pasting and window shortcuts need Accessibility. In Flame, choose **Settings → Access → Enable**, then enable Flame in **System Settings → Privacy & Security → Accessibility**. If the switch is already on but Flame reports it off after a rebuild, remove the old entry with − and add `/Applications/Flame.app` with +. Full Disk Access is separate.
 
 Type a trigger at the start of a field or after a space. Flame checks the text at the caret and expands the trigger immediately. Native fields support direct replacement. In web editors Flame verifies the trigger again, then sends Delete and the replacement to the foreground app, keeping up to seven characters typed just after the trigger. Expansion leaves the clipboard alone. In this fallback, tabs become four spaces and line breaks use Shift Return in multiline editors or a space in single-line fields.
 

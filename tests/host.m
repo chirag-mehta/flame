@@ -28,6 +28,44 @@ static void captureInput(pid_t pid, CGEventRef event) {
     pasteEvents++;
 }
 
+// A window that behaves like one on a real display. Its bottom edge can't leave the screen.
+static CGRect fakeWindow;
+static CGFloat fakeBottom, fakeStep;
+static int fakeBusy, fakeSets; // While busy, changes land late and the app reports a timeout.
+static BOOL faking;
+static void changeFake(CFStringRef key, CGPoint point, CGSize size) {
+    if (CFEqual(key,kAXPositionAttribute)) { fakeWindow.origin = point; return; }
+    size.height = MIN(size.height,fakeBottom-fakeWindow.origin.y);
+    if (fakeStep) size.height = floor(size.height/fakeStep)*fakeStep;
+    fakeWindow.size = size;
+}
+static AXError fakeSet(AXUIElementRef el, CFStringRef key, CFTypeRef value) {
+    if (!faking) return AXUIElementSetAttributeValue(el,key,value);
+    fakeSets++;
+    CGPoint point = CGPointZero;
+    CGSize size = CGSizeZero;
+    if (CFEqual(key,kAXPositionAttribute)) assert(AXValueGetValue(value,kAXValueCGPointType,&point));
+    else assert(AXValueGetValue(value,kAXValueCGSizeType,&size));
+    if (fakeBusy > 0) {
+        fakeBusy--;
+        if (CFEqual(key,kAXSizeAttribute)) changeFake(key,point,size);
+        return kAXErrorCannotComplete;
+    }
+    changeFake(key,point,size);
+    return kAXErrorSuccess;
+}
+static AXError fakeGet(AXUIElementRef el, CFStringRef key, CFTypeRef *value) {
+    if (!faking) return AXUIElementCopyAttributeValue(el,key,value);
+    if (CFEqual(key,kAXPositionAttribute)) *value = AXValueCreate(kAXValueCGPointType,&fakeWindow.origin);
+    else *value = AXValueCreate(kAXValueCGSizeType,&fakeWindow.size);
+    return kAXErrorSuccess;
+}
+static AXError fakeSettable(AXUIElementRef el, CFStringRef key, Boolean *yes) {
+    if (!faking) return AXUIElementIsAttributeSettable(el,key,yes);
+    *yes = true;
+    return kAXErrorSuccess;
+}
+
 #import <Security/Security.h>
 static SecKeyRef keychainKey; // Stands in for the one early builds left in the login Keychain.
 static BOOL approves;
@@ -60,8 +98,14 @@ static CFDataRef testExport(SecKeyRef key, CFErrorRef *error) {
 @end
 #define generalPasteboard testPasteboard
 #define CGEventPostToPid captureInput
+#define AXUIElementSetAttributeValue fakeSet
+#define AXUIElementCopyAttributeValue fakeGet
+#define AXUIElementIsAttributeSettable fakeSettable
 #import "../Mac/Bridge.m"
 #undef CGEventPostToPid
+#undef AXUIElementSetAttributeValue
+#undef AXUIElementCopyAttributeValue
+#undef AXUIElementIsAttributeSettable
 #undef SecItemCopyMatching
 #undef SecKeyCopyExternalRepresentation
 
@@ -144,6 +188,8 @@ static void verifyKeyboard(void) {
     puts("Keyboard: Return and keypad, Finder, web, plain text, copy, Escape and snippet navigation passed");
 }
 
+static void pump(double seconds) { [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]]; }
+
 static NSString *offeredText(void) {
     uint8_t out[256];
     size_t n = mac_read((const uint8_t *)"before",6,0,out,sizeof out);
@@ -165,6 +211,34 @@ static void verifyEndings(void) {
     assert(!recent);
     [events removeAllObjects];
     puts("Expansion: keys typed right after a trigger keep it available, then the text is dropped");
+}
+
+static void verifyMaximize(void) {
+    id window = CFBridgingRelease(AXUIElementCreateApplication(getpid()));
+    faking = YES;
+    CGRect area = CGRectMake(-1920,25,1920,1055);
+    fakeBottom = CGRectGetMaxY(area);
+    for (int busy=0; busy<=15; busy+=3) {
+        fakeWindow = CGRectMake(-1500,600,700,400);
+        fakeBusy = busy;
+        fitting++;
+        assert(fitWindow(window,area,area,CGRectNull,CACurrentMediaTime()));
+        if (busy) assert(!CGRectEqualToRect(fakeWindow,area));
+        pump(.5);
+        assert(CGRectEqualToRect(fakeWindow,area));
+    }
+    // A terminal can only be a whole number of rows tall. It should stay at the top and stop trying.
+    fakeStep = 17;
+    fakeSets = 0;
+    fitWindow(window,area,area,CGRectNull,CACurrentMediaTime());
+    pump(.6);
+    assert(CGPointEqualToPoint(fakeWindow.origin,area.origin) && fakeWindow.size.height==1054 && fakeSets<=30);
+    CGRect lower = CGRectMake(-1920,552,1920,528);
+    fitWindow(window,lower,area,CGRectNull,CACurrentMediaTime());
+    pump(.6);
+    assert(CGRectGetMaxY(fakeWindow)==CGRectGetMaxY(area));
+    faking = NO;
+    puts("Maximize: full height from a low window, from an app that answers late, and in whole rows for terminals");
 }
 
 static void verifyPaste(void) {
@@ -224,6 +298,16 @@ static void verifyPreferences(void) {
     [events removeAllObjects];
     verifyKeyboard();
     verifyPaste();
+    verifyMaximize();
+    CGRect area = CGRectMake(-1500,-400,1500,960);
+    assert(edgeAction(CGPointMake(-1499,20),area)==0);
+    assert(edgeAction(CGPointMake(-5,20),area)==1);
+    assert(edgeAction(CGPointMake(-1200,-400),area)==8);
+    assert(edgeAction(CGPointMake(-1499,-380),area)==4);
+    assert(edgeAction(CGPointMake(-40,559),area)==7);
+    assert(edgeAction(CGPointMake(-700,30),area)==-1);
+    assert(CGRectEqualToRect(screenRect(screenRect(area)),area));
+    puts("Snapping: edges, corners and displays with negative origins passed");
     mac_preferences(37,true);
     NSString *sample = [@"sample🌻" stringByPaddingToLength:16000 withString:@"x" startingAtIndex:0];
     mac_widget((uint8_t *)"text",4,0,(uint8_t *)sample.UTF8String,strlen(sample.UTF8String),0,0,460,130);

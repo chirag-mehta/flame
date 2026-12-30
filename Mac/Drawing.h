@@ -422,6 +422,7 @@ void mac_row(uint64_t index,uint64_t y,uint64_t width,bool selected,SLICE(kind),
     BOOL located = IS(type,"File") || IS(type,"Folder");
     if (IS(type,"File") && protectedLocation(value)) picture(glyph(@"doc",22),spot,fit,ash());
     else if (IS(type,"Application") || IS(type,"File")) picture(fileIcon(value),spot,fit,nil);
+    else if (IS(type,"Window")) picture(glyph(@"rectangle.split.2x1",22),spot,fit,tint);
     else if (IS(type,"Setting")) picture(fileIcon(@"/System/Applications/System Settings.app"),spot,fit,nil);
     else if (IS(type,"Preferences")) picture(logo,spot,fit,nil);
     else if (IS(type,"Folder")) picture(glyph(@"folder.fill",22),spot,NSImageScaleNone,selected ? NSColor.whiteColor : manila());
