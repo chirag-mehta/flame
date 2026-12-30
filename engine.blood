@@ -73,12 +73,23 @@ pub fn valid_trigger(key: [u8]) -> bool {
     true
 }
 
+// Rich editors put invisible characters around text. Treat those, wide spaces and curly punctuation as gaps.
+priv fn gap(text: [u8], end: u64) -> bool {
+    let last = text[end - 1]
+    if end >= 2 && text[end - 2] == 194 && last == 160 { return true }
+    if end < 3 { return false }
+    let first = text[end - 3]
+    let middle = text[end - 2]
+    ((first == 226 || first == 227) && middle == 128) || (first == 239 && middle == 187 && last == 191) || (first == 239 && middle == 191 && last == 188)
+}
+
 pub fn matches(prefix: [u8], key: [u8]) -> bool {
     if !valid_trigger(key) || prefix.len() < key.len() { return false }
     let offset = prefix.len() - key.len()
     if offset > 0 {
         let before = prefix[offset - 1]
-        if word(before) || before == 58 || before == 47 || before >= 128 { return false }
+        if word(before) || before == 58 || before == 47 { return false }
+        if before >= 128 && !gap(prefix, offset) { return false }
     }
     for i in 0..key.len() {
         if prefix[offset + i] != key[i] { return false }
@@ -117,6 +128,15 @@ test "only expand complete standalone triggers" {
     assert !matches(":hi there", ":hi")
     assert !valid_trigger(":")
     assert !valid_trigger(":a b")
+}
+
+test "invisible characters and typographic punctuation do not block a trigger" {
+    for before in ["\u{200B}", "\u{FEFF}", "\u{FFFC}", "\u{A0}", "\u{3000}", "“", "—", "Hi\u{A0}", "line\n"] {
+        assert matches("$before:hi", ":hi")
+    }
+    for before in ["é", "ß", "日", "か", "👋", "x"] {
+        assert !matches("$before:hi", ":hi")
+    }
 }
 
 test "clipboard expires at thirty days with no count or byte cutoff" {

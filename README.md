@@ -61,9 +61,9 @@ Flame loads titles for search and fetches full copies for preview or paste. A ca
 
 In Flame, choose **Settings → Access → Enable**. Enable Flame in **System Settings → Privacy & Security → Accessibility**. If the switch is already on but Flame reports it off after a rebuild, remove the old entry with − and add `/Applications/Flame.app` with +. Full Disk Access is separate.
 
-Type a trigger at the start of a field or after a space. Flame checks the text immediately before the caret, selects the exact trigger and replaces it. If an editor ignores the edit and the same text is still selected, Flame sends the replacement as text to that editor. Expansion leaves your clipboard alone. It skips secure fields and editors that don’t expose a verifiable selection. In those editors, press Command Space, type the trigger and press Return.
+Type a trigger at the start of a field or after a space. Flame checks the text at the caret and expands the trigger immediately. Native fields support direct replacement. In web editors Flame verifies the trigger again, then sends Delete and the replacement to the foreground app, keeping up to seven characters typed just after the trigger. Expansion leaves the clipboard alone. In this fallback, tabs become four spaces and line breaks use Shift Return in multiline editors or a space in single-line fields.
 
-With snippets configured and permission granted, a global key monitor checks up to 50 preceding characters at the caret when you type the last character of a configured trigger. Flame does not write typed text to a log. Snippets are plain text in ~/Library/Application Support/Flame/snippets.json. Keep secrets out of them.
+Flame skips secure input and editors that don’t expose the text at the caret. There you can press Command Space, type the trigger and press Return. With permission and snippets configured, Flame uses a global key monitor to recognize possible trigger endings and checks up to 60 UTF-16 units before the caret. It does not log typed text. Snippets are plain text in ~/Library/Application Support/Flame/snippets.json. Keep secrets out of them.
 
 ```sh
 flame snippet set :linkedin 'https://www.linkedin.com/in/your-handle/'

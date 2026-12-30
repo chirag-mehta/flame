@@ -8,11 +8,16 @@ static NSMutableString *inserted;
 static void captureInput(pid_t pid, CGEventRef event) {
     assert(pid == pastePID);
     if (inserted) {
-        assert(CGEventGetFlags(event) == 0);
-        if (CGEventGetType(event) == kCGEventKeyDown) {
-            UniChar chars[16];
+        if (CGEventGetType(event) != kCGEventKeyDown) return;
+        int64_t code = CGEventGetIntegerValueField(event,kCGKeyboardEventKeycode);
+        assert(CGEventGetFlags(event) == (code == kVK_Return ? kCGEventFlagMaskShift : 0));
+        if (code == kVK_Delete) [inserted appendString:@"<"];
+        else if (code == kVK_Return) [inserted appendString:@"|"];
+        else {
+            UniChar chars[64];
             UniCharCount count = 0;
-            CGEventKeyboardGetUnicodeString(event,16,&count,chars);
+            CGEventKeyboardGetUnicodeString(event,64,&count,chars);
+            assert(count > 0 && count <= 20);
             [inserted appendString:[NSString stringWithCharacters:chars length:count]];
         }
         return;
@@ -125,6 +130,29 @@ static void verifyKeyboard(void) {
     puts("Keyboard: Return and keypad, Finder, web, plain text, copy, Escape and snippet navigation passed");
 }
 
+static NSString *offeredText(void) {
+    uint8_t out[256];
+    size_t n = mac_read((const uint8_t *)"before",6,0,out,sizeof out);
+    return [[NSString alloc] initWithBytes:out length:n encoding:NSUTF8StringEncoding];
+}
+
+static void verifyEndings(void) {
+    [events removeAllObjects];
+    beforeCaret = @"See :sig dog";
+    checked = sequence;
+    recent = offered = 1 | 1<<4;
+    assert(offerEnding() && [events isEqual:@[@14]]);
+    assert([offeredText() isEqual:@"See :sig dog"] && !offeredText().length);
+    mac_replace((const uint8_t *)"",0,(const uint8_t *)"",0);
+    assert(events.count == 2 && [offeredText() isEqual:@"See :sig"]);
+    mac_replace((const uint8_t *)"",0,(const uint8_t *)"",0);
+    assert(events.count == 2 && !beforeCaret && !offered && recent);
+    checkTyped(sequence,0,'g',99);
+    assert(!recent);
+    [events removeAllObjects];
+    puts("Expansion: keys typed right after a trigger keep it available, then the text is dropped");
+}
+
 static void verifyPaste(void) {
     NSPasteboard *pb = [NSPasteboard pasteboardWithUniqueName];
     [pb setString:@"Sample" forType:NSPasteboardTypeString];
@@ -141,12 +169,22 @@ static void verifyPaste(void) {
     assert(pasteEvents == 2);
     [pb releaseGlobally];
     inserted = [NSMutableString new];
-    typeReplacement(NSRunningApplication.currentApplication.processIdentifier,@"wrong destination");
+    typeReplacement(NSRunningApplication.currentApplication.processIdentifier,3,@"wrong destination",YES);
     assert(!inserted.length);
-    typeReplacement(pastePID,@"Café 👋");
-    assert([inserted isEqual:@"Café 👋"]);
+    typeReplacement(pastePID,2,@"Café 👋",YES);
+    assert([inserted isEqual:@"<<Café 👋"]);
+    [inserted setString:@""];
+    typeReplacement(pastePID,0,@"123456789012345678👋👋👋 and a long tail of text",YES);
+    assert([inserted isEqual:@"123456789012345678👋👋👋 and a long tail of text"]);
+    [inserted setString:@""];
+    typeReplacement(pastePID,1,@"one\r\n\ttwo\n",YES);
+    assert([inserted isEqual:@"<one|    two|"]);
+    [inserted setString:@""];
+    typeReplacement(pastePID,0,@"one\ntwo",NO);
+    assert([inserted isEqual:@"one two"]);
     inserted = nil;
-    puts("Expansion: captured Unicode fallback, skipped wrong destination");
+    verifyEndings();
+    puts("Expansion: ordered deletes, whole Unicode chunks, no plain Return, skipped wrong destination");
     puts("Paste: captured Command-V for original app only, cancelled after focus or clipboard change");
 }
 
