@@ -6,8 +6,8 @@ A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experime
 
 | Shortcut | Action |
 | --- | --- |
-| Control Option Space | Show or hide search (default) |
-| Control Option V | Show clipboard history (default) |
+| Command Space | Show or hide search (default) |
+| Option Command C | Show clipboard history (default) |
 | Command , | Open Flame Settings |
 | Right Arrow | Browse the selected folder when the caret is at the end |
 | Left Arrow or Backspace | Go back at a trailing slash |
@@ -19,20 +19,25 @@ A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experime
 | Command Shift C | Copy the file or application path |
 | Command Shift F | Add a folder to search |
 | Shift Return | Use a clipboard item's plain text when available |
-| Command R | Reveal a file or application in Finder |
-| Command Return | Search Google in the default browser |
+| Command Return or Command R | Show the selected file, folder or app in Finder |
+| Option Return | Search Google from search, even with a local match |
+| Command C | Copy selected text, or copy a clip or snippet without pasting |
+| : | Find a snippet by its trigger |
+| Command N | Create a snippet from the snippets tab |
 | Hold Command | Show ⌘1 through ⌘8 and shortcuts for this selection |
 | Escape | Close the preview, go back through visited folders, then dismiss |
 
-The red row is what Return will act on. Click an action label or use its keyboard shortcut. Scroll with a wheel or trackpad. The flame pulses while Spotlight is still working, unless Reduce Motion is on.
+Return acts on the red row. In clipboard history, it pastes into the app you came from. If macOS has not granted paste access, the footer says **Copy**. Press Command V in the destination to paste manually.
+
+If Spotlight owns Command Space, press Return on Flame’s setup screen and turn off **Show Spotlight search**. Flame retries automatically. While its default keys are busy, Flame tries Control Option Space for search and Control Option V for clipboard history. Custom shortcuts stay in place.
 
 ### Settings
 
-Press Command-comma inside Flame, search for `Flame Settings`, or choose **Settings** from the menu bar flame.
+Press Command-comma inside Flame, search for `Flame Settings`, or choose **Settings** from the menu bar flame. In Settings, use Command 1, 2 or 3 for Shortcuts, Snippets or Access.
 
 - **Shortcuts** lets you record a new key combination for search or clipboard history. Include Control, Option or Command with a letter, number or Space. Escape cancels recording. Reset restores the default. If macOS rejects a shortcut, Flame keeps the previous one. System shortcuts may intercept keys before Flame sees them.
-- **Snippets** lets you find, add, rename, edit and delete replacements. Command N starts a snippet. Command S saves it. The editor and CLI use the same local file. Reopen the entry if another app changed it while you were editing.
-- **Access** opens the macOS controls for Full Disk Access and Accessibility. Each grant is optional. For a single project, try **Add Folder** first. Full Disk Access can expose protected data including mail and messages. To grant it, choose **Open Full Disk Access**, then enable Flame in System Settings. If Flame is missing, use + to add the app shown by **Show Flame in Finder**. Relaunch if macOS asks. macOS owns that switch. Flame refreshes the index when you return. Granting access does not expand the scan limits.
+- **Snippets** lets you find, add, rename, edit and delete replacements. Type to filter, use the arrow keys to select and press Return to edit. Command N starts a snippet. Command S saves it. The editor and CLI use the same local file. Reopen the entry if another app changed it while you were editing.
+- **Access** opens the macOS controls for Full Disk Access and Accessibility. Each grant is optional. For a single project, try **Add Folder** first. Full Disk Access can expose protected data including mail and messages. To grant it, choose **Open Settings** beside Full Disk Access, then enable Flame in System Settings. If Flame is missing, use + to add `/Applications/Flame.app`. Relaunch if macOS asks. macOS owns that switch. Flame refreshes the index when you return. Granting access does not expand the scan limits.
 
 ### Browse files
 
@@ -54,7 +59,9 @@ History is local to this Mac. Flame encrypts each title and its original pastebo
 
 Flame loads titles for search and fetches full copies for preview or paste. A cache holds recent data. To protect the Mac, Flame skips a copy if queued raw data would exceed one sixteenth of physical memory or if free space is below 1 GiB plus twice the incoming size. SQLite also limits individual rows. The menu and clipboard footer show save failures. Clearing history removes Flame’s stored copies and leaves the system clipboard alone.
 
-In Flame, choose **Settings → Access → Set Up** and enable Flame under **Privacy & Security → Accessibility** in System Settings. If it is missing, add `/Applications/Flame.app` with the + button. Return to Flame and check for **Accessibility is on**. Full Disk Access is separate. Otherwise selecting a clip or snippet copies it for manual paste. Expansion needs a text control that supports macOS Accessibility text ranges and replacement. It avoids secure input and checks the selected text before replacing it. Unsupported editors can use the snippets list.
+In Flame, choose **Settings → Access → Enable**. Enable Flame in **System Settings → Privacy & Security → Accessibility**. If the switch is already on but Flame reports it off after a rebuild, remove the old entry with − and add `/Applications/Flame.app` with +. Full Disk Access is separate.
+
+Type a trigger at the start of a field or after a space. Flame checks the text immediately before the caret, selects the exact trigger and replaces it. If an editor ignores the edit and the same text is still selected, Flame sends the replacement as text to that editor. Expansion leaves your clipboard alone. It skips secure fields and editors that don’t expose a verifiable selection. In those editors, press Command Space, type the trigger and press Return.
 
 With snippets configured and permission granted, a global key monitor checks up to 50 preceding characters at the caret when you type the last character of a configured trigger. Flame does not write typed text to a log. Snippets are plain text in ~/Library/Application Support/Flame/snippets.json. Keep secrets out of them.
 
