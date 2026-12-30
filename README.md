@@ -111,9 +111,9 @@ bin=build/Flame.app/Contents/MacOS/Flame
 "$bin" challenge "$bin" tests/holdout.json
 ```
 
-See [performance measurements](BLOOD.md#speed-and-coverage) for what each benchmark includes. The host checks use a private pasteboard and a real macOS Spotlight index. Use `blood test` for isolated logic tests. Quit the running copy before replacing it.
+See [performance measurements](BLOOD.md#speed-and-coverage) for what each benchmark includes. `./test.sh` covers the logic written in Blood. The macOS side has no automated tests. Quit the running copy before replacing it.
 
-`./ship.sh` tests and builds at the same time, replaces `/Applications/Flame.app`, reopens it and prints `flame doctor`. A failed test leaves the installed copy alone.
+`./ship.sh` tests, builds, replaces `/Applications/Flame.app`, reopens it and prints `flame doctor`. A failed test leaves the installed copy alone.
 
 The version is in [package.blood](package.blood). Raise the last number for fixes and the middle one for new features. The build number is the number of commits, so every commit gets its own. **Settings → General** and `flame doctor` show both, and doctor also names the commit.
 

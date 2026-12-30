@@ -72,7 +72,7 @@ The revised search with 42,934 entries took 7.09 ms median and 11.04 ms p95 over
 
 [Blood](launcher.blood) owns the ordered list, filtering and age cutoff. It passes the same cutoff to the host at startup that it uses to retire old items while running. [History.h](Mac/History.h) serializes writes, reads and removal on a background queue using SQLite. Each record has a timestamp ID in microseconds. Only the small encrypted summary needs to be opened to populate search. The full payload preserves every type on each pasteboard item. A cache miss for a preview starts an asynchronous load. A paste waits for the original data. Removing an item or clearing the list also evicts cached representations. An in-flight save cannot repopulate a cleared list.
 
-The host uses Apple Security's [key encryption APIs](https://developer.apple.com/documentation/security/using-keys-for-encryption) with ECIES and AES-GCM. The key lives in a file with 0600 permissions. It used to live in the login Keychain, which ties access to the exact build when an app has no Apple team ID, so every update locked the history. A stable local certificate fixes Accessibility but not this. [History tests](tests/history.m) use an isolated database, a private pasteboard and a stand-in for the old Keychain key. They close and reopen the store, check more than 80 items and a 65 MiB payload, retain HTML, RTF and PNG together and verify deletion, expiry, clearing while a write is pending, and moving the old key with a single approval.
+The host uses Apple Security's [key encryption APIs](https://developer.apple.com/documentation/security/using-keys-for-encryption) with ECIES and AES-GCM. The key lives in a file with 0600 permissions. It used to live in the login Keychain, which ties access to the exact build when an app has no Apple team ID, so every update locked the history. A stable local certificate fixes Accessibility but not this.
 
 ### Snippets as you type
 
@@ -101,7 +101,7 @@ The host first tried to read the text around the caret through Accessibility. Ed
 
 ### Search regression checks
 
-1. Run `./test.sh` for Blood and native checks. The 30,000-entry test puts a user folder last behind 5,000 duplicate names. Tests also cover remembered choices, generated files, reversed terms, app ranking and incomplete folder scans.
+1. Run `./test.sh` for the Blood checks. The 30,000-entry test puts a user folder last behind 5,000 duplicate names. Tests also cover remembered choices, generated files, reversed terms, app ranking and incomplete folder scans.
 2. Run `./build.sh && tests/search.sh`. This launches the built executable through a symlink with a temporary configuration. It checks five queries before and after Spotlight, including a selected folder, 40 competing paths, a missing root and a nested SQL file.
 3. Verify the installed app separately. A terminal can have access to more locations than a Finder-launched app. Save a folder with Command Shift F. Try its name alone, both orders of the parent and name, partial words and a slash. Check the location on the first row, move down and let Spotlight finish. The selection should stay on the same path if it remains in the results.
 4. On the test Mac, the installed app originally missed the target in all three visible searches. After the fix, a separate Launch Services run of the installed executable ranked the saved folder first for six variants, both locally and after Spotlight. That check ran while folder access was pending. It did not exercise opening the folder or reading its contents.
