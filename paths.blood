@@ -10,10 +10,37 @@ priv fn parent_parts(path: str) -> Vec<str> {
     result
 }
 
+priv struct Crumb {
+    name: str
+    landmark: bool = false
+}
+
 priv fn breadcrumb(rows: Vec<ResultRow>, index: u64) -> str {
+    let names: Vec<str> = []
+    for crumb in crumbs(rows, index) { names.push(crumb.name.clone()) }
+    std.text.join(names, "  ›  ")
+}
+
+priv fn trail(rows: Vec<ResultRow>, index: u64, narrow: bool) -> str {
+    let path = crumbs(rows, index)
+    let unique = for crumb in path {
+        if crumb.landmark { break false }
+    } else { true }
+    let shown: Vec<str> = []
+    for i in 0..path.len() {
+        let name = path[i].name.clone()
+        if path[i].landmark { shown.push("/$name/") }
+        else if !narrow || (unique && i + 1 == path.len()) { shown.push(name) }
+    }
+    std.text.join(shown, "  ›  ")
+}
+
+priv fn crumbs(rows: Vec<ResultRow>, index: u64) -> Vec<Crumb> {
     let row = rows[index]
     let parts = parent_parts(row.value)
-    if parts.is_empty() { return "Home" }
+    if parts.is_empty() {
+        return [Crumb { name: if row.value.starts_with("/Users/") { "Home" } else { "Startup disk" } }]
+    }
     let start = if parts.len() > 3 { parts.len() - 3 } else { 0 }
     let required = Set.new<u64>()
     for i in 0..rows.len() {
@@ -30,18 +57,29 @@ priv fn breadcrumb(rows: Vec<ResultRow>, index: u64) -> str {
             let _added = required.insert(a - 1)
         } else { start = 0 }
     }
-    let shown: Vec<str> = []
+    let shown: Vec<Crumb> = []
     let skipped = false
     for i in start..parts.len() {
         if parts.len() - start > 5 && !required.contains(i) && i > start && i + 3 < parts.len() {
-            if !skipped { shown.push("…") }
+            if !skipped { shown.push(Crumb { name: "…" }) }
             skipped = true
             continue
         }
         skipped = false
-        shown.push(parts[i].clone())
+        shown.push(Crumb { name: parts[i].clone(), landmark: required.contains(i) })
     }
-    std.text.join(shown, "  ›  ")
+    shown
+}
+
+priv fn home_path(path: str, home: str) -> str {
+    if !home.is_empty() && path.starts_with("$home/") { return "~${path[home.len()..]}" }
+    path.clone()
+}
+
+priv fn folder_name(path: str, home: str) -> str {
+    if path == home { return "Home" }
+    if path == "/" { return "Startup disk" }
+    std.path.file_name_in(.Posix, path) ?? path.clone()
 }
 
 test "duplicate directories retain the project even below identical nested folders" {

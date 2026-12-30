@@ -13,20 +13,81 @@
 @end
 
 static PreferencesWindow *prefs;
-static NSColor *coral(void) { return [NSColor colorWithSRGBRed:1 green:.51 blue:.53 alpha:1]; }
 
 static NSString *shortcutStatus(void) {
     return registrations[0] && registrations[1] ? @"" : @"A shortcut is unavailable. Click it to choose another.";
 }
 
+static void tell(NSString *text, BOOL problem) {
+    prefs.message.stringValue = text;
+    prefs.message.textColor = problem ? ember() : ash();
+    speak(prefs,text);
+}
+
+static NSString *heldModifiers(NSEventModifierFlags f) {
+    return [NSString stringWithFormat:@"%@%@%@%@", f & NSEventModifierFlagControl ? @"⌃" : @"", f & NSEventModifierFlagOption ? @"⌥" : @"",
+            f & NSEventModifierFlagShift ? @"⇧" : @"", f & NSEventModifierFlagCommand ? @"⌘" : @""];
+}
+
+@interface Keycaps : NSButton
+@property(nonatomic,copy) NSString *keys;
+@end
+@implementation Keycaps
+- (void)setKeys:(NSString *)keys {
+    _keys = [keys copy];
+    self.accessibilityLabel = [NSString stringWithFormat:@"%@, %@",self.tag == 39 ? @"Change Flame shortcut" : @"Change clipboard shortcut",keys];
+    self.needsDisplay = YES;
+}
+- (BOOL)isFlipped { return YES; }
+- (BOOL)wantsUpdateLayer { return NO; }
+- (NSRect)focusRingMaskBounds { return self.bounds; }
+- (void)drawFocusRingMask { [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:9 yRadius:9] fill]; }
+- (void)drawRect:(NSRect)dirtyRect {
+    NSInteger slot = self.tag-39;
+    BOOL live = recording == slot, broken = !live && !registrations[slot];
+    NSMutableArray<NSString *> *caps = [NSMutableArray new];
+    NSString *rest = self.keys;
+    while (rest.length && [@"⌃⌥⇧⌘" containsString:[rest substringToIndex:1]]) {
+        [caps addObject:[rest substringToIndex:1]];
+        rest = [rest substringFromIndex:1];
+    }
+    if (live) [caps addObject:caps.count ? @"…" : @"Press new keys"];
+    else if (rest.length) [caps addObject:rest];
+    NSMutableParagraphStyle *center = [NSMutableParagraphStyle new];
+    center.alignment = NSTextAlignmentCenter;
+    CGFloat right = NSMaxX(self.bounds)-1, height = NSHeight(self.bounds)-4;
+    for (NSInteger i=caps.count-1; i>=0; i--) {
+        BOOL waiting = live && i == (NSInteger)caps.count-1;
+        NSDictionary *look = @{NSFontAttributeName:[NSFont systemFontOfSize:waiting ? 14 : 17 weight:NSFontWeightMedium],
+            NSForegroundColorAttributeName:waiting || broken ? ember() : cream(), NSParagraphStyleAttributeName:center};
+        NSSize size = [caps[i] sizeWithAttributes:look];
+        CGFloat width = MAX(height,ceil(size.width)+28);
+        NSRect face = NSMakeRect(right-width,1,width,height);
+        if (waiting) {
+            NSBezierPath *outline = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(face,.75,.75) xRadius:9 yRadius:9];
+            outline.lineWidth = 1.5;
+            [caretRed() setStroke];
+            [outline stroke];
+        } else {
+            [soot() setFill];
+            [[NSBezierPath bezierPathWithRoundedRect:NSOffsetRect(face,0,2.5) xRadius:9 yRadius:9] fill];
+            NSColor *top = self.highlighted ? plate() : rgb(58,49,45);
+            [top setFill];
+            [[NSBezierPath bezierPathWithRoundedRect:face xRadius:9 yRadius:9] fill];
+        }
+        [caps[i] drawInRect:NSMakeRect(NSMinX(face),NSMinY(face)+floor((height-size.height)/2),width,size.height) withAttributes:look];
+        right -= width+6;
+    }
+}
+@end
+
 static void finishRecording(NSString *message) {
     recording = -1;
     for (NSUInteger i=0; i<2; i++) {
-        NSButton *button = [prefs.contentView viewWithTag:39+i];
-        button.title = bindingName(bindings[i]);
-        button.contentTintColor = registrations[i] ? NSColor.labelColor : coral();
+        ((Keycaps *)[prefs.contentView viewWithTag:39+i]).keys = bindingName(bindings[i]);
+        [[prefs.contentView viewWithTag:41+i] setHidden:usesDefault(i)];
     }
-    prefs.message.stringValue = message.length ? message : shortcutStatus();
+    tell(message.length ? message : shortcutStatus(),YES);
 }
 
 static void rounded(NSView *view, NSColor *color, CGFloat radius) {
@@ -94,9 +155,8 @@ static NSURL *privacyPane(BOOL disk) {
     if (recording >= 0) finishRecording(@"");
     if (tag == 39 || tag == 40) {
         recording = tag - 39;
-        sender.title = @"Press keys…";
-        sender.contentTintColor = coral();
-        self.message.stringValue = @"Include ⌘, ⌃ or ⌥. Press Esc to cancel.";
+        ((Keycaps *)sender).keys = @"";
+        tell(@"Include ⌘, ⌃ or ⌥. Press Esc to cancel.",NO);
         return;
     }
     if (tag == 41 || tag == 42) { saveShortcut(tag-41,defaultBinding(tag-41)); return; }
@@ -128,6 +188,9 @@ static NSURL *privacyPane(BOOL disk) {
 }
 - (void)sendEvent:(NSEvent *)event {
     if (event.type == NSEventTypeLeftMouseDown && recording >= 0) finishRecording(@"");
+    if (event.type == NSEventTypeFlagsChanged && recording >= 0) {
+        ((Keycaps *)[self.contentView viewWithTag:39+recording]).keys = heldModifiers(event.modifierFlags);
+    }
     if (event.type == NSEventTypeKeyDown && !self.attachedSheet) {
         if (recording >= 0) { recordShortcut(event); return; }
         if (event.keyCode == kVK_Escape) {
@@ -151,44 +214,49 @@ static NSURL *privacyPane(BOOL disk) {
 }
 - (void)filterList:(id)sender {
     NSString *query = self.filter.stringValue;
+    CGFloat width = self.list.contentSize.width, y = 0;
     Canvas *rows = [[Canvas alloc] initWithFrame:self.list.contentView.bounds];
-    CGFloat y = 0;
     for (NSDictionary *item in self.items) {
         NSString *key = item[@"key"], *text = item[@"text"];
         if (query.length && ![key localizedStandardContainsString:query] && ![text localizedStandardContainsString:query]) continue;
-        prefLabel(rows,key,NSMakeRect(14,y+13,130,24),14,NSFontWeightSemibold,coral());
-        prefLabel(rows,[text stringByReplacingOccurrencesOfString:@"\n" withString:@" "],NSMakeRect(152,y+14,258,22),13,NSFontWeightRegular,NSColor.secondaryLabelColor);
-        prefLabel(rows,@"›",NSMakeRect(427,y+8,15,26),19,NSFontWeightMedium,NSColor.secondaryLabelColor);
-        NSButton *button = prefButton(rows,@"",NSMakeRect(0,y,454,45),52);
+        if (y) {
+            NSView *line = [[NSView alloc] initWithFrame:NSMakeRect(16,y,width-32,1)];
+            rounded(line,[cream() colorWithAlphaComponent:.09],0);
+            [rows addSubview:line];
+        }
+        NSTextField *name = prefLabel(rows,key,NSMakeRect(16,y+14,160,22),14,NSFontWeightSemibold,cream());
+        name.font = [NSFont monospacedSystemFontOfSize:14 weight:NSFontWeightSemibold];
+        prefLabel(rows,[text stringByReplacingOccurrencesOfString:@"\n" withString:@" "],NSMakeRect(188,y+14,width-236,22),14,NSFontWeightRegular,ash());
+        prefLabel(rows,@"›",NSMakeRect(width-30,y+10,16,26),19,NSFontWeightMedium,cinder());
+        NSButton *button = prefButton(rows,@"",NSMakeRect(0,y,width,48),52);
         button.bordered = NO;
         button.identifier = key;
         button.accessibilityLabel = [@"Edit " stringByAppendingString:key];
         button.toolTip = key;
-        y += 45;
-        NSBox *line = [[NSBox alloc] initWithFrame:NSMakeRect(13,y-2,430,2)];
-        line.boxType = NSBoxSeparator;
-        [rows addSubview:line];
+        y += 48;
     }
-    if (!y) prefLabel(rows,@"No matching snippets",NSMakeRect(16,16,380,24),14,NSFontWeightRegular,NSColor.secondaryLabelColor);
-    rows.frame = NSMakeRect(0,0,440,MAX(y,self.list.contentSize.height));
+    if (!y) prefLabel(rows,@"No snippets match",NSMakeRect(16,14,380,24),14,NSFontWeightRegular,ash());
+    rows.frame = NSMakeRect(0,0,width,MAX(y,self.list.contentSize.height));
     self.list.documentView = rows;
 }
 @end
 
 void mac_preferences(uint64_t page, bool editing) {
+    NSRect frame = NSMakeRect(0,0,680,500);
     if (!prefs) {
-        prefs = [[PreferencesWindow alloc] initWithContentRect:NSMakeRect(0,0,700,458)
+        prefs = [[PreferencesWindow alloc] initWithContentRect:frame
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskFullSizeContentView
             backing:NSBackingStoreBuffered defer:NO];
-        prefs.title = @"Flame Settings";
         prefs.titleVisibility = NSWindowTitleHidden;
         prefs.titlebarAppearsTransparent = YES;
         prefs.releasedWhenClosed = NO;
         prefs.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-        prefs.backgroundColor = [NSColor colorWithWhite:.085 alpha:1];
+        prefs.backgroundColor = coal();
         prefs.delegate = prefs;
         [prefs center];
     }
+    prefs.title = editing ? @"Flame Snippet" : @"Flame Settings";
+    highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
     recording = -1;
     prefs.trigger = nil;
     prefs.savedTrigger = prefs.savedReplacement = nil;
@@ -198,37 +266,128 @@ void mac_preferences(uint64_t page, bool editing) {
     prefs.list = nil;
     prefs.filter = nil;
     prefs.accessPage = page == 38;
-    Canvas *canvas = [[Canvas alloc] initWithFrame:NSMakeRect(0,0,700,458)];
-    prefs.contentView = canvas;
-    Canvas *rail = [[Canvas alloc] initWithFrame:NSMakeRect(0,0,174,458)];
-    rounded(rail,[NSColor colorWithSRGBRed:.125 green:.105 blue:.116 alpha:1],0);
-    [canvas addSubview:rail];
-    NSImageView *mark = [NSImageView imageViewWithImage:flameMark()];
-    mark.frame = NSMakeRect(20,55,30,32);
-    [rail addSubview:mark];
-    prefLabel(rail,@"Flame",NSMakeRect(58,57,100,28),21,NSFontWeightBold,NSColor.labelColor);
-    NSArray *titles = @[@"Shortcuts",@"Snippets",@"Access"];
-    NSArray *symbols = @[@"keyboard",@"text.quote",@"lock.shield"];
-    for (NSInteger i=0; i<3; i++) {
-        BOOL selected = page == i+36;
-        NSRect frame = NSMakeRect(11,119+i*43,152,37);
-        if (selected) {
-            NSView *tile = [[NSView alloc] initWithFrame:frame];
-            rounded(tile,[accent colorWithAlphaComponent:.17],9);
-            [rail addSubview:tile];
-        }
-        NSButton *nav = prefButton(rail,[@"  " stringByAppendingString:titles[i]],NSMakeRect(21,119+i*43,137,37),36+i);
-        nav.image = [NSImage imageWithSystemSymbolName:symbols[i] accessibilityDescription:nil];
-        nav.imagePosition = NSImageLeading;
-        nav.alignment = NSTextAlignmentLeft;
-        nav.imageHugsTitle = YES;
-        nav.bordered = NO;
-        nav.font = [NSFont systemFontOfSize:14 weight:NSFontWeightMedium];
-        nav.contentTintColor = selected ? coral() : NSColor.secondaryLabelColor;
-        nav.accessibilityLabel = titles[i];
-        nav.accessibilitySelected = selected;
-        nav.enabled = !editing;
+    prefs.contentView = [[Canvas alloc] initWithFrame:frame];
+}
 
+static void editorWidget(NSString *style, NSString *text, NSRect rect) {
+    NSView *parent = prefs.contentView;
+    if (IS(style,"trigger")) {
+        Canvas *well = [[Canvas alloc] initWithFrame:rect];
+        rounded(well,plate(),10);
+        NSTextField *box = [NSTextField new];
+        box.font = [NSFont monospacedSystemFontOfSize:16 weight:NSFontWeightMedium];
+        box.bordered = NO;
+        box.drawsBackground = NO;
+        box.focusRingType = NSFocusRingTypeNone;
+        box.usesSingleLineMode = YES;
+        box.textColor = cream();
+        box.placeholderString = @":email";
+        box.stringValue = text;
+        box.accessibilityLabel = @"Trigger";
+        CGFloat line = ceil(box.cell.cellSize.height);
+        box.frame = NSMakeRect(12,floor((NSHeight(rect)-line)/2),NSWidth(rect)-24,line);
+        prefs.trigger = box;
+        prefs.savedTrigger = text;
+        [well addSubview:box];
+        [parent addSubview:well];
+        return;
+    }
+    NSScrollView *scroll = [NSTextView scrollableTextView];
+    scroll.frame = rect;
+    scroll.autohidesScrollers = YES;
+    scroll.drawsBackground = NO;
+    NSTextView *editor = (NSTextView *)scroll.documentView;
+    editor.richText = NO;
+    editor.allowsUndo = YES;
+    editor.automaticQuoteSubstitutionEnabled = NO;
+    editor.automaticDashSubstitutionEnabled = NO;
+    editor.automaticTextReplacementEnabled = NO;
+    editor.automaticSpellingCorrectionEnabled = NO;
+    editor.textContainerInset = NSMakeSize(8,11);
+    editor.drawsBackground = NO;
+    editor.string = text;
+    editor.font = [NSFont systemFontOfSize:15];
+    editor.textColor = cream();
+    editor.insertionPointColor = caretRed();
+    editor.accessibilityLabel = @"Replacement";
+    prefs.replacement = editor;
+    prefs.savedReplacement = text;
+    rounded(scroll,plate(),10);
+    scroll.layer.masksToBounds = YES;
+    [parent addSubview:scroll];
+    prefs.trigger.nextKeyView = editor;
+}
+
+static void listWidget(NSString *json, NSRect rect) {
+    prefs.items = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    prefs.filter = [[NSSearchField alloc] initWithFrame:NSMakeRect(NSMinX(rect),NSMinY(rect),NSWidth(rect),30)];
+    prefs.filter.placeholderString = @"Find a snippet";
+    prefs.filter.target = prefs;
+    prefs.filter.action = @selector(filterList:);
+    prefs.filter.sendsSearchStringImmediately = YES;
+    [prefs.contentView addSubview:prefs.filter];
+    prefs.list = [[NSScrollView alloc] initWithFrame:NSMakeRect(NSMinX(rect),NSMinY(rect)+42,NSWidth(rect),NSHeight(rect)-42)];
+    prefs.list.hasVerticalScroller = YES;
+    prefs.list.autohidesScrollers = YES;
+    prefs.list.drawsBackground = NO;
+    rounded(prefs.list,plate(),12);
+    prefs.list.layer.masksToBounds = YES;
+    [prefs.contentView addSubview:prefs.list];
+    [prefs filterList:nil];
+}
+
+static void buttonWidget(NSString *style, NSInteger tag, NSString *text, NSRect rect) {
+    NSView *parent = prefs.contentView;
+    if (IS(style,"shortcut")) {
+        Keycaps *caps = [[Keycaps alloc] initWithFrame:rect];
+        caps.title = @"";
+        caps.bordered = NO;
+        caps.tag = tag;
+        caps.keys = text;
+        caps.target = prefs;
+        caps.action = @selector(handle:);
+        caps.toolTip = @"Click, then press new keys";
+        [parent addSubview:caps];
+        return;
+    }
+    NSButton *button = prefButton(parent,text,rect,tag);
+    if ([style hasPrefix:@"tab"]) {
+        BOOL selected = has(style,@"selected");
+        button.bordered = NO;
+        button.alignment = NSTextAlignmentLeft;
+        button.font = [NSFont systemFontOfSize:22 weight:NSFontWeightSemibold];
+        button.contentTintColor = selected ? cream() : cinder();
+        button.accessibilitySelected = selected;
+        return;
+    }
+    button.controlSize = NSControlSizeLarge;
+    if (IS(style,"primary")) {
+        button.bordered = NO;
+        button.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+        button.contentTintColor = NSColor.whiteColor;
+        rounded(button,accent,NSHeight(rect)/2);
+    }
+    if (IS(style,"delete")) button.contentTintColor = ember();
+    if (IS(style,"reset")) {
+        button.hidden = usesDefault(tag-41);
+        button.accessibilityLabel = tag == 41 ? @"Reset Flame shortcut" : @"Reset clipboard shortcut";
+    }
+}
+
+static void textWidget(NSString *style, NSString *text, NSRect rect) {
+    BOOL heading = IS(style,"heading"), title = IS(style,"title") || IS(style,"center");
+    BOOL strong = heading || title || IS(style,"caption");
+    NSTextField *label = prefLabel(prefs.contentView,text,rect,heading ? 22 : title ? 16 : 13,strong ? NSFontWeightSemibold : NSFontWeightRegular,strong ? cream() : ash());
+    if (IS(style,"hint") || IS(style,"center")) label.alignment = NSTextAlignmentCenter;
+    if (IS(style,"body") || IS(style,"message")) {
+        label.usesSingleLineMode = NO;
+        label.cell.wraps = YES;
+        label.lineBreakMode = NSLineBreakByWordWrapping;
+        label.maximumNumberOfLines = 3;
+    }
+    if (IS(style,"message")) {
+        prefs.message = label;
+        label.textColor = ember();
     }
 }
 
@@ -241,91 +400,34 @@ void mac_widget(SLICE(role),uint64_t tag,SLICE(t),uint64_t x,uint64_t y,uint64_t
             [NSApp activateIgnoringOtherApps:YES];
             [prefs makeKeyAndOrderFront:nil];
         }
-        if (prefs.trigger) [prefs makeFirstResponder:prefs.trigger];
-        return;
-    }
-    if (IS(style,"card")) {
-        NSView *card = [[NSView alloc] initWithFrame:rect];
-        rounded(card,[NSColor colorWithWhite:1 alpha:.055],14);
-        [parent addSubview:card];
-    } else if (IS(style,"icon")) {
-        NSImageView *icon = [NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:text accessibilityDescription:nil]];
+        if (prefs.trigger) {
+            [prefs makeFirstResponder:prefs.trigger];
+            ((NSTextView *)prefs.trigger.currentEditor).insertionPointColor = caretRed();
+        }
+    } else if (IS(style,"mark") || IS(style,"icon")) {
+        BOOL mark = IS(style,"mark");
+        NSImageView *icon = [NSImageView imageViewWithImage:mark ? flameMark() : [NSImage imageWithSystemSymbolName:text accessibilityDescription:nil]];
         icon.imageScaling = NSImageScaleProportionallyUpOrDown;
-        icon.contentTintColor = coral();
+        if (!mark) icon.contentTintColor = manila();
+        icon.accessibilityElement = NO;
         icon.frame = rect;
         [parent addSubview:icon];
-    } else if (IS(style,"trigger")) {
-        prefs.trigger = [[NSTextField alloc] initWithFrame:rect];
-        prefs.trigger.placeholderString = @":email";
-        prefs.savedTrigger = text;
-        prefs.trigger.stringValue = text;
-        prefs.trigger.usesSingleLineMode = YES;
-        prefs.trigger.accessibilityLabel = @"Trigger";
-        prefs.trigger.font = [NSFont monospacedSystemFontOfSize:15 weight:NSFontWeightMedium];
-        prefs.trigger.bezelStyle = NSTextFieldRoundedBezel;
-        [parent addSubview:prefs.trigger];
-    } else if (IS(style,"text")) {
-        NSScrollView *scroll = [NSTextView scrollableTextView];
-        scroll.frame = rect;
-        scroll.autohidesScrollers = YES;
-        prefs.replacement = (NSTextView *)scroll.documentView;
-        prefs.replacement.richText = NO;
-        prefs.replacement.allowsUndo = YES;
-        prefs.replacement.automaticQuoteSubstitutionEnabled = NO;
-        prefs.replacement.automaticDashSubstitutionEnabled = NO;
-        prefs.replacement.automaticTextReplacementEnabled = NO;
-        prefs.replacement.automaticSpellingCorrectionEnabled = NO;
-        prefs.replacement.textContainerInset = NSMakeSize(7,10);
-        prefs.savedReplacement = text;
-        prefs.replacement.string = text;
-        prefs.replacement.font = [NSFont systemFontOfSize:15];
-        prefs.replacement.accessibilityLabel = @"Replacement";
-        rounded(scroll,NSColor.clearColor,9);
-        scroll.layer.masksToBounds = YES;
-        [parent addSubview:scroll];
-        prefs.trigger.nextKeyView = prefs.replacement;
-    } else if (IS(style,"list")) {
-        prefs.items = [NSJSONSerialization JSONObjectWithData:[text dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
-        prefs.filter = [[NSSearchField alloc] initWithFrame:NSMakeRect(x,y,width,30)];
-        prefs.filter.placeholderString = @"Find a snippet";
-        prefs.filter.target = prefs;
-        prefs.filter.action = @selector(filterList:);
-        prefs.filter.sendsSearchStringImmediately = YES;
-        [parent addSubview:prefs.filter];
-        prefs.list = [[NSScrollView alloc] initWithFrame:NSMakeRect(x,y+42,width,height-42)];
-        prefs.list.hasVerticalScroller = YES;
-        prefs.list.autohidesScrollers = YES;
-        prefs.list.drawsBackground = NO;
-        rounded(prefs.list,[NSColor colorWithWhite:1 alpha:.055],11);
-        prefs.list.layer.masksToBounds = YES;
-        [parent addSubview:prefs.list];
-        [prefs filterList:nil];
-    } else if (tag) {
-        NSButton *button = prefButton(parent,text,rect,tag);
-        button.controlSize = NSControlSizeLarge;
-        if (IS(style,"primary")) {
-            button.bordered = NO;
-            button.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
-            button.contentTintColor = NSColor.whiteColor;
-            rounded(button,[NSColor colorWithSRGBRed:.785 green:.125 blue:.225 alpha:1],10);
-        }
-        if (IS(style,"delete")) button.contentTintColor = coral();
-        if (IS(style,"shortcut")) {
-            button.font = [NSFont systemFontOfSize:16 weight:NSFontWeightSemibold];
-            button.accessibilityLabel = tag == 39 ? @"Change Flame shortcut" : @"Change clipboard shortcut";
-            if (!registrations[tag-39]) button.contentTintColor = coral();
-        }
-        if (tag == 41 || tag == 42) button.accessibilityLabel = tag == 41 ? @"Reset Flame shortcut" : @"Reset clipboard shortcut";
-    } else {
-        BOOL heading = IS(style,"heading"), title = IS(style,"title") || IS(style,"center");
-        BOOL strong = heading || title || IS(style,"caption");
-        NSTextField *label = prefLabel(parent,text,rect,heading ? 26 : title ? 16 : 13, strong ? NSFontWeightSemibold : NSFontWeightRegular,
-            strong ? NSColor.labelColor : [NSColor colorWithWhite:.74 alpha:1]);
-        if (IS(style,"hint") || IS(style,"center")) label.alignment = NSTextAlignmentCenter;
-        if (IS(style,"body") || IS(style,"message")) {
-            label.lineBreakMode = NSLineBreakByWordWrapping;
-            label.maximumNumberOfLines = 2;
-        }
-        if (IS(style,"message")) { prefs.message = label; label.textColor = coral(); }
-    }
+    } else if (IS(style,"rule")) {
+        NSView *line = [[NSView alloc] initWithFrame:rect];
+        rounded(line,[cream() colorWithAlphaComponent:.1],0);
+        [parent addSubview:line];
+    } else if (IS(style,"key")) {
+        Hint *key = [[Hint alloc] initWithFrame:NSMakeRect(x,y,capWidth(text),22)];
+        key.title = @"";
+        key.bordered = NO;
+        key.tag = 0;
+        key.refusesFirstResponder = YES;
+        key.style = @"";
+        key.cap = text;
+        key.accessibilityLabel = text;
+        [parent addSubview:key];
+    } else if (IS(style,"trigger") || IS(style,"text")) editorWidget(style,text,rect);
+    else if (IS(style,"list")) listWidget(text,rect);
+    else if (tag) buttonWidget(style,tag,text,rect);
+    else textWidget(style,text,rect);
 }

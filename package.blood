@@ -6,7 +6,7 @@ Package {
         macos: Link {
             c_sources: ["Mac/Bridge.m"]
             c_flags: ["-fobjc-arc"]
-            frameworks: ["Cocoa", "Carbon", "QuartzCore", "Quartz", "ApplicationServices"]
+            frameworks: ["Cocoa", "Carbon", "QuartzCore", "Quartz", "ApplicationServices", "ImageIO"]
         }
     }
 }

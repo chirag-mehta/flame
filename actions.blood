@@ -2,10 +2,10 @@ namespace flame
 
 priv fn actions(row: ResultRow) -> str {
     match row.kind {
-        "File" => "Open\nPreview\nReveal in Finder\nCopy Path\nCopy File"
-        "Folder" => "Browse Folder\nOpen\nReveal in Finder\nCopy Path"
-        "Application" => "Open\nReveal in Finder\nCopy Path"
-        "Clipboard" => "Use Clipboard Item\nUse Plain Text\nCopy Only\nRemove from History"
+        "File" => "Open\nPreview\nReveal in Finder\n\nCopy Path\nCopy File"
+        "Folder" => "Browse Folder\nOpen\nReveal in Finder\n\nCopy Path"
+        "Application" => "Open\nReveal in Finder\n\nCopy Path"
+        "Clipboard" => "Use Clipboard Item\nUse Plain Text\nCopy Only\n\nRemove from History"
         "Snippet" => "Use Snippet\nCopy Only"
         _ => "Open"
     }
@@ -42,7 +42,9 @@ priv fn menu(mut s: State) needs { Mac } {
     if s.cursor >= s.rows.len() { return }
     let items = actions(s.rows[s.cursor])
     let options = items.split("\n")
-    let selection = Mac.menu(items)
+    let pos = s.cursor - std.num.min(s.cursor, s.offset)
+    let right: u64 = if split_view(s) { 306 } else { 696 }
+    let selection = Mac.menu(items, right, 128 + pos * 48)
     if selection < options.len() { run_action(mut s, options[selection]) }
 }
 

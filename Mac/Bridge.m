@@ -46,6 +46,46 @@ static void emit(int code) {
 - (BOOL)isFlipped { return YES; }
 @end
 
+#import "Mark.h"
+#import "Drawing.h"
+
+static BOOL commandHeld, commandShown;
+static NSUInteger commandPress;
+static void trackCommand(NSEventModifierFlags flags) {
+    BOOL held = (flags & NSEventModifierFlagCommand) != 0;
+    if (held == commandHeld) return;
+    commandHeld = held;
+    NSUInteger current = ++commandPress;
+    if (!held) {
+        if (commandShown) emit(64);
+        commandShown = NO;
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,180000000),dispatch_get_main_queue(),^{
+        if (current != commandPress || !panel.visible) return;
+        commandShown = YES;
+        emit(63);
+    });
+}
+
+static void forgetCommand(void) {
+    commandHeld = commandShown = NO;
+    commandPress++;
+}
+
+static BOOL scrollList(NSEvent *e) {
+    static CGFloat travel;
+    NSView *hit = [panel.contentView hitTest:e.locationInWindow];
+    if ((previewView && [hit isDescendantOf:previewView]) || (inspector && [hit isDescendantOf:inspector])) return NO;
+    if (e.phase == NSEventPhaseBegan) travel = 0;
+    travel += e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 1 : 48);
+    while (fabs(travel) >= 48) {
+        emit(travel > 0 ? 65 : 66);
+        travel -= copysign(48,travel);
+    }
+    return YES;
+}
+
 @interface Window : NSPanel <NSTextFieldDelegate>
 @end
 @implementation Window
@@ -53,8 +93,11 @@ static void emit(int code) {
 - (void)controlTextDidChange:(NSNotification *)note { emit(5); }
 - (void)resignKeyWindow { [super resignKeyWindow]; if (self.visible) emit(4); }
 - (void)sendEvent:(NSEvent *)e {
+    if (e.type == NSEventTypeFlagsChanged) trackCommand(e.modifierFlags);
+    if (e.type == NSEventTypeScrollWheel && scrollList(e)) return;
     if (e.type == NSEventTypeKeyDown && ![(NSTextView *)input.currentEditor hasMarkedText]) {
         BOOL cmd = (e.modifierFlags & NSEventModifierFlagCommand) != 0;
+        if (cmd) commandPress++;
         if (cmd && e.charactersIgnoringModifiers.integerValue >= 1 && e.charactersIgnoringModifiers.integerValue <= 8) {
             emit(99 + (int)e.charactersIgnoringModifiers.integerValue);
             return;
@@ -97,7 +140,9 @@ static void emit(int code) {
 - (void)action:(NSControl *)sender {
     if (sender.tag == 16) {
         paused = !paused;
-        [(NSMenuItem *)sender setTitle:paused ? @"Resume History" : @"Pause History"];
+        NSMenuItem *item = (NSMenuItem *)sender;
+        item.title = paused ? @"Resume Clipboard History" : @"Pause Clipboard History";
+        item.image = [NSImage imageWithSystemSymbolName:paused ? @"play" : @"pause" accessibilityDescription:nil];
     }
     emit((int)sender.tag);
 }
@@ -146,30 +191,6 @@ static void catalog(void) {
     });
 }
 
-#import "Mark.h"
-
-static NSMutableDictionary<NSString *,NSView *> *controls;
-static NSMutableSet<NSString *> *unused;
-static NSScrollView *previewScroll;
-static NSImage *logo;
-static QLPreviewView *inspector;
-static BOOL inspecting;
-static void closeInspector(void) {
-    [inspector close];
-    [inspector removeFromSuperview];
-    inspector = nil;
-}
-
-void mac_inspect(SLICE(path)) {
-    inspecting = YES;
-    if (!inspector) {
-        inspector = [[QLPreviewView alloc] initWithFrame:NSMakeRect(317,154,345,292) style:QLPreviewViewStyleCompact];
-        [surface addSubview:inspector];
-    }
-    NSURL *url = [NSURL fileURLWithPath:STR(path)];
-    if (![inspector.previewItem isEqual:url]) inspector.previewItem = url;
-}
-
 @interface ActionMenu : NSObject
 @property NSInteger selected;
 @end
@@ -177,179 +198,59 @@ void mac_inspect(SLICE(path)) {
 - (void)pick:(NSMenuItem *)sender { self.selected = sender.tag; }
 @end
 
-uint64_t mac_menu(SLICE(items)) {
+uint64_t mac_menu(SLICE(items),uint64_t right,uint64_t y) {
     NSMenu *menu = [NSMenu new];
     ActionMenu *handler = [ActionMenu new];
     handler.selected = -1;
     NSDictionary *shortcuts = @{@"Preview":@"y", @"Reveal in Finder":@"r", @"Copy Path":@"C", @"Use Plain Text":@"\r"};
+    NSDictionary *symbols = @{@"Open":@"arrow.up.forward.app", @"Browse Folder":@"chevron.right", @"Preview":@"eye", @"Reveal in Finder":@"folder",
+        @"Copy Path":@"link", @"Copy File":@"doc.on.doc", @"Copy Only":@"doc.on.doc", @"Use Plain Text":@"textformat",
+        @"Use Clipboard Item":@"arrow.turn.down.left", @"Use Snippet":@"arrow.turn.down.left", @"Remove from History":@"trash"};
+    NSInteger index = 0;
     for (NSString *label in [STR(items) componentsSeparatedByString:@"\n"]) {
+        NSInteger position = index++;
+        if (!label.length) { [menu addItem:NSMenuItem.separatorItem]; continue; }
         NSMenuItem *item = [menu addItemWithTitle:label action:@selector(pick:) keyEquivalent:shortcuts[label] ?: @""];
         item.target = handler;
-        item.tag = menu.numberOfItems-1;
+        item.tag = position;
+        if (symbols[label]) item.image = [NSImage imageWithSystemSymbolName:symbols[label] accessibilityDescription:nil];
         if (IS(label,"Use Plain Text")) item.keyEquivalentModifierMask = NSEventModifierFlagShift;
     }
-    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(418,448) inView:surface];
+    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(right-menu.size.width,y+4) inView:surface];
+    trackCommand(NSEvent.modifierFlags);
     return handler.selected;
-}
-
-@interface Caption : NSView
-@property(copy) NSString *text;
-@property(copy) NSString *style;
-@property CGFloat size;
-@end
-
-@implementation Caption
-- (BOOL)isFlipped { return YES; }
-- (BOOL)isAccessibilityElement { return YES; }
-- (NSString *)accessibilityRole { return NSAccessibilityStaticTextRole; }
-- (NSString *)accessibilityValue { return self.text; }
-- (NSView *)hitTest:(NSPoint)point { return nil; }
-- (void)drawRect:(NSRect)dirtyRect {
-    BOOL action = IS(self.style,"action");
-    NSFont *font = [NSFont systemFontOfSize:self.size weight:IS(self.style,"selected") ? NSFontWeightSemibold : NSFontWeightMedium];
-    NSColor *color = IS(self.style,"muted") ? [NSColor colorWithWhite:0.74 alpha:1] : action ? [NSColor colorWithSRGBRed:1 green:.49 blue:.51 alpha:1] : NSColor.whiteColor;
-    NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
-    paragraph.alignment = action ? NSTextAlignmentRight : NSTextAlignmentLeft;
-    paragraph.lineBreakMode = ([self.text hasPrefix:@"/"] || [self.text containsString:@"›"]) ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail;
-    [self.text drawInRect:self.bounds withAttributes:@{NSFontAttributeName:font,NSForegroundColorAttributeName:color,NSParagraphStyleAttributeName:paragraph}];
-}
-@end
-
-static id control(Class cls, NSRect rect) {
-    NSString *key = [NSString stringWithFormat:@"%@:%d,%d",NSStringFromClass(cls),(int)rect.origin.x,(int)rect.origin.y];
-    NSView *v = controls[key];
-    if (!v) {
-        v = [[cls alloc] initWithFrame:rect];
-        controls[key] = v;
-        [surface addSubview:v positioned:cls == NSView.class ? NSWindowBelow : NSWindowAbove relativeTo:nil];
-    }
-    [unused removeObject:key];
-    if (!NSEqualRects(v.frame,rect)) v.frame = rect;
-    return v;
-}
-
-static void imageAt(NSImage *image, NSRect rect) {
-    NSImageView *v = control(NSImageView.class, rect);
-    if (v.image != image) {
-        v.image = image;
-        v.imageScaling = NSImageScaleProportionallyUpOrDown;
-    }
-}
-
-static void label(NSString *text, NSRect rect, CGFloat size, NSString *style) {
-    Caption *v = control(Caption.class,rect);
-    if ([v.text isEqual:text] && [v.style isEqual:style] && v.size == size) return;
-    v.text = [text stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
-    v.style = style;
-    v.size = size;
-    v.needsDisplay = YES;
-}
-
-void mac_finish(void) {
-    if (!inspecting && inspector) closeInspector();
-    for (NSString *key in unused) [controls[key] removeFromSuperview];
-    [controls removeObjectsForKeys:unused.allObjects];
-    [unused removeAllObjects];
-    surface.hidden = NO;
-}
-
-void mac_label(SLICE(t), uint64_t x,uint64_t y,uint64_t width,uint64_t size,SLICE(style)) {
-    label(STR(t),NSMakeRect(x,y,width,size+7),size,STR(style));
-}
-
-static void box(NSRect rect, NSColor *color, CGFloat radius) {
-    NSView *v = control(NSView.class,rect);
-    v.wantsLayer = YES;
-    v.layer.cornerRadius = radius;
-    v.layer.backgroundColor = color.CGColor;
-
-}
-
-void mac_frame(SLICE(title),SLICE(prompt),bool split) {
-    inspecting = NO;
-    [unused addObjectsFromArray:controls.allKeys];
-    [previewScroll removeFromSuperview];
-    previewScroll = nil;
-    if (![input.placeholderString isEqual:STR(prompt)]) input.placeholderAttributedString = [[NSAttributedString alloc] initWithString:STR(prompt) attributes:@{NSFontAttributeName:input.font, NSForegroundColorAttributeName:[NSColor colorWithWhite:0.68 alpha:1]}];
-    imageAt(logo, NSMakeRect(24,21,35,35));
-    CGFloat size = IS(STR(title),"Browse") ? 19 : 25;
-    if (input.font.pointSize != size) input.font = [NSFont systemFontOfSize:size weight:NSFontWeightMedium];
-    label(STR(title),NSMakeRect(550,29,104,23),14,@"action");
-    NSColor *line = [NSColor colorWithWhite:1 alpha:0.13];
-    box(NSMakeRect(21,74,638,1),line,0);
-    box(NSMakeRect(21,466,638,1),line,0);
-    if (split) box(NSMakeRect(301,90,1,360),line,0);
-}
-
-void mac_row(uint64_t index,uint64_t y,uint64_t width,bool selected,SLICE(kind),SLICE(path),uint64_t clip,SLICE(title)) {
-    box(NSMakeRect(12,y,width,44),selected ? [accent colorWithAlphaComponent:0.21] : NSColor.clearColor,11);
-    NSString *type = STR(kind);
-    NSImage *icon;
-    if (IS(type,"Application") || IS(type,"File")) {
-        NSString *file = STR(path);
-        icon = [icons objectForKey:file];
-        if (!icon) {
-            icon = [NSWorkspace.sharedWorkspace iconForFile:file];
-            if (icon) [icons setObject:icon forKey:file];
-        }
-    }
-    else if (IS(type,"Folder")) icon = [NSImage imageNamed:NSImageNameFolder];
-    else if (IS(type,"Preferences")) icon = logo;
-    else if (IS(type,"Setting")) icon = [NSWorkspace.sharedWorkspace iconForFile:@"/System/Applications/System Settings.app"];
-    else icon = [NSImage imageWithSystemSymbolName:clip ? @"doc.on.clipboard" : IS(type,"Google") ? @"globe" : @"text.quote" accessibilityDescription:type];
-    imageAt(icon, NSMakeRect(26,y+7,30,30));
-    NSButton *button = control(NSButton.class, NSMakeRect(12,y,width,44));
-    button.bordered = NO; button.transparent = YES;
-    button.accessibilityLabel = STR(title);
-    if (IS(type,"File") || IS(type,"Folder")) {
-        button.toolTip = [STR(path) stringByAbbreviatingWithTildeInPath];
-        button.accessibilityHelp = button.toolTip;
-    } else if (button.toolTip) {
-        button.toolTip = nil;
-        button.accessibilityHelp = nil;
-    }
-    button.tag = 100 + index;
-    button.target = panel;
-    button.action = @selector(action:);
-
 }
 
 static void setup(void) {
     controls = [NSMutableDictionary new];
     unused = [NSMutableSet new];
     logo = flameMark();
-    panel = [[Window alloc] initWithContentRect:NSMakeRect(0,0,680,514) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+    NSRect frame = NSMakeRect(0,0,720,508);
+    panel = [[Window alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+    panel.title = @"Flame";
     panel.opaque = NO; panel.backgroundColor = NSColor.clearColor; panel.hasShadow = YES;
     panel.animationBehavior = NSWindowAnimationBehaviorNone;
     panel.hidesOnDeactivate = NO;
     panel.level = NSFloatingWindowLevel;
     panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
     panel.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-    NSVisualEffectView *glass = [[NSVisualEffectView alloc] initWithFrame:panel.contentView.bounds];
-    glass.material = NSVisualEffectMaterialHUDWindow;
-    glass.state = NSVisualEffectStateActive;
-    glass.wantsLayer = YES;
-    glass.layer.cornerRadius = 24;
-    glass.layer.masksToBounds = YES;
-    glass.layer.borderWidth = 1;
-    glass.layer.borderColor = [NSColor colorWithWhite:1 alpha:0.22].CGColor;
-    panel.contentView = glass;
-    surface = [[Canvas alloc] initWithFrame:glass.bounds];
+    Canvas *body = [[Canvas alloc] initWithFrame:frame];
+    body.wantsLayer = YES;
+    body.layer.backgroundColor = coal().CGColor;
+    body.layer.cornerRadius = 20;
+    body.layer.cornerCurve = kCACornerCurveContinuous;
+    body.layer.masksToBounds = YES;
+    body.layer.borderWidth = 1;
+    body.layer.borderColor = [cream() colorWithAlphaComponent:.16].CGColor;
+    panel.contentView = body;
+    surface = [[Canvas alloc] initWithFrame:frame];
     surface.wantsLayer = YES;
-    CAGradientLayer *gradient = CAGradientLayer.layer;
-    gradient.frame = surface.bounds;
-    gradient.colors = @[(id)[NSColor colorWithSRGBRed:.14 green:.065 blue:.082 alpha:.88].CGColor,
-        (id)[NSColor colorWithSRGBRed:.04 green:.04 blue:.04 alpha:.9].CGColor,
-        (id)[NSColor colorWithSRGBRed:.065 green:.058 blue:.067 alpha:.9].CGColor];
-    gradient.startPoint = CGPointMake(0,0); gradient.endPoint = CGPointMake(1,1);
-    [surface.layer addSublayer:gradient];
-    [glass addSubview:surface];
-    input = [[NSTextField alloc] initWithFrame:NSMakeRect(73,454,472,39)];
-    input.font = [NSFont systemFontOfSize:25 weight:NSFontWeightMedium];
+    [body addSubview:surface];
+    input = [[NSTextField alloc] initWithFrame:NSMakeRect(68,24,504,32)];
     input.drawsBackground = NO; input.bordered = NO; input.focusRingType = NSFocusRingTypeNone;
-    input.textColor = NSColor.whiteColor; input.usesSingleLineMode = YES;
+    input.textColor = cream(); input.usesSingleLineMode = YES;
     input.delegate = (Window *)panel;
-    [glass addSubview:input];
+    [body addSubview:input];
 }
 
 void mac_show(void) {
@@ -359,13 +260,18 @@ void mac_show(void) {
         NSScreen *screen = NSScreen.mainScreen;
         for (NSScreen *s in NSScreen.screens) if (NSPointInRect(NSEvent.mouseLocation,s.frame)) screen = s;
         NSRect f = screen.visibleFrame;
-        [panel setFrameOrigin:NSMakePoint(round(NSMidX(f)-340),round(NSMinY(f)+(f.size.height-514)*.64))];
+        NSSize size = panel.frame.size;
+        [panel setFrameOrigin:NSMakePoint(round(NSMidX(f)-size.width/2),round(NSMinY(f)+(f.size.height-size.height)*.64))];
+        highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+        forgetCommand();
     }
     if (requestedQuery || !panel.visible) input.stringValue = requestedQuery ?: @"";
     requestedQuery = nil;
     [panel makeKeyAndOrderFront:nil];
     [panel makeFirstResponder:input];
-    input.currentEditor.selectedRange = NSMakeRange(input.stringValue.length,0);
+    NSTextView *editor = (NSTextView *)input.currentEditor;
+    editor.insertionPointColor = caretRed();
+    editor.selectedRange = NSMakeRange(input.stringValue.length,0);
 }
 
 static void cancelSearch(void);
@@ -374,21 +280,10 @@ static NSString *fold(NSString *s);
 
 void mac_hide(void) {
     cancelSearch();
-    closeInspector();
     [panel orderOut:nil];
     input.stringValue = @"";
-    surface.hidden = YES;
-    [previewScroll removeFromSuperview];
-    previewScroll = nil;
-    for (NSView *view in controls.allValues) {
-        if ([view isKindOfClass:Caption.class]) ((Caption *)view).text = nil;
-        if ([view isKindOfClass:NSButton.class]) {
-            view.toolTip = nil;
-            view.accessibilityHelp = nil;
-            view.accessibilityLabel = nil;
-        }
-        if ([view isKindOfClass:NSImageView.class]) ((NSImageView *)view).image = nil;
-    }
+    forgetFrame();
+    forgetCommand();
     if (NSApp.active && target && !target.terminated) [target activateWithOptions:0];
 }
 
@@ -412,23 +307,28 @@ void mac_start(bool background) {
         counts[path] = @([counts[path] integerValue]+1);
         [NSUserDefaults.standardUserDefaults setObject:counts forKey:@"launches"];
     }];
-    accent = [NSColor colorWithSRGBRed:1 green:0.259 blue:0.345 alpha:1];
+    accent = blood();
     icons = [NSCache new]; icons.countLimit = 256;
     setup();
     EventTypeSpec spec = {kEventClassKeyboard,kEventHotKeyPressed};
     InstallApplicationEventHandler(hot,1,&spec,NULL,NULL);
     NSMenu *menu = [NSMenu new];
-    NSArray *titles = @[@"Search", @"Clipboard", @"Snippets", @"Pause History", @"Clear History", @"Search folders", @"Add Search Folder…", @"Refresh Index", @"Settings…", @"Quit Flame"];
-    int tags[] = {1,2,3,16,15,30,29,31,35,0};
-    for(NSUInteger i=0;i<titles.count;i++) {
-        NSString *title = titles[i];
-        if (i==3 || i==5 || i==8) [menu addItem:NSMenuItem.separatorItem];
-        NSMenuItem *item = [menu addItemWithTitle:title action:@selector(action:) keyEquivalent:@""];
-        item.target = panel; item.tag = tags[i];
+    for (NSArray *entry in @[
+        @[@"Search",@1,@"magnifyingglass",@""], @[@"Clipboard",@2,@"doc.on.clipboard",@""], @[@"Snippets",@3,@"text.quote",@""], @[],
+        @[@"Pause Clipboard History",@16,@"pause",@""], @[@"Clear Clipboard History",@15,@"trash",@""], @[],
+        @[@"Search folders",@30,@"exclamationmark.triangle",@""], @[@"Add Search Folder…",@29,@"folder.badge.plus",@""], @[@"Refresh Index",@31,@"arrow.clockwise",@""], @[],
+        @[@"Settings…",@35,@"gearshape",@","], @[@"Quit Flame",@0,@"power",@"q"]]) {
+        if (!entry.count) { [menu addItem:NSMenuItem.separatorItem]; continue; }
+        NSMenuItem *item = [menu addItemWithTitle:entry[0] action:@selector(action:) keyEquivalent:entry[3]];
+        item.target = panel;
+        item.tag = [entry[1] integerValue];
+        item.image = [NSImage imageWithSystemSymbolName:entry[2] accessibilityDescription:nil];
+        item.hidden = item.tag == 30;
     }
     status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     NSImage *symbol = flameMark(); symbol.size = NSMakeSize(20,20); symbol.template = NO;
     status.button.image = symbol;
+    status.button.accessibilityLabel = @"Flame";
     status.button.toolTip = @"Flame";
     status.menu = menu;
     startShortcuts();
@@ -614,6 +514,7 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     } else if (IS(key,"preferred")) s = choices[fold([input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet])];
     else if (IS(key,"notice")) s = indexNotice;
     else if (IS(key,"clip")) s = clips[@(index)][@"title"];
+    else if (IS(key,"clipKind")) s = clips[@(index)][@"kind"];
     else if (IS(key,"before")) { s = suffix; suffix = nil; }
     else if (IS(key,"warm")) s = warm[index];
     else if (IS(key,"warmName")) s = fold(warm[index].lastPathComponent);
@@ -637,7 +538,7 @@ bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
     NSString *type = STR(k), *value = STR(v);
     if (IS(type,"Settings")) { emit(35); return true; }
     if (IS(type,"Show Settings")) { [NSApp activateIgnoringOtherApps:YES]; [prefs makeKeyAndOrderFront:nil]; return true; }
-    if (IS(type,"Editor Error")) { prefs.message.stringValue = value; return true; }
+    if (IS(type,"Editor Error")) { tell(value,YES); return true; }
     if (IS(type,"Add Folder")) { addSearchFolder(); return true; }
     if (IS(type,"Refresh")) { catalog(); warmIndex(); return true; }
     if (IS(type,"Copy Path") || IS(type,"Copy File") || IS(type,"Copy Only")) {
@@ -682,7 +583,6 @@ void mac_more(void) {
     dispatch_async(dispatch_get_main_queue(), ^{ emit(21); });
 }
 
-
 void mac_summon(SLICE(query)) {
     @autoreleasepool {
         [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"local.chirag.Flame.Show" object:STR(query) userInfo:nil deliverImmediately:YES];
@@ -700,7 +600,7 @@ bool mac_prepare(bool personal) {
         counts = [NSMutableDictionary new];
         choices = [NSMutableDictionary new];
     }
-    accent = NSColor.systemRedColor;
+    accent = blood();
     icons = [NSCache new];
     setup();
     catalog();

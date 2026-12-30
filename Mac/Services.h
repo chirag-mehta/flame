@@ -58,34 +58,10 @@ static void clipboardTick(void) {
     emit(12);
 }
 
-void mac_discard(uint64_t index) { [clips removeObjectForKey:@(index)]; }
-
-void mac_preview(uint64_t index,SLICE(text)) {
-    NSDictionary *entry = clips[@(index)];
-    label(entry[@"kind"] ?: @"Snippet",NSMakeRect(325,103,312,23),13,@"muted");
-    NSData *image = entry[@"image"];
-    if (image.length) {
-        imageAt([[NSImage alloc] initWithData:image],NSMakeRect(325,143,316,280));
-        return;
-    }
-    NSTextView *v = [[NSTextView alloc] initWithFrame:NSMakeRect(0,0,316,283)];
-    v.editable = NO; v.drawsBackground = NO;
-    v.font = [NSFont systemFontOfSize:17];
-    v.textColor = NSColor.whiteColor;
-    v.string = entry ? entry[@"text"] : STR(text);
-    NSData *data = [entry[@"items"] firstObject][NSPasteboardTypeRTF];
-    if (data.length && data.length < 1000000) {
-        NSAttributedString *rich = [[NSAttributedString alloc] initWithRTF:data documentAttributes:nil];
-        if (rich) {
-            [v.textStorage setAttributedString:rich];
-            [v.textStorage addAttribute:NSForegroundColorAttributeName value:NSColor.whiteColor range:NSMakeRange(0,rich.length)];
-        }
-    }
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(320,140,327,290)];
-    scroll.drawsBackground = NO; scroll.hasVerticalScroller = YES;
-    scroll.documentView = v;
-    previewScroll = scroll;
-    [surface addSubview:scroll];
+void mac_discard(uint64_t index) {
+    [clips removeObjectForKey:@(index)];
+    [icons removeObjectForKey:thumbKey(index)];
+    [pendingThumbnails removeObject:@(index)];
 }
 
 static id attr(AXUIElementRef element, CFStringRef name) {

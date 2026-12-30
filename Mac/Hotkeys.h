@@ -15,9 +15,18 @@ static NSString *bindingName(NSDictionary *binding) {
 
 static NSString *bindingKey(NSUInteger slot) { return slot ? @"clipboardShortcut" : @"searchShortcut"; }
 
+static BOOL usesDefault(NSUInteger slot) {
+    NSDictionary *standard = defaultBinding(slot);
+    return [bindings[slot][@"key"] isEqual:standard[@"key"]] && [bindings[slot][@"flags"] isEqual:standard[@"flags"]];
+}
+
 static void updateShortcutMenu(NSUInteger slot) {
-    NSString *name = slot ? @"Clipboard" : @"Search";
-    [status.menu itemWithTag:slot+1].title = registrations[slot] ? [NSString stringWithFormat:@"%@     %@",name,bindingName(bindings[slot])] : name;
+    NSMenuItem *item = [status.menu itemWithTag:slot+1];
+    NSString *name = bindings[slot][@"name"];
+    UInt32 flags = [bindings[slot][@"flags"] unsignedIntValue];
+    item.keyEquivalent = !registrations[slot] ? @"" : IS(name,"Space") ? @" " : name.lowercaseString ?: @"";
+    item.keyEquivalentModifierMask = (flags & controlKey ? NSEventModifierFlagControl : 0) | (flags & optionKey ? NSEventModifierFlagOption : 0)
+        | (flags & shiftKey ? NSEventModifierFlagShift : 0) | (flags & cmdKey ? NSEventModifierFlagCommand : 0);
 }
 
 static BOOL registerShortcut(NSUInteger slot, NSDictionary *binding) {

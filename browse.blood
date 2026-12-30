@@ -117,6 +117,20 @@ priv fn go_back(mut s: State) needs { Mac } {
     }
 }
 
+priv fn back_name(s: State) -> str {
+    let steps = s.browser.trail.len()
+    if steps == 0 {
+        let dir = s.browser.location.dir.clone()
+        if dir == s.home || dir == "/" { return "Search" }
+        return folder_name(std.path.parent(dir) ?? "/", s.home)
+    }
+    let raw = s.browser.trail[steps - 1].raw.clone()
+    if raw.is_empty() { return "Search" }
+    let place = location(raw, s.home)
+    if place.dir.is_empty() { return "“${raw}”" }
+    folder_name(place.dir, s.home)
+}
+
 priv fn restore_selection(mut s: State, selected: str) needs { Mac } {
     s.browser.restore = selected.clone()
     s.navigated = true
