@@ -1924,7 +1924,6 @@ priv fn fit_all(names: str, words: str, terms: Vec<str>, whole: str) -> u64 {
 priv struct EmojiMatch {
     symbol: str
     names: str
-    words: str
     score: u64
     uses: u64
 }
@@ -1946,7 +1945,6 @@ priv fn emoji_matches(query: str, least: u64 = 1) -> Vec<EmojiMatch> needs { Mac
         found.push(EmojiMatch {
             symbol: symbol.clone()
             names: names.clone()
-            words: parts[1].clone()
             score: score
             uses: Mac.count(symbol)
         })

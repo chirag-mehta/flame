@@ -6,7 +6,6 @@ priv struct Suggestion {
     emoji: bool = false
     title: str
     value: str
-    why: str = ""
 }
 
 priv struct Picker {
@@ -27,8 +26,7 @@ priv fn picker_rows(typed: str, snippets: Vec<Snippet>) -> Vec<Suggestion> needs
     }
     for item in emoji_matches(name, 3) {
         if rows.len() == 32 { break }
-        let (title, why) = caption(item.names, item.words, name.replace(":", ""))
-        rows.push(Suggestion { emoji: true, title: title, value: item.symbol.clone(), why: why })
+        rows.push(Suggestion { emoji: true, title: best_name(item.names, name.replace(":", "")), value: item.symbol.clone() })
     }
     rows
 }
@@ -44,8 +42,8 @@ test "the menu offers snippets by the start of their name, then by any part" {
     assert !suggests(":linkedin", ":fire")
 }
 
-// The name that fits what was typed. If none does, the first name, and the everyday word that brought it here.
-priv fn caption(names: str, words: str, typed: str) -> (str, str) {
+// The name that fits what was typed, or the first one when an everyday word found it.
+priv fn best_name(names: str, typed: str) -> str {
     let terms: Vec<str> = []
     for term in typed.split("_") {
         if !term.is_empty() { terms.push(term.clone()) }
@@ -53,26 +51,13 @@ priv fn caption(names: str, words: str, typed: str) -> (str, str) {
     let title = ""
     let best: u64 = 2
     for name in names.split(" ") {
-        if title.is_empty() { title = plain_name(name) }
         let score = fit_all(name, "", terms, typed)
-        if score > best {
-            best = score
+        if title.is_empty() || score > best {
             title = plain_name(name)
+            best = std.num.max(best, score)
         }
     }
-    if best > 2 { return (title, "") }
-    let why = ""
-    let close: u64 = 0
-    for term in terms {
-        for word in words.split(" ") {
-            let score = fit("", word, term)
-            if score > close {
-                close = score
-                why = word.clone()
-            }
-        }
-    }
-    (title, why)
+    title
 }
 
 priv fn plain_name(name: str) -> str {
@@ -82,13 +67,12 @@ priv fn plain_name(name: str) -> str {
     "${first.upper()}${rest.replace("_", " ")}"
 }
 
-test "a row shows a plain name, and the word that found it" {
-    assert caption("joy", "face tears laugh", "lau") == ("Joy", "laugh")
-    assert caption("fire_engine", "", "fire_en") == ("Fire engine", "")
-    assert caption("laughing satisfied", "haha", "sat") == ("Satisfied", "")
-    assert caption("us", "america usa", "ame") == ("US", "america")
-    assert caption("technologist", "coder code", "code") == ("Technologist", "code")
-    assert caption("middle_finger fu", "", "mid_finger") == ("Middle finger", "")
+test "a row shows the name that fits, in plain words" {
+    assert best_name("laughing satisfied", "lol") == "Laughing"
+    assert best_name("laughing satisfied", "sat") == "Satisfied"
+    assert best_name("fire_engine", "fire_en") == "Fire engine"
+    assert best_name("middle_finger fu", "mid_finger") == "Middle finger"
+    assert best_name("us", "america") == "US"
 }
 
 priv fn draw_picker(p: Picker) needs { Mac } {
@@ -105,11 +89,7 @@ priv fn draw_picker(p: Picker) needs { Mac } {
         }
         if row.emoji {
             Mac.label(row.value, 14, y + 5, 36, 23, "center")
-            // The name matters more, so the word goes when the two would not fit beside the ↵.
-            let why = row.why.len() * 7 + 6
-            let room = !row.why.is_empty() && row.title.len() * 8 + why < 216
-            Mac.label(row.title, 58, y + 10, edge - 58 - (if room { why } else { 0 }), 14, "title")
-            if room { Mac.label(row.why, edge - why, y + 11, why, 12, "quiet soft right") }
+            Mac.label(row.title, 58, y + 10, edge - 58, 14, "title")
         } else {
             Mac.shape("tile$i", 18, y + 6, 28, 28)
             Mac.symbol("text.quote", 18, y + 6, 28, 28, 13, "title")
