@@ -252,7 +252,9 @@ static BOOL waiting(uint64_t ticket) {
 
 static void expand(NSString *text, uint64_t ticket) {
     if (!waiting(ticket)) return;
-    if (loan && (!loan.read || CACurrentMediaTime()-loan.since < .25)) { // The app may not have pasted the last snippet yet.
+    if (loan.version != board().changeCount) loan = nil; // Someone copied something newer.
+    // The app may not have pasted the last snippet yet. A clipboard tool can read it first, so being read isn't enough.
+    if (loan && (!loan.read || CACurrentMediaTime()-loan.since < .6)) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_MSEC),dispatch_get_main_queue(),^{ expand(text,ticket); });
         return;
     }

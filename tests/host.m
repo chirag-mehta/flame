@@ -295,11 +295,11 @@ static void verifySnippets(void) {
     assert([[pb stringForType:NSPasteboardTypeString] isEqual:@"Thanks,\nSam"]);
     pump(.05);
     assert(!sent.length && held);
-    pump(.3);
+    pump(.6);
     assert([sent isEqual:@"<<<<Vo"] && held);
     [sent setString:@""];
     [pb stringForType:NSPasteboardTypeString];
-    pump(.35);
+    pump(.7);
     assert([sent isEqual:@"<<<<Vk"] && snippetsPasted==3);
     assert(!held);
     [pb stringForType:NSPasteboardTypeString];
@@ -378,6 +378,18 @@ static void verifySnippets(void) {
     puts("Snippets: last key kept back, typing stays in order, clipboard returned only after the app reads the text");
 }
 
+    // An unread snippet that was copied over doesn't hold up the next one.
+    [sent setString:@""];
+    assert(lendClipboard(pb,@"One"));
+    [pb clearContents];
+    [pb setString:@"Newer" forType:NSPasteboardTypeString];
+    boardVersion = pb.changeCount;
+    assert(!typeKey(@"!"));
+    pump(.1);
+    assert([sent isEqual:@"<<<<V"] && [[pb stringForType:NSPasteboardTypeString] isEqual:@"Thanks,\nSam"]);
+    pump(.8);
+    assert(!loan && [[pb stringForType:NSPasteboardTypeString] isEqual:@"Newer"]);
+    snippetsPasted = 0;
 static void verifyMaximize(void) {
     id window = CFBridgingRelease(AXUIElementCreateApplication(getpid()));
     faking = YES;
