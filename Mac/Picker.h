@@ -10,6 +10,10 @@
     if ([view isKindOfClass:NSButton.class]) [(NSButton *)view sendAction:((NSButton *)view).action to:((NSButton *)view).target];
     else [super sendEvent:event];
 }
+- (void)mouseMoved:(NSEvent *)event { // Only real movement counts, so a menu that opens under the pointer keeps its first row.
+    CGFloat down = [self.contentView convertPoint:event.locationInWindow fromView:nil].y-6;
+    if (down >= 0 && down < 240) emit(110+(int)(down/40));
+}
 @end
 
 typedef struct { CGRect line; int kind; } Spot; // Where the typing happens, measured from the top left of the first screen.
@@ -253,6 +257,7 @@ static void makePicker(void) {
     pickerPanel.contentView = body;
     spread([Ground new],body);
     pickerSurface = [[Canvas alloc] initWithFrame:body.bounds];
+    [pickerSurface addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved|NSTrackingActiveAlways|NSTrackingInVisibleRect owner:pickerPanel userInfo:nil]];
     [body addSubview:pickerSurface];
     spread([Rim new],body);
 }

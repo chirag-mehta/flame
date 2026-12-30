@@ -115,6 +115,11 @@ priv fn picker_event(mut s: State, event: u64) needs { Mac } {
     let count = s.picker.rows.len()
     match event {
         83 => s.picker = Picker { rows: picker_rows(read("typing", 0), s.snippets) }
+        110 | 111 | 112 | 113 | 114 | 115 => { // The pointer moved over a row.
+            let under = s.picker.offset + event - 110
+            if under >= count || under == s.picker.cursor { return }
+            s.picker.cursor = under
+        }
         85 | 86 => {
             if count == 0 { return }
             s.picker.cursor = (s.picker.cursor + (if event == 86 { 1 } else { count - 1 })) % count
