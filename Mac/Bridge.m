@@ -490,6 +490,7 @@ uint64_t mac_count(SLICE(f)) {
     if (IS(key,"teachSearch")) return !usedSearchShortcut && registrations[0];
     if (IS(key,"replacement")) return [prefs.replacement.string lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     if ([key hasPrefix:@"project "]) return inProject([key substringFromIndex:8]);
+    if ([key hasPrefix:@"process "]) return runningApp([key substringFromIndex:8]).processIdentifier;
     if ([key hasPrefix:@"running "]) { // 1 for an app with something to hide, 2 for any other that is running.
         NSRunningApplication *app = runningApp([key substringFromIndex:8]);
         return !app ? 0 : app.hidden || app.activationPolicy != NSApplicationActivationPolicyRegular ? 2 : 1;
@@ -590,7 +591,7 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
 bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
     NSString *type = STR(k), *value = STR(v);
     if (IS(type,"Unlock History")) { unlockHistory(); return true; }
-    if ([@[@"Hide",@"Restart",@"Quit",@"Force Quit"] containsObject:type]) return tellApp(type,value);
+    if ([@[@"Hide",@"Restart",@"Quit",@"Force Quit"] containsObject:type]) return tellApp(type,value,index);
     if (IS(type,"Access")) { emit(38); return true; }
     if (IS(type,"Settings")) { emit(35); return true; }
     if (IS(type,"Show Settings")) { [NSApp activateIgnoringOtherApps:YES]; [prefs deminiaturize:nil]; [prefs makeKeyAndOrderFront:nil]; return true; }

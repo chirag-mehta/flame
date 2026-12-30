@@ -107,7 +107,7 @@ static BOOL actionsTook(NSEvent *e) {
     BOOL cmd = flags & NSEventModifierFlagCommand, shift = flags & NSEventModifierFlagShift, option = flags & NSEventModifierFlagOption;
     BOOL plain = !(flags & (NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption|NSEventModifierFlagShift));
     BOOL enter = e.keyCode == kVK_Return || e.keyCode == kVK_ANSI_KeypadEnter;
-    if (plain && enter) { emit(8); return YES; }
+    if (plain && enter) { emit(119); return YES; }
     if (e.keyCode == kVK_Escape) { emit(28); return YES; }
     if (e.keyCode == kVK_Tab) { emit(shift ? 6 : 7); return YES; }
     if (plain && e.keyCode == kVK_UpArrow) { emit(6); return YES; }
@@ -149,9 +149,9 @@ static void reopen(NSRunningApplication *app, NSURL *url, int attempts) {
     });
 }
 
-static bool tellApp(NSString *action, NSString *path) {
+static bool tellApp(NSString *action, NSString *path, uint64_t process) {
     NSRunningApplication *app = runningApp(path);
-    if (!app) return false;
+    if (!app || app.processIdentifier != (pid_t)process) return false;
     if (IS(action,"Hide")) { [app hide]; return true; } // It answers NO even when the app does hide.
     if (IS(action,"Force Quit")) return [app forceTerminate];
     if (![app terminate]) return false;

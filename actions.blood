@@ -15,6 +15,8 @@ priv struct ActionPanel {
     all: Vec<Action> = []
     shown: Vec<Action> = []
     cursor: u64 = 0
+    process: u64 = 0 // The running app it was opened for. If that has quit, a new copy must not be the one to go.
+    filtering: bool = false
 }
 
 // A blank line starts a new group. The first action is what Return does without the panel.
@@ -87,7 +89,7 @@ priv fn running(row: ResultRow) -> u64 needs { Mac } {
     if row.kind == "Application" { Mac.count("running ${row.value}") } else { 0 }
 }
 
-priv fn run_action(mut s: State, action: str) needs { Mac, std.sys.Fs } {
+priv fn run_action(mut s: State, action: str, process: u64 = 0) needs { Mac, std.sys.Fs } {
     if s.cursor >= s.rows.len() { return }
     let row = s.rows[s.cursor].clone()
     if !actions(row.kind, running(row)).split("\n").contains(action) { return }
@@ -110,7 +112,7 @@ priv fn run_action(mut s: State, action: str) needs { Mac, std.sys.Fs } {
         "Open" | "Use Clipboard Item" | "Use Snippet" | "Use Emoji" | "Copy" | "Run Command" => choose(mut s)
         "Edit Snippet…" | "Delete Snippet…" => { let _opening = Mac.run(action, row.title, 0) }
         "Hide" | "Restart" | "Quit" | "Force Quit" => {
-            if Mac.run(action, row.value, 0) { hide(mut s); return }
+            if Mac.run(action, row.value, process) { hide(mut s); return }
             s.failure = "Couldn’t ${action.lower()} ${row.title}."
             draw(s)
         }
@@ -133,7 +135,7 @@ priv fn open_panel(mut s: State) needs { Mac } {
     draw(s)
     let row = s.rows[s.cursor]
     let all = listed(actions(row.kind, running(row)))
-    s.panel = ActionPanel { open: true, target: panel_target(s), shown: all.clone(), all: all }
+    s.panel = ActionPanel { open: true, target: panel_target(s), shown: all.clone(), all: all, process: Mac.count("process ${row.value}") }
     draw_panel(s.panel)
 }
 
@@ -145,8 +147,9 @@ priv fn close_panel(mut s: State) needs { Mac } {
 
 priv fn finish_panel(mut s: State, name: str) needs { Mac, std.sys.Fs } {
     let same = s.panel.target == panel_target(s)
+    let process = s.panel.process
     close_panel(mut s)
-    if same { run_action(mut s, name) }
+    if same { run_action(mut s, name, process) }
 }
 
 // Returns false for an event that the launcher should handle as usual.
@@ -156,7 +159,9 @@ priv fn panel_event(mut s: State, event: u64) -> bool needs { Mac, std.sys.Fs } 
         if count == 0 { return true }
         s.panel.cursor = (s.panel.cursor + (if event == 7 { 1 } else { count - 1 })) % count
     } else if event == 117 {
-        s.panel.shown = narrowed(s.panel.all, read("filter", 0))
+        let filter = read("filter", 0)
+        s.panel.shown = narrowed(s.panel.all, filter)
+        s.panel.filtering = !filter.is_empty()
         s.panel.cursor = 0
     } else if event == 118 {
         let keys = read("pressed", 0)
@@ -165,8 +170,11 @@ priv fn panel_event(mut s: State, event: u64) -> bool needs { Mac, std.sys.Fs } 
         } else { "" }
         if !name.is_empty() { finish_panel(mut s, name) }
         return true
-    } else if event == 8 || (event >= 120 && event < 140) {
-        let chosen = if event == 8 { s.panel.cursor } else { event - 120 }
+    } else if event == 8 { // The launcher's own Open button, which VoiceOver can still reach.
+        close_panel(mut s)
+        return false
+    } else if event == 119 || (event >= 120 && event < 140) {
+        let chosen = if event == 119 { s.panel.cursor } else { event - 120 }
         if chosen < count { finish_panel(mut s, s.panel.shown[chosen].name.clone()) }
         return true
     } else if event >= 140 && event < 160 { // The pointer moved over a row.
@@ -200,6 +208,8 @@ priv fn draw_panel(p: ActionPanel) needs { Mac } {
             k -= 1
             // Return always runs the chosen row, so only that one may say so.
             if caps[k].is_empty() || (item.keys == "↵" && !chosen) { continue }
+            // These belong to the filter once it has text in it.
+            if p.filtering && (item.keys == "→" || item.keys.ends_with("⌫")) { continue }
             x -= Mac.hint(0, "", caps[k], x, y + 6, if chosen { "hot" } else { "" }) + 4
         }
         Mac.button(120 + i, item.name, 6, y, 288, 34, chosen)
