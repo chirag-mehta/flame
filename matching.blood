@@ -1,0 +1,89 @@
+namespace flame
+
+priv struct Hint {
+    initials: u64 = 0
+    first_word: u64 = 0
+    project: bool = false
+    location: u64 = 0
+    aliases: str = ""
+}
+
+priv fn ascii_letter(c: u8) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+priv fn initials_key(name: [u8]) -> u64 {
+    let code: u64 = 0
+    let i: u64 = 0
+    while i < name.len() {
+        let c = name[i]
+        if c == 46 && i > 0 { break }
+        let upper = c >= 65 && c <= 90
+        if ascii_letter(c) && (i == 0 || boundary(name[i - 1]) || (upper && name[i - 1] >= 97 && name[i - 1] <= 122)) {
+            if code >= 0x1000000000000 { return 0 }
+            code = code * 256 + c.to_u64() + (if upper { 32 } else { 0 })
+        }
+        i += 1
+    }
+    if code < 256 { 0 } else { code }
+}
+
+priv fn acronym_key(query: [u8]) -> u64 {
+    if query.len() < 2 || query.len() > 7 { return 0 }
+    let code: u64 = 0
+    for c in query {
+        if !ascii_letter(c) { return 0 }
+        code = code * 256 + c.to_u64()
+    }
+    code
+}
+
+priv fn same_tail(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+priv fn correction(name: [u8], q: [u8]) -> bool {
+    if q.len() < 5 || q.len() > 64 || name.len() + 1 < q.len() { return false }
+    if name[0] != q[0] && name[1] != q[1] && name[0] != q[1] && name[1] != q[0] { return false }
+    let i: u64 = 0
+    while i < q.len() && i < name.len() && name[i] == q[i] { i += 1 }
+    if i == q.len() { return false }
+    if i == 0 && q.len() < 7 { return false }
+    let n = q.len()
+    if name.len() >= n && same_tail(name[i + 1..n], q[i + 1..]) { return true }
+    if name.len() >= n && i + 1 < n && q[i] == name[i + 1] && q[i + 1] == name[i] && same_tail(name[i + 2..n], q[i + 2..]) { return true }
+    if name.len() > n && same_tail(name[i + 1..n + 1], q[i..]) { return true }
+    same_tail(name[i..n - 1], q[i + 1..])
+}
+
+test "initials work for camel case and delimited names without their extension" {
+    assert initials_key("DailyBuildLog.md") == acronym_key("dbl")
+    assert initials_key("daily-build_log.txt") == acronym_key("dbl")
+    assert initials_key("daily.txt") == 0
+}
+
+test "one typing slip is recoverable, short and unrelated inputs stay strict" {
+    assert correction("calculator", "caluclator")
+    assert correction("schedule.pdf", "schedle")
+    assert correction("recurrence", "recurrance")
+    assert correction("browser", "browwser")
+    assert !correction("browser", "brox")
+    assert !correction("calendar", "candles")
+}
+
+priv fn first_word(name: [u8]) -> u64 {
+    for i in 1..name.len() {
+        if boundary(name[i]) || (name[i] >= 65 && name[i] <= 90 && name[i-1] >= 97 && name[i-1] <= 122) { return i }
+    }
+    name.len()
+}
+
+test "a boundary between two words is stronger evidence than a coincidental substring" {
+    assert first_word("BankStatement.pdf") == 4
+    let hint = Hint { initials: initials_key("KitchenBlender") }
+    assert hinted_file("kitchenblender", "/KitchenBlender", "nb", ["nb"], 0, hint, acronym_key("nb")) < hinted_file("kitchenblender", "/KitchenBlender", "kb", ["kb"], 0, hint, acronym_key("kb"))
+    let busy = Hint { initials: initials_key("LocalCalendar") }
+    assert hinted_file("localcalendar", "/LocalCalendar", "lc", ["lc"], 0, busy, acronym_key("lc")) >= 865
+}

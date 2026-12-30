@@ -525,6 +525,7 @@ bool mac_query(SLICE(q)) {
 
 uint64_t mac_count(SLICE(f)) {
     NSString *key = STR(f);
+    if ([key hasPrefix:@"project "]) return inProject([key substringFromIndex:8]);
     if (IS(key,"listing")) return directoryData.length;
     if (IS(key,"listingPending")) return directoryPending;
     if ([key hasPrefix:@"kind "]) {

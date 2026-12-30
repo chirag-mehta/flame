@@ -55,6 +55,7 @@ priv struct Catalog {
     names: Vec<u8> = []
     ends: Vec<u64> = []
     uses: Vec<u64> = []
+    hints: Vec<Hint> = []
     apps: u64 = 0
     installed: u64 = 0
     saved_end: u64 = 0
@@ -69,11 +70,14 @@ priv fn load_index() -> Catalog needs { Mac, std.sys.Fs, std.sys.Env } {
     catalog.installed = apps
     for i in 0..apps {
         index_name(mut catalog, read("path", i), read("name", i))
+        catalog.hints[i].initials = initials_key(read("title", i))
     }
     for setting in settings() {
         let pair = setting.split("|")
         catalog.panes.push(pair[0].clone())
+        let idx = catalog.hints.len()
         index_name(mut catalog, "x-apple.systempreferences:com.apple.${pair[1]}", pair[0].lower().replace("wi-fi", "wifi"))
+        catalog.hints[idx].aliases = " ${pair[2]} "
     }
     catalog.apps = catalog.paths.len()
     let saved = root_paths(saved_folders(std.sys.Env.var("HOME") ?? ""))
@@ -91,6 +95,13 @@ priv fn index_name(mut catalog: Catalog, path: str, name: str) needs { Mac } {
     catalog.ends.push(catalog.names.len())
     catalog.paths.push(path.clone())
     catalog.uses.push(Mac.count(path))
+    let leaf = std.path.file_name_in(.Posix, path) ?? ""
+    catalog.hints.push(Hint {
+        initials: initials_key(leaf)
+        first_word: first_word(leaf)
+        project: Mac.count("project $path") > 0
+        location: location_bonus(path, [])
+    })
 }
 
 priv fn index_chunk(mut catalog: Catalog) -> bool needs { Mac } {
@@ -135,7 +146,7 @@ priv fn search(mut s: State) needs { Mac } {
         let n = s.catalog.installed
         rank(s.catalog.names, s.catalog.ends.view_of()[0..n], s.catalog.uses.view_of()[0..n], n, s.query, s.catalog.paths, preferred, mut top.items.slice_mut(0, limit))
     } else {
-        rank(s.catalog.names, s.catalog.ends, s.catalog.uses, s.catalog.apps, s.query, s.catalog.paths, preferred, mut top.items.slice_mut(0, limit))
+        rank_index(s.catalog.names, s.catalog.ends, s.catalog.uses, s.catalog.apps, s.query, s.catalog.paths, preferred, s.catalog.hints, mut top.items.slice_mut(0, limit))
     }
     for i in 0..count {
         let index = top[i]

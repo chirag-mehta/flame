@@ -142,41 +142,88 @@ priv fn location_bonus(path: str, terms: Vec<str>) -> u64 {
 }
 
 priv fn file_match(name: [u8], path: str, query: str, terms: Vec<str>, uses: u64) -> u64 {
+    let hint = Hint { location: location_bonus(path, terms) }
+    hinted_file(name, path, query, terms, uses, hint, 0)
+}
+
+priv fn hinted_file(name: [u8], path: str, query: str, terms: Vec<str>, uses: u64, hint: Hint, acronym: u64) -> u64 {
+    let weight = hint.location + (if hint.project && hint.location >= 95 { 175 } else { 0 })
     let whole = score(name, query, uses, false)
-    if whole > 0 { return whole + location_bonus(path, terms) }
-    if terms.len() < 2 { return 0 }
-    let strongest: u64 = 0
-    for term in terms {
-        strongest = std.num.max(strongest, score(name, term, uses, false))
+    if acronym != 0 && acronym == hint.initials { return std.num.max(whole, 865) + weight }
+    if whole > 0 {
+        if !query.is_empty() && query.len() < name.len() && name[0] == query.byte(0) && (query.len() == hint.first_word || boundary(name[query.len()])) && literal_match(name, query) == 600 {
+            return whole + weight + 245
+        }
+        return whole + weight
     }
-    if strongest == 0 { return 0 }
+    if terms.len() < 2 {
+        if correction(name, query) { return 270 + weight }
+        return 0
+    }
+    let strongest: u64 = 0
+    let matched: u64 = 0
+    for term in terms {
+        let hit = score(name, term, uses, false)
+        if hit > 0 {
+            strongest = std.num.max(strongest, hit)
+            matched += 1
+        }
+    }
+    if matched == terms.len() { return (strongest + weight) * 9 / 10 }
+    if strongest == 0 && !correction(name, terms[0]) && !correction(name, terms[terms.len()-1]) { return 0 }
     let full = path.lower()
     let parent = std.path.parent(full) ?? ""
     let direct = std.path.file_name_in(.Posix, parent) ?? ""
     let nearby: u64 = 0
+    let corrected = false
     for term in terms {
-        if !full.contains(term) { return 0 }
+        if !full.contains(term) {
+            if corrected || !correction(name, term) { return 0 }
+            strongest = std.num.max(strongest, 270)
+            corrected = true
+        }
         if direct == term { nearby = 200 }
         else if direct.starts_with(term) { nearby = std.num.max(nearby, 135) }
     }
-    (strongest + nearby + location_bonus(path, terms)) * 3 / 4
+    (strongest + nearby + weight) * 3 / 4
 }
 
 pub fn rank(names: [u8], ends: [u64], uses: [u64], apps: u64, query: str, paths: Vec<str>, preferred: str, mut top: [u64]) -> u64 {
+    rank_index(names, ends, uses, apps, query, paths, preferred, [], mut top)
+}
+
+priv fn rank_index(names: [u8], ends: [u64], uses: [u64], apps: u64, query: str, paths: Vec<str>, preferred: str, hints: [Hint], mut top: [u64]) -> u64 {
     if uses.len() != ends.len() || top.len() > 32 { return 0 }
     let words = search_terms(query)
+    let acronym = acronym_key(query)
     let scores = Vec.filled<u64>(top.len(), 0)
     let count: u64 = 0
     let start: u64 = 0
+    let alternative: u64 = 0
+    let alternative_score: u64 = 0
     for i in 0..ends.len() {
         let end = ends[i]
         if end < start || end > names.len() { return 0 }
+        let name = names[start..end]
         let value = if i >= apps && i < paths.len() {
-            file_match(names[start..end], paths[i], query, words, uses[i])
-        } else { score(names[start..end], query, uses[i], i < apps) }
+            if i < hints.len() { hinted_file(name, paths[i], query, words, uses[i], hints[i], acronym) }
+            else { file_match(name, paths[i], query, words, uses[i]) }
+        } else {
+            let direct = score(name, query, uses[i], i < apps)
+            if i < hints.len() && !query.is_empty() {
+                if acronym != 0 && acronym == hints[i].initials { direct = std.num.max(direct, 1060) }
+                if !hints[i].aliases.is_empty() { direct = std.num.max(direct, setting_intent(hints[i].aliases, words)) }
+                if direct < 460 && correction(name, query) { direct = 620 }
+            }
+            direct
+        }
         start = end
         if value == 0 { continue }
         if !preferred.is_empty() && i < paths.len() && paths[i] == preferred { value += 2000 }
+        if !query.is_empty() && value > alternative_score && !same_tail(name, query) {
+            alternative = i
+            alternative_score = value
+        }
         let pos: u64 = 0
         while pos < count && scores[pos] >= value { pos += 1 }
         if pos == top.len() { continue }
@@ -189,6 +236,18 @@ pub fn rank(names: [u8], ends: [u64], uses: [u64], apps: u64, query: str, paths:
         }
         top[pos] = i
         scores[pos] = value
+    }
+    if count > 2 && alternative_score > 0 && alternative_score * 4 >= scores[2] * 3 && scores[2] >= alternative_score {
+        let pos: u64 = 0
+        while pos < count && top[pos] != alternative { pos += 1 }
+        if pos > 2 {
+            pos = std.num.min(pos, count - 1)
+            while pos > 2 {
+                top[pos] = top[pos - 1]
+                pos -= 1
+            }
+            top[2] = alternative
+        }
     }
     count
 }
@@ -292,4 +351,23 @@ test "a late user folder survives five thousand competing matches" {
         assert rank(names, ends, uses, 0, query, paths, "", mut top.items.slice_mut(0, 32)) == 32
         assert top[0] == 29999
     }
+}
+
+test "a flood of same-name results still leaves space for a strong different name" {
+    let paths: Vec<str> = []
+    let ends: Vec<u64> = []
+    let uses = Vec.filled<u64>(41, 0)
+    let names = ""
+    for i in 0..40 {
+        paths.push("/$i/logs")
+        names.push("logs")
+        ends.push(names.len())
+    }
+    paths.push("/logs-index.md")
+    names.push("logs-index.md")
+    ends.push(names.len())
+    let top = Vec.filled<u64>(8, 0)
+    assert rank(names, ends, uses, 0, "logs", paths, paths[25], mut top.items.slice_mut(0, 8)) == 8
+    assert top[0] == 25
+    assert top[2] == 40
 }
