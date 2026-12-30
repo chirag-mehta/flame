@@ -21,6 +21,7 @@ static NSMutableIndexSet *swallowed; // Keys whose press Flame kept, so their re
 static double heldSince;
 static pid_t typingApp; // Where the characters above were typed.
 static uint64_t heldErase;
+static NSString *heldEmoji; // Counted as used once it is pasted.
 static uint64_t expansion, lentFor; // The latest expansion, and the one whose text is on the clipboard.
 static uint64_t keysSeen, snippetsPasted, snippetsSkipped;
 
@@ -126,9 +127,10 @@ static BOOL take(CGEventRef event) {
     held = [NSMutableArray new];
     heldSince = CACurrentMediaTime();
     heldErase = typingLine.erase;
+    heldEmoji = emoji ? text : nil;
     hold(event);
     uint64_t ticket = ++expansion;
-    dispatch_async(dispatch_get_main_queue(),^{ if (emoji) countUse(text); expand(text,ticket); });
+    dispatch_async(dispatch_get_main_queue(),^{ expand(text,ticket); });
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^{ settle(ticket); });
     return NO;
 }
@@ -140,6 +142,8 @@ static void finishHeld(CGEventTapProxy proxy, uint64_t ticket) {
     for (uint64_t i=0; i<heldErase; i++) pressKey(proxy,kVK_Delete,0);
     pressKey(proxy,kVK_ANSI_V,kCGEventFlagMaskCommand);
     snippetsPasted++;
+    NSString *used = heldEmoji;
+    if (used) dispatch_async(dispatch_get_main_queue(),^{ countUse(used); });
     NSArray *waited = held;
     held = nil;
     swallow((__bridge CGEventRef)waited.firstObject);
