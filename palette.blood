@@ -139,7 +139,9 @@ priv fn find_clip(clips: Vec<Clip>, id: u64) -> Option<Clip> {
 priv fn age(seconds: u64) -> str {
     if seconds < 60 { return "Just now" }
     if seconds < 3600 { return "${seconds / 60} min ago" }
-    "${seconds / 3600} hr ago"
+    if seconds < 86400 { return "${seconds / 3600} hr ago" }
+    if seconds < 172800 { return "1 day ago" }
+    "${seconds / 86400} days ago"
 }
 
 priv fn byte_size(bytes: u64) -> str {
@@ -210,7 +212,7 @@ priv fn draw_blank(s: State) needs { Mac } {
         } else {
             symbol = "doc.on.clipboard"
             title = "Nothing copied yet"
-            hint = "Copy text, an image or a file. History stays in memory until you quit Flame."
+            hint = "Copy text, an image or a file. Flame saves history locally for 30 days."
         }
     }
     Mac.symbol(symbol, 320, 180, 80, 56, 36, "dim")
@@ -272,6 +274,13 @@ priv fn draw_place(s: State, width: u64) needs { Mac } {
         return
     }
     if s.mode != 0 {
+        if s.mode == 1 {
+            let warning = read("historyNotice", 0)
+            if !warning.is_empty() {
+                Mac.label(warning, 24, 477, width, 13, "alert")
+                return
+            }
+        }
         if !s.rows.is_empty() && Mac.count("trusted") == 0 {
             let setup = if s.mode == 2 { "Turn on snippet expansion…" } else { "Turn on automatic paste…" }
             let _allow = Mac.hint(38, setup, "", 24, 475, "left quiet")
@@ -303,6 +312,8 @@ test "clip times and sizes change units at the expected boundaries" {
     assert age(59) == "Just now"
     assert age(60) == "1 min ago"
     assert age(3600) == "1 hr ago"
+    assert age(86400) == "1 day ago"
+    assert age(2591999) == "29 days ago"
     assert byte_size(123) == "123 bytes"
     assert byte_size(2000) == "2 KB"
     assert byte_size(1740000) == "1.7 MB"

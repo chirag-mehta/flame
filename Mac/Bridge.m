@@ -27,7 +27,7 @@ static double kindsUntil;
 static NSInteger boardVersion;
 static BOOL paused;
 static NSMutableDictionary *clips;
-static uint64_t latest, byteCount, serial;
+static uint64_t serial;
 static id monitor;
 static NSString *suffix;
 static AXUIElementRef field;
@@ -47,6 +47,7 @@ static void emit(int code) {
 @end
 
 #import "Mark.h"
+#import "History.h"
 #import "Drawing.h"
 
 static BOOL commandHeld, commandShown;
@@ -140,6 +141,7 @@ static BOOL scrollList(NSEvent *e) {
 - (void)action:(NSControl *)sender {
     if (sender.tag == 16) {
         paused = !paused;
+        [NSUserDefaults.standardUserDefaults setBool:paused forKey:@"clipboardPaused"];
         NSMenuItem *item = (NSMenuItem *)sender;
         item.title = paused ? @"Resume Clipboard History" : @"Pause Clipboard History";
         item.image = [NSImage imageWithSystemSymbolName:paused ? @"play" : @"pause" accessibilityDescription:nil];
@@ -299,6 +301,7 @@ void mac_start(bool background) {
     events = [NSMutableArray new];
     clips = [NSMutableDictionary new];
     boardVersion = NSPasteboard.generalPasteboard.changeCount;
+    paused = [NSUserDefaults.standardUserDefaults boolForKey:@"clipboardPaused"];
     loadPreferences();
     [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
         NSRunningApplication *active = n.userInfo[NSWorkspaceApplicationKey];
@@ -315,7 +318,8 @@ void mac_start(bool background) {
     NSMenu *menu = [NSMenu new];
     for (NSArray *entry in @[
         @[@"Search",@1,@"magnifyingglass",@""], @[@"Clipboard",@2,@"doc.on.clipboard",@""], @[@"Snippets",@3,@"text.quote",@""], @[],
-        @[@"Pause Clipboard History",@16,@"pause",@""], @[@"Clear Clipboard History",@15,@"trash",@""], @[],
+        @[@"Clipboard history",@69,@"exclamationmark.triangle",@""],
+        @[paused ? @"Resume Clipboard History" : @"Pause Clipboard History",@16,paused ? @"play" : @"pause",@""], @[@"Clear Clipboard History",@15,@"trash",@""], @[],
         @[@"Search folders",@30,@"exclamationmark.triangle",@""], @[@"Add Search Folder…",@29,@"folder.badge.plus",@""], @[@"Refresh Index",@31,@"arrow.clockwise",@""], @[],
         @[@"Settings…",@35,@"gearshape",@","], @[@"Quit Flame",@0,@"power",@"q"]]) {
         if (!entry.count) { [menu addItem:NSMenuItem.separatorItem]; continue; }
@@ -323,7 +327,8 @@ void mac_start(bool background) {
         item.target = panel;
         item.tag = [entry[1] integerValue];
         item.image = [NSImage imageWithSystemSymbolName:entry[2] accessibilityDescription:nil];
-        item.hidden = item.tag == 30;
+        item.hidden = item.tag == 30 || item.tag == 69;
+        if (item.tag == 69) item.action = NULL;
     }
     status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     NSImage *symbol = flameMark(); symbol.size = NSMakeSize(20,20); symbol.template = NO;
@@ -489,8 +494,13 @@ uint64_t mac_count(SLICE(f)) {
     if (IS(key,"waiting")) return lookup != nil;
     if (IS(key,"time")) return NSDate.date.timeIntervalSince1970;
     if (IS(key,"trusted")) return AXIsProcessTrusted();
-    if (IS(key,"size")) return byteCount;
-    if (IS(key,"clip")) { uint64_t idNumber = latest; latest = 0; return idNumber; }
+    if (IS(key,"paused")) return paused;
+    if (IS(key,"clip")) {
+        if (!newIDs.count) return 0;
+        uint64_t next = [newIDs.firstObject unsignedLongLongValue];
+        [newIDs removeObjectAtIndex:0];
+        return next;
+    }
     return [counts[key] unsignedLongLongValue] + [baseline[key] unsignedLongLongValue];
 }
 
@@ -517,6 +527,7 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
         if (IS(key,"query")) s = fold(s);
     } else if (IS(key,"preferred")) s = choices[fold([input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet])];
     else if (IS(key,"notice")) s = indexNotice;
+    else if (IS(key,"historyNotice")) s = historyNotice;
     else if (IS(key,"clip")) s = clips[@(index)][@"title"];
     else if (IS(key,"clipKind")) s = clips[@(index)][@"kind"];
     else if (IS(key,"before")) { s = suffix; suffix = nil; }
@@ -547,7 +558,7 @@ bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
     if (IS(type,"Refresh")) { catalog(); warmIndex(); return true; }
     if (IS(type,"Copy Path") || IS(type,"Copy File") || IS(type,"Copy Only")) {
         if (index) {
-            if (!restore(board(),clips[@(index)])) return false;
+            if (!restore(board(),clipEntry(index,YES))) return false;
             boardVersion = board().changeCount;
             return true;
         }

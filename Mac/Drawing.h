@@ -177,13 +177,14 @@ static NSString *thumbKey(uint64_t clip) { return [NSString stringWithFormat:@"c
 
 static NSMutableSet<NSNumber *> *pendingThumbnails;
 
-static void decodeImage(NSData *data, CGFloat edge, void (^complete)(NSImage *)) {
+static void decodeImage(NSData *imageData, NSNumber *archived, CGFloat edge, void (^complete)(NSImage *)) {
     static NSOperationQueue *decoders;
     if (!decoders) {
         decoders = [NSOperationQueue new];
         decoders.maxConcurrentOperationCount = 8;
         decoders.qualityOfService = NSQualityOfServiceUserInitiated;
     }
+    dispatch_queue_t reader = historyQueue;
     [decoders addOperationWithBlock:^{
         NSDictionary *options = @{
             (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
@@ -191,7 +192,14 @@ static void decodeImage(NSData *data, CGFloat edge, void (^complete)(NSImage *))
             (__bridge NSString *)kCGImageSourceShouldCacheImmediately: @YES,
             (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @(edge*2)
         };
-        CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data,NULL);
+        NSData *data = imageData;
+        if (!data && archived && reader) {
+            __block NSArray *items;
+            dispatch_sync(reader,^{ items = readItems(archived); });
+            NSDictionary *first = items.firstObject;
+            data = first[NSPasteboardTypePNG] ?: first[NSPasteboardTypeTIFF] ?: first[@"public.jpeg"];
+        }
+        CGImageSourceRef source = data ? CGImageSourceCreateWithData((__bridge CFDataRef)data,NULL) : NULL;
         CGImageRef thumb = source ? CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options) : NULL;
         if (source) CFRelease(source);
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -207,10 +215,10 @@ static void decodeImage(NSData *data, CGFloat edge, void (^complete)(NSImage *))
 static NSImage *thumbnail(uint64_t clip) {
     if (!pendingThumbnails) pendingThumbnails = [NSMutableSet new];
     NSImage *ready = [icons objectForKey:thumbKey(clip)];
-    NSData *data = clips[@(clip)][@"image"];
-    if (ready || !data.length || [pendingThumbnails containsObject:@(clip)]) return ready;
+    if (ready || !IS(clips[@(clip)][@"kind"],"Image") || [pendingThumbnails containsObject:@(clip)]) return ready;
+    NSData *data = clips[@(clip)][@"image"] ?: [payloads objectForKey:@(clip)][@"image"];
     [pendingThumbnails addObject:@(clip)];
-    decodeImage(data,32,^(NSImage *small){
+    decodeImage(data,@(clip),32,^(NSImage *small){
         if (!small) return;
         [pendingThumbnails removeObject:@(clip)];
         if (!clips[@(clip)]) return;
@@ -241,10 +249,18 @@ void mac_inspect(SLICE(path),uint64_t x,uint64_t y,uint64_t width,uint64_t heigh
 static NSView *previewView;
 static NSString *previewKey;
 static BOOL previewing;
+static NSDictionary *loadedPreview;
+static void finishClipPreview(uint64_t index, NSDictionary *entry) {
+    if (![previewKey isEqual:thumbKey(index)]) return;
+    loadedPreview = entry;
+    [previewView removeFromSuperview];
+    previewView = nil;
+}
 static void closePreview(void) {
     [previewView removeFromSuperview];
     previewView = nil;
     previewKey = nil;
+    loadedPreview = nil;
 }
 
 void mac_preview(uint64_t index,SLICE(text),uint64_t x,uint64_t y,uint64_t width,uint64_t height) {
@@ -252,16 +268,17 @@ void mac_preview(uint64_t index,SLICE(text),uint64_t x,uint64_t y,uint64_t width
     NSString *plain = STR(text) ?: @"";
     NSString *key = index ? thumbKey(index) : [@"text:" stringByAppendingString:plain];
     if (previewView && [previewKey isEqual:key]) return;
+    NSDictionary *entry = [previewKey isEqual:key] ? loadedPreview : nil;
     closePreview();
     previewKey = key;
     NSRect rect = NSMakeRect(x,y,width,height);
-    NSDictionary *entry = clips[@(index)];
+    if (!entry && index) entry = clipEntry(index,NO);
     NSData *image = entry[@"image"];
     if (image.length) {
         NSImageView *view = [[NSImageView alloc] initWithFrame:rect];
         view.image = [icons objectForKey:thumbKey(index)] ?: glyph(@"photo",28);
         __weak NSImageView *current = view;
-        decodeImage(image, MAX(width,height), ^(NSImage *result) {
+        decodeImage(image, nil, MAX(width,height), ^(NSImage *result) {
             if (result) current.image = result;
         });
         view.imageScaling = NSImageScaleProportionallyDown;

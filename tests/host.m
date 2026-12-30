@@ -1,6 +1,8 @@
 #import "../Mac/Bridge.m"
 #include <assert.h>
 
+#import "history.m"
+
 static void verifyCopy(void) {
     NSPasteboard *pb = [NSPasteboard pasteboardWithUniqueName];
     NSPasteboardItem *a = [NSPasteboardItem new], *b = [NSPasteboardItem new];
@@ -11,6 +13,7 @@ static void verifyCopy(void) {
     [b setData:png forType:NSPasteboardTypePNG];
     assert(([pb writeObjects:@[a,b]]));
     NSDictionary *saved = snapshot(pb);
+    verifyHistory(saved);
     assert(restore(pb,saved));
     assert([snapshot(pb)[@"items"] isEqual:saved[@"items"]]);
     assert([[pb.pasteboardItems.lastObject dataForType:NSPasteboardTypePNG] isEqual:png]);

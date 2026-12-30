@@ -33,6 +33,11 @@ extern service Mac {
     fn preview(index: u64, text: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_preview"
     fn replace(key: [u8], text: [u8]) = "mac_replace"
     fn watch(keys: [u8]) = "mac_watch"
+    fn history_start(cutoff: u64) = "mac_history_start"
+    fn history_next() -> u64 = "mac_history_next"
+    fn history_clear() = "mac_history_clear"
+    fn history_finish() = "mac_history_finish"
+    fn clip_size(index: u64) -> u64 = "mac_clip_size"
     fn discard(index: u64) = "mac_discard"
 }
 
@@ -335,24 +340,31 @@ priv fn wheel(mut s: State, down: bool) needs { Mac } {
     draw(s)
 }
 
-priv fn remember(mut s: State) needs { Mac } {
-    let now = Mac.count("time")
-    let id = Mac.count("clip")
-    if id > 0 && !s.paused {
-        let clip = Clip { id: id, size: Mac.count("size"), created: now, title: read("clip", id), kind: read("clipKind", id) }
-        s.clips.insert(0, clip) ?? return
+priv fn clipboard_entry(id: u64) -> Clip needs { Mac } {
+    Clip { id: id, size: Mac.clip_size(id), created: id / 1000000, title: read("clip", id), kind: read("clipKind", id) }
+}
+
+priv fn remember(mut s: State, restoring: bool) needs { Mac } {
+    let changed = false
+    if restoring {
+        loop {
+            let id = Mac.history_next()
+            if id == 0 { break }
+            s.clips.push(clipboard_entry(id))
+        }
+        changed = true
+    } else {
+        let id = Mac.count("clip")
+        if id > 0 {
+            s.clips.insert(0, clipboard_entry(id)) ?? return
+            changed = true
+        }
     }
-    let size: u64 = 0
-    let keep: u64 = 0
-    for clip in s.clips {
-        size += clip.size
-        if !keep_history(keep + 1, size, now - std.num.min(now, clip.created)) { break }
-        keep += 1
-    }
-    let changed = keep < s.clips.len() || id > 0
-    while s.clips.len() > keep {
+    let cutoff = oldest_clip(Mac.count("time"))
+    while !s.clips.is_empty() && s.clips[s.clips.len() - 1].created < cutoff {
         let removed = s.clips.pop() ?? break
         Mac.discard(removed.id)
+        changed = true
     }
     if changed && s.visible && s.mode == 1 { update(mut s, true) }
 }
@@ -392,7 +404,9 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
         let path = "$home/Library/Application Support/Flame/snippets.json"
         provide { Mac } {
             Mac.start(background)
-            let s = State { catalog: load_index(), home: home.clone() }
+            Mac.history_start(oldest_clip(Mac.count("time")))
+            defer Mac.history_finish()
+            let s = State { catalog: load_index(), home: home.clone(), paused: Mac.count("paused") > 0 }
             loop {
                 let event = Mac.event()
                 match event {
@@ -458,7 +472,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         update(mut s, true)
                         if s.awaiting_enter && !s.waiting { choose(mut s, false) }
                     }
-                    12 => remember(mut s)
+                    12 | 68 => remember(mut s, event == 68)
                     13 => {
                         let items = read_snippets(path) ?? []
                         let refresh = s.prefs.page == 37 && !s.prefs.editing && Mac.count("preferencesOpen") > 0 && std.json.encode(s.snippets) != std.json.encode(items)
@@ -469,7 +483,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     }
                     14 => expand(s)
                     15 => {
-                        for clip in s.clips { Mac.discard(clip.id) }
+                        Mac.history_clear()
                         s.clips.clear()
                         if s.visible && s.mode == 1 { update(mut s, false) }
                     }

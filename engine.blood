@@ -86,8 +86,9 @@ pub fn matches(prefix: [u8], key: [u8]) -> bool {
     true
 }
 
-pub fn keep_history(count: u64, size: u64, age_seconds: u64) -> bool {
-    count <= 80 && size <= 67108864 && age_seconds < 86400
+priv fn oldest_clip(now: u64) -> u64 {
+    let lifetime: u64 = 30 * 24 * 60 * 60
+    if now >= lifetime { now - lifetime + 1 } else { 0 }
 }
 
 pub fn google(query: [u8], results: u64, pending: bool) -> bool {
@@ -118,11 +119,13 @@ test "only expand complete standalone triggers" {
     assert !valid_trigger(":a b")
 }
 
-test "limits and web fallback" {
-    assert keep_history(80, 67108864, 86399)
-    assert !keep_history(81, 20, 0)
-    assert !keep_history(1, 67108865, 0)
-    assert !keep_history(1, 20, 86400)
+test "clipboard expires at thirty days with no count or byte cutoff" {
+    assert oldest_clip(2591999) == 0
+    assert oldest_clip(2592000) == 1
+    assert oldest_clip(10000000) == 7408001
+}
+
+test "web fallback" {
     assert google("what time", 0, false)
     assert !google("what time", 0, true)
     assert !google("", 0, false)
