@@ -31,3 +31,22 @@ while IFS= read -r report; do
 done < "$fixture/results"
 test "$i" = "${#queries[@]}"
 echo "Passed $i searches before and after Spotlight"
+
+mkdir -p "$studio/Empty" "$studio/Design Drafts"
+touch "$studio/Design Drafts/Café Poster.pdf" "$studio/Design Drafts/.hidden"
+"$fixture/flame" results '~' '/' '~/Documents/Orchid/' '~/Documents/Orchid/Design Drafts/cafe' "$studio/Design Drafts/Café Poster.pdf" "$studio/Empty/" "$studio/missing/" "$studio/Design Drafts/." > "$fixture/browse"
+i=0
+while IFS= read -r report; do
+    top() { printf '%s' "$report" | plutil -extract "settled.0.$1" raw -; }
+    case "$i" in
+        0) test "$(top value)" = "$fixture/Documents" ;;
+        1) test "$(top value)" = "/Applications" ;;
+        2) test "$(top kind)" = Folder ;;
+        3|4) test "$(top value)" = "$studio/Design Drafts/Café Poster.pdf" ;;
+        5|6) test "$(printf '%s' "$report" | plutil -extract settled raw -)" = 0 ;;
+        7) test "$(top title)" = .hidden ;;
+    esac
+    i=$((i+1))
+done < "$fixture/browse"
+test "$i" = 8
+echo "Passed $i path checks"

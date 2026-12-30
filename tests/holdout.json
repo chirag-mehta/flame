@@ -1,0 +1,42 @@
+{
+  "files": [
+    "Projects/", "Projects/Juniper/", "Projects/Juniper/Meetings/", "Projects/Juniper/Meetings/Team calendar.ics", "Projects/Juniper/Meetings/Board agenda.docx", "Projects/Juniper/Meetings/Board minutes.docx", "Projects/Juniper/Presentations/", "Projects/Juniper/Presentations/Spring launch.key", "Projects/Juniper/Presentations/Investor update.pptx", "Projects/Juniper/Finance/", "Projects/Juniper/Finance/April expenses.xlsx", "Projects/Juniper/Finance/May expenses.xlsx", "Projects/Juniper/Finance/Travel reimbursement.pdf", "Projects/Juniper/Research/", "Projects/Juniper/Research/Interview résumé.docx", "Projects/Juniper/Research/Survey findings.pdf",
+    "Projects/Willow/", "Projects/Willow/Meetings/", "Projects/Willow/Meetings/Team calendar.ics", "Projects/Willow/Meetings/Board agenda.docx", "Projects/Willow/Presentations/", "Projects/Willow/Presentations/Investor update.pptx", "Projects/Willow/Presentations/Summer campaign.key", "Projects/Willow/Planning/", "Projects/Willow/Planning/Launch checklist.xlsx", "Projects/Willow/Planning/Event seating chart.pdf", "Projects/Willow/Planning/Event invitations.pages",
+    "Projects/Household/", "Projects/Household/Travel/", "Projects/Household/Travel/Montréal itinerary.pdf", "Projects/Household/Travel/Flight confirmation.pdf", "Projects/Household/Travel/Train tickets.pdf", "Projects/Household/Travel/Passport renewal.pdf", "Projects/Household/Recipes/", "Projects/Household/Recipes/Crème brûlée.pages", "Projects/Household/Recipes/Weeknight dinners.pages", "Projects/Household/Recipes/Grocery list.txt", "Projects/Household/Records/", "Projects/Household/Records/Car insurance.pdf", "Projects/Household/Records/Home insurance.pdf", "Projects/Household/Records/Lease agreement.pdf", "Projects/Household/Records/Internet bill.pdf", "Projects/Household/Calendar/", "Projects/Household/Calendar/School holidays.ics", "Projects/Household/Calendar/Dentist appointment.ics",
+    "Projects/Portfolio/", "Projects/Portfolio/Applications/", "Projects/Portfolio/Applications/Résumé.pdf", "Projects/Portfolio/Applications/Cover letter.pages", "Projects/Portfolio/Applications/Interview preparation.docx", "Projects/Portfolio/Writing/", "Projects/Portfolio/Writing/Café review.md", "Projects/Portfolio/Writing/Reading list.md", "Projects/Portfolio/Images/", "Projects/Portfolio/Images/Headshot final.jpg", "Projects/Portfolio/Images/Headshot draft.jpg"
+  ],
+  "cases": [
+    {"q":"Flight confirmation.pdf","target":"Projects/Household/Travel/Flight confirmation.pdf","group":"exact"},
+    {"q":"School holidays","target":"Projects/Household/Calendar/School holidays.ics","group":"calendar"},
+    {"q":"willow team calendar","target":"Projects/Willow/Meetings/Team calendar.ics","group":"ancestor"},
+    {"q":"juniper investor update","target":"Projects/Juniper/Presentations/Investor update.pptx","group":"ancestor"},
+    {"q":"willow board agenda","target":"Projects/Willow/Meetings/Board agenda.docx","group":"ancestor"},
+    {"q":"May expenses","target":"Projects/Juniper/Finance/May expenses.xlsx","group":"document"},
+    {"q":"car insurance","target":"Projects/Household/Records/Car insurance.pdf","group":"document"},
+    {"q":"grocery","target":"Projects/Household/Recipes/Grocery list.txt","group":"short"},
+    {"q":"lease","target":"Projects/Household/Records/Lease agreement.pdf","group":"short"},
+    {"q":"summer camp","target":"Projects/Willow/Presentations/Summer campaign.key","group":"fragment"},
+    {"q":"travel reimb","target":"Projects/Juniper/Finance/Travel reimbursement.pdf","group":"fragment"},
+    {"q":"headshot final","target":"Projects/Portfolio/Images/Headshot final.jpg","group":"document"},
+    {"q":"dentist appoitment","target":"Projects/Household/Calendar/Dentist appointment.ics","group":"typo"},
+    {"q":"passport renewl","target":"Projects/Household/Travel/Passport renewal.pdf","group":"typo"},
+    {"q":"survery findings","target":"Projects/Juniper/Research/Survey findings.pdf","group":"typo"},
+    {"q":"Montréal itinerary","target":"Projects/Household/Travel/Montréal itinerary.pdf","group":"accent"},
+    {"q":"creme brulee","target":"Projects/Household/Recipes/Crème brûlée.pages","group":"accent-folding"},
+    {"q":"portfolio resume","target":"Projects/Portfolio/Applications/Résumé.pdf","group":"accent-ancestor"},
+    {"q":"cafe review","target":"Projects/Portfolio/Writing/Café review.md","group":"accent-folding"},
+    {"q":"ESC","target":"Projects/Willow/Planning/Event seating chart.pdf","group":"acronym"},
+    {"q":"juniper presentations","target":"Projects/Juniper/Presentations","group":"directory"},
+    {"q":"household recipes","target":"Projects/Household/Recipes","group":"directory"},
+    {"q":"Pages","target":"app:Pages","group":"app"},
+    {"q":"keyn","target":"app:Keynote","group":"app-fragment"},
+    {"q":"Reminders","target":"app:Reminders","group":"app"},
+    {"q":"FaceTme","target":"app:FaceTime","group":"app-typo"},
+    {"q":"Photos","target":"app:Photos","group":"app"},
+    {"q":"battery settings","target":"setting:Battery","group":"setting"},
+    {"q":"storage space","target":"setting:Storage","group":"setting-synonym"},
+    {"q":"printers","target":"setting:Printers & Scanners","group":"setting-fragment"},
+    {"q":"do not disturb","target":"setting:Focus","group":"setting-synonym"},
+    {"q":"screen saver","target":"setting:Screen Saver","group":"setting"}
+  ]
+}

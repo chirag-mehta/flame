@@ -13,6 +13,7 @@ priv struct Challenge {
     cases: Vec<Task>
 }
 
+@derive(Copy)
 priv struct Accuracy {
     first: u64 = 0
     three: u64 = 0
@@ -58,7 +59,8 @@ priv fn challenge(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
         let path = "$root/$item"
         if item.ends_with("/") { std.sys.Fs.make_dir_all(path)? }
         else {
-            std.sys.Fs.make_dir_all(std.path.parent(path) ?? root.clone())?
+            let parent = std.path.parent(path) ?? return 2
+            std.sys.Fs.make_dir_all(parent)?
             std.sys.write_text(path, "")?
         }
     }
