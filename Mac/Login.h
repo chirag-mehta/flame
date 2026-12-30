@@ -13,7 +13,7 @@ static BOOL openAtLogin(BOOL on) {
     SMAppService *service = SMAppService.mainAppService;
     BOOL done = on ? [service registerAndReturnError:nil] : [service unregisterAndReturnError:nil];
     uint64_t state = loginState();
-    if (done || state == 2) [NSUserDefaults.standardUserDefaults setBool:YES forKey:loginDecided];
+    if (done || state == 2 || (on && state == 1)) [NSUserDefaults.standardUserDefaults setBool:YES forKey:loginDecided];
     return on ? state == 1 : state != 1;
 }
 

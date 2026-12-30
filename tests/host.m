@@ -44,7 +44,7 @@ static BOOL loginBlocked;
 @implementation FakeService
 + (FakeService *)mainAppService { return [FakeService new]; }
 - (SMAppServiceStatus)status { return testLogin; }
-- (BOOL)registerAndReturnError:(NSError **)error { testLogin = loginBlocked ? SMAppServiceStatusRequiresApproval : SMAppServiceStatusEnabled; return !loginBlocked; }
+- (BOOL)registerAndReturnError:(NSError **)error { if (testLogin == SMAppServiceStatusEnabled) return NO; testLogin = loginBlocked ? SMAppServiceStatusRequiresApproval : SMAppServiceStatusEnabled; return !loginBlocked; }
 - (BOOL)unregisterAndReturnError:(NSError **)error { testLogin = SMAppServiceStatusNotRegistered; return YES; }
 + (void)openSystemSettingsLoginItems {}
 @end
@@ -446,6 +446,8 @@ static void verifyLogin(void) {
     loginBlocked = YES;
     assert(!login("on") && countOf("login")==2);
     loginBlocked = NO;
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:loginDecided]; // Already on, but not through this setting.
+    assert(login("on") && [NSUserDefaults.standardUserDefaults boolForKey:loginDecided]);
     [NSUserDefaults.standardUserDefaults removeObjectForKey:loginDecided];
     assert(!openedAtLogin());
     puts("Login: on, off, blocked in System Settings, and never from a build folder");
