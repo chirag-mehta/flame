@@ -1,6 +1,6 @@
 Package {
     name: "flame"
-    version: "0.4.2"
+    version: "0.4.3"
     ffi: Ffi {
         symbols: ["mac_*", "flame_typed"]
         macos: Link {
