@@ -136,6 +136,7 @@ priv fn signed(mut r: Reader) -> Amount fails { Unclear } {
 priv fn single(mut r: Reader) -> Amount fails { Unclear } {
     let b = next(mut r)
     let n: f64 = 0.0
+    let percent = false
     if take(mut r, "sqrt") {
         r.steps += 1
         let under = single(mut r)?
@@ -144,12 +145,14 @@ priv fn single(mut r: Reader) -> Amount fails { Unclear } {
     } else if take(mut r, "pi") {
         n = 3.141592653589793
     } else if take(mut r, "(") {
-        n = added(mut r)?.n
+        let inside = added(mut r)?
+        n = inside.n
+        percent = inside.percent
         if !take(mut r, ")") && next(mut r) != 0 { fail .Sum } // The last bracket may still be on its way.
     } else if digit(b) || b == 46 {
         n = number(mut r)?
     } else { fail .Sum }
-    if next(mut r) != 37 { return Amount { n: n } }
+    if next(mut r) != 37 || percent { return Amount { n: n, percent: percent } }
     // 7 % 3 asks for what is left over. 7% does not.
     let after = Reader { text: r.text.clone(), at: r.at + 1 }
     let follows = next(mut after)
@@ -177,7 +180,19 @@ priv fn number(mut r: Reader) -> f64 fails { Unclear } {
     n
 }
 
-priv fn remainder(a: f64, c: f64) -> f64 { a - c * (a / c).to_i64().to_f64() }
+// Takes off the largest doubling of c that still fits, over and over. Dividing instead would lose the end of a large number.
+priv fn remainder(a: f64, c: f64) -> f64 {
+    let left = a.abs()
+    let step = c.abs()
+    let both = left + step
+    if both - both != 0.0 || step == 0.0 { return both } // Too large to be a number, so this never ends.
+    while step <= left / 2.0 { step *= 2.0 }
+    while step >= c.abs() {
+        if left >= step { left -= step }
+        step /= 2.0
+    }
+    if a < 0.0 { 0.0 - left } else { left }
+}
 
 // Twelve digits hide the noise that decimals pick up in binary, so 0.1 + 0.2 is 0.3.
 priv fn written(n: f64, grouped: bool) -> str {
@@ -210,7 +225,7 @@ priv fn written(n: f64, grouped: bool) -> str {
 
 test "sums follow the usual order and percentages read the way they are said" {
     for pair in ["2 + 3 * 4|14", "(2+3)*4|20", "2(3 + 4)|14", "10 / 4|2.5", "0.1 + 0.2|0.3", "-3 ^ 2|-9", "2^-1|0.5", "2^3^2|512", "12 x 4|48", "7 % 3|1", "1/3|0.333333333333",
-        "20% of 150|30", "20% off 150|120", "150 + 10%|165", "150 - 10%|135", "200 * 15%|30", "sqrt(2) * sqrt 2|2", "2 * pi|6.28318530718", "1,234.5 * 2|2469", "5 * (3 + 1|20", "2^64|1.84467440737e19", "3 − 5|-2", "15 percent of 80|12", "150k * 4%|6000", "1.5m / 3|500000", "9 ^ 0.5|3"] {
+        "20% of 150|30", "20% off 150|120", "150 + 10%|165", "150 - 10%|135", "200 * 15%|30", "sqrt(2) * sqrt 2|2", "2 * pi|6.28318530718", "1,234.5 * 2|2469", "5 * (3 + 1|20", "2^64|1.84467440737e19", "3 − 5|-2", "15 percent of 80|12", "150k * 4%|6000", "1.5m / 3|500000", "9 ^ 0.5|3", "200 * (15%)|30", "150 + (10%)|165", "(20%) of 150|30", "2^64 % 1|0", "2^64 % 10|6", "-7 % 3|-1", "7.5 % 2|1.5"] {
         let parts = pair.split("|")
         let total = sum(parts[0]) ?? -1.0
         assert written(total, false) == parts[1]
@@ -219,7 +234,7 @@ test "sums follow the usual order and percentages read the way they are said" {
 }
 
 test "a name, a date or half a sum is not a sum" {
-    for text in ["", "42", "-5", "20%", "2026-08-13", "2026-08", "415-555-1234", "12/25/2026", "1password", "7z", "2 +", "1/0", "3 apples", "1,2 + 3", "1.2.3 + 1", "c++", "(5)", "5%%", "10% + 5%", "é + 1", "5km + 3", "(0-4)^0.5"] {
+    for text in ["", "42", "-5", "20%", "2026-08-13", "2026-08", "415-555-1234", "12/25/2026", "1password", "7z", "2 +", "1/0", "3 apples", "1,2 + 3", "1.2.3 + 1", "c++", "(5)", "5%%", "10% + 5%", "é + 1", "5km + 3", "(0-4)^0.5", "sqrt(20%) + 1", "9^999 % 3", "7 % 9^999"] {
         assert sum(text).is_none()
     }
 }
@@ -252,13 +267,15 @@ priv fn temperature(query: str) -> Option<str> {
     for word in spaced(tail) { if word != "°" { words.push(word.clone()) } }
     if words.is_empty() { return .None }
     let from = degree(words[0])
-    let to = if from == "F" { "C" } else { "F" }
+    let to = if from == "C" { "F" } else { "C" }
     if words.len() == 1 {
         // 5c could be the start of a name, so a short one needs a space or a degree sign.
         if from == "K" || (words[0].len() == 1 && !tail.starts_with(" ")) { return .None }
     } else {
-        if words.len() > 3 || (words.len() == 3 && words[1] != "to" && words[1] != "in") { return .None }
-        to = degree(words[words.len() - 1])
+        let joined = joins(words[1])
+        if words.len() > 3 || (words.len() == 3 && !joined) { return .None }
+        // The answer stays on screen while "to c" is still being typed.
+        if words.len() == 3 || !joined { to = degree(words[words.len() - 1]) }
     }
     if from.is_empty() || to.is_empty() || from == to { return .None }
     let celsius = match from { "F" => (n - 32.0) / 1.8, "K" => n - 273.15, _ => n }
@@ -269,8 +286,10 @@ priv fn temperature(query: str) -> Option<str> {
     .Some(if to == "K" { "$shown K" } else { "$shown °$to" })
 }
 
+priv fn joins(word: str) -> bool { word == "to" || word == "in" || word == "t" || word == "i" }
+
 test "temperatures convert with or without a target" {
-    for pair in ["72 f to c|22.2 °C", "72f in c|22.2 °C", "72°f|22.2 °C", "100 c|212 °F", "-40 c to f|-40 °F", "0 c to k|273.2 K", "300 kelvin to celsius|26.9 °C", "20 degrees celsius|68 °F", "31 f to c|-0.6 °C"] {
+    for pair in ["72 f to c|22.2 °C", "72f in c|22.2 °C", "72°f|22.2 °C", "100 c|212 °F", "-40 c to f|-40 °F", "0 c to k|273.2 K", "300 kelvin to celsius|26.9 °C", "20 degrees celsius|68 °F", "31 f to c|-0.6 °C", "72 f t|22.2 °C", "72 f to|22.2 °C", "300 k in|26.9 °C"] {
         let parts = pair.split("|")
         assert (temperature(parts[0]) ?? "") == parts[1]
     }
@@ -470,6 +489,7 @@ priv struct Zone {
 priv struct Clock {
     minutes: u64
     half: bool // Written with am or pm.
+    bare: bool = false // Only a number, like the 9 in "9 est to ist".
     rest: str
 }
 
@@ -571,7 +591,7 @@ priv fn clock(text: str) -> Option<Clock> {
         hour = hour % 12 + (if after { 12 } else { 0 })
     }
     if hour > 23 || minute > 59 { return .None }
-    .Some(Clock { minutes: hour * 60 + minute, half: half, rest: rest.trim().clone() })
+    .Some(Clock { minutes: hour * 60 + minute, half: half, bare: !half && parts.len() == 1, rest: rest.trim().clone() })
 }
 
 priv fn told(minutes: u64, half: bool) -> str {
@@ -593,8 +613,12 @@ priv fn elsewhere(query: str) -> Option<ResultRow> needs { Mac, std.sys.Fs } {
     if query.ends_with(" time") { return time_now(zone(query[..query.len() - 5].trim()) ?? return .None) }
     let at = clock(query) ?? return .None
     let phrase = " ${at.rest.replace("→", " to ").replace("->", " to ")}"
+    for word in [" to", " in", " t", " i"] { // Where to is still being typed.
+        if phrase.ends_with(word) { phrase = phrase[..phrase.len() - word.len()].clone(); break }
+    }
     let halves = if phrase.contains(" in ") { phrase.split(" in ") } else { phrase.split(" to ") }
-    if halves.len() > 2 || (halves.len() == 1 && at.rest.is_empty()) { return .None }
+    if halves.len() > 2 || (halves.len() == 1 && phrase.trim().is_empty()) { return .None }
+    if halves.len() == 1 && at.bare { return .None } // 7z is an app and 1 London could be an address.
     let start = halves[0].trim()
     let from = if start.is_empty() { Zone {} } else { zone(start) ?? return .None }
     let to = if halves.len() == 2 { zone(halves[1].trim()) ?? return .None } else { Zone {} }
