@@ -19,6 +19,7 @@ A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experime
 | Command Shift C | Copy the file or application path |
 | Command Shift F | Add a folder to search |
 | Shift Return | Use a clipboard item's plain text when available |
+| Command K, then Command H, Option Command R, Command Delete or Option Command Delete | Hide, restart, quit or force quit the selected app while it is running |
 | Command Return or Command R | Show the selected file, folder or app in Finder |
 | Option Return | Search Google from search, even with a local match |
 | Command C | Copy selected text, or copy a clip, snippet or emoji without pasting |

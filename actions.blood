@@ -18,11 +18,15 @@ priv struct ActionPanel {
 }
 
 // A blank line starts a new group. The first action is what Return does without the panel.
-priv fn actions(kind: str) -> str {
+priv fn actions(kind: str, running: u64 = 0) -> str {
     match kind {
         "File" => "Open\nPreview\nReveal in Finder\n\nCopy Path\nCopy File"
         "Folder" => "Open\nBrowse Folder\nReveal in Finder\n\nCopy Path"
-        "Application" => "Open\n\nReveal in Finder\nCopy Path"
+        "Application" => match running {
+            0 => "Open\n\nReveal in Finder\nCopy Path"
+            1 => "Open\n\nHide\nRestart\nQuit\nForce Quit\n\nReveal in Finder\nCopy Path"
+            _ => "Open\n\nRestart\nQuit\nForce Quit\n\nReveal in Finder\nCopy Path"
+        }
         "Clipboard" => "Use Clipboard Item\nUse Plain Text\nCopy Only\n\nRemove from History"
         "Snippet" => "Use Snippet\nCopy Only\n\nEdit Snippet…\nDelete Snippet…"
         "Emoji" => "Use Emoji\nCopy Only"
@@ -44,9 +48,13 @@ priv fn action(name: str, group: u64) -> Action {
         "Remove from History" => ("trash", "")
         "Edit Snippet…" => ("pencil", "⌘ E")
         "Delete Snippet…" => ("trash", "⌘ ⌫")
+        "Hide" => ("eye.slash", "⌘ H")
+        "Restart" => ("arrow.clockwise", "⌥ ⌘ R")
+        "Quit" => ("xmark.circle", "⌘ ⌫")
+        "Force Quit" => ("bolt.slash", "⌥ ⌘ ⌫")
         _ => ("circle", "")
     }
-    let harsh = match name { "Remove from History" | "Delete Snippet…" => true, _ => false }
+    let harsh = match name { "Remove from History" | "Delete Snippet…" | "Quit" | "Force Quit" => true, _ => false }
     Action { name: name.clone(), group: group, symbol: symbol.clone(), keys: keys.clone(), harsh: harsh }
 }
 
@@ -59,7 +67,7 @@ priv fn listed(items: str) -> Vec<Action> {
     list
 }
 
-// Every word typed has to start a word of the action, so "copy" finds Copy Path and Copy File.
+// Every word typed has to start a word of the action, so "q" finds Quit and Force Quit.
 priv fn narrowed(all: Vec<Action>, query: str) -> Vec<Action> {
     let list: Vec<Action> = []
     for item in all {
@@ -72,10 +80,14 @@ priv fn narrowed(all: Vec<Action>, query: str) -> Vec<Action> {
     list
 }
 
+priv fn running(row: ResultRow) -> u64 needs { Mac } {
+    if row.kind == "Application" { Mac.count("running ${row.value}") } else { 0 }
+}
+
 priv fn run_action(mut s: State, action: str) needs { Mac } {
     if s.cursor >= s.rows.len() { return }
     let row = s.rows[s.cursor].clone()
-    if !actions(row.kind).split("\n").contains(action) { return }
+    if !actions(row.kind, running(row)).split("\n").contains(action) { return }
     match action {
         "Browse Folder" => enter_folder(mut s)
         "Preview" => {
@@ -94,6 +106,11 @@ priv fn run_action(mut s: State, action: str) needs { Mac } {
         }
         "Open" | "Use Clipboard Item" | "Use Snippet" | "Use Emoji" => choose(mut s)
         "Edit Snippet…" | "Delete Snippet…" => { let _opening = Mac.run(action, row.title, 0) }
+        "Hide" | "Restart" | "Quit" | "Force Quit" => {
+            if Mac.run(action, row.value, 0) { hide(mut s); return }
+            s.failure = "Couldn’t ${action.lower()} ${row.title}."
+            draw(s)
+        }
         _ => {
             if Mac.run(action, row.value, row.clip) { hide(mut s) }
         }
@@ -112,7 +129,7 @@ priv fn open_panel(mut s: State) needs { Mac } {
     s.command = false
     draw(s)
     let row = s.rows[s.cursor]
-    let all = listed(actions(row.kind))
+    let all = listed(actions(row.kind, running(row)))
     s.panel = ActionPanel { open: true, target: panel_target(s), shown: all.clone(), all: all }
     draw_panel(s.panel)
 }
@@ -215,9 +232,11 @@ test "Finder and copy-only actions apply to the right selections" {
     }
 }
 
-test "no two actions share a key" {
+test "only a running app can be quit, and no two actions share a key" {
+    assert !actions("Application").contains("Quit")
+    assert actions("Application", 1).contains("Hide") && !actions("Application", 2).contains("Hide")
     for kind in ["File", "Folder", "Application", "Clipboard", "Snippet", "Emoji"] {
-        let list = listed(actions(kind))
+        let list = listed(actions(kind, 1))
         for i in 0..list.len() {
             assert list[i].symbol != "circle"
             for j in 0..i { assert list[i].keys.is_empty() || list[i].keys != list[j].keys }
@@ -226,9 +245,9 @@ test "no two actions share a key" {
 }
 
 test "typing narrows the actions by the start of any word" {
-    let all = listed(actions("File"))
-    let found = narrowed(all, "copy")
-    assert found.len() == 2 && found[0].name == "Copy Path" && found[1].name == "Copy File"
-    assert narrowed(all, "copy f").len() == 1
-    assert narrowed(all, "").len() == all.len() && narrowed(all, "opy").is_empty()
+    let all = listed(actions("Application", 1))
+    let found = narrowed(all, "q")
+    assert found.len() == 2 && found[0].name == "Quit" && found[1].name == "Force Quit"
+    assert narrowed(all, "force q").len() == 1
+    assert narrowed(all, "").len() == all.len() && narrowed(all, "uit").is_empty()
 }

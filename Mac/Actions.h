@@ -131,3 +131,28 @@ static BOOL actionsTook(NSEvent *e) {
     emit(118);
     return YES;
 }
+
+static NSRunningApplication *runningApp(NSString *path) {
+    NSString *real = path.stringByResolvingSymlinksInPath;
+    for (NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications)
+        if (app.processIdentifier != getpid() && [app.bundleURL.path.stringByResolvingSymlinksInPath isEqual:real]) return app;
+    return nil;
+}
+
+// An app may stop to ask about unsaved work. Flame opens it again only once it is really gone, and forgets about it after a minute.
+static void reopen(NSRunningApplication *app, NSURL *url, int attempts) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,200*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        if (!app.terminated) { if (attempts > 1) reopen(app,url,attempts-1); return; }
+        [NSWorkspace.sharedWorkspace openApplicationAtURL:url configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
+    });
+}
+
+static bool tellApp(NSString *action, NSString *path) {
+    NSRunningApplication *app = runningApp(path);
+    if (!app) return false;
+    if (IS(action,"Hide")) { [app hide]; return true; } // It answers NO even when the app does hide.
+    if (IS(action,"Force Quit")) return [app forceTerminate];
+    if (![app terminate]) return false;
+    if (IS(action,"Restart")) reopen(app,[NSURL fileURLWithPath:path],300);
+    return true;
+}
