@@ -1914,6 +1914,13 @@ priv fn fit(names: str, words: str, term: str) -> u64 {
     best
 }
 
+// Every word has to fit. Several words can also be one name, so "fire engine" is :fire_engine: before any firefighter.
+priv fn fit_all(names: str, words: str, terms: Vec<str>, whole: str) -> u64 {
+    let score: u64 = 6
+    for term in terms { score = std.num.min(score, fit(names, words, term)) }
+    if terms.len() > 1 { std.num.max(score, fit(names, "", whole)) } else { score }
+}
+
 priv struct EmojiMatch {
     row: ResultRow
     score: u64
@@ -1922,7 +1929,8 @@ priv struct EmojiMatch {
 
 priv fn emoji_rows(query: str, least: u64 = 1) -> Vec<ResultRow> needs { Mac } {
     let terms: Vec<str> = []
-    for term in query.replace(":", " ").split(" ") {
+    let whole = query.replace(":", "").replace(" ", "_")
+    for term in query.replace(":", " ").replace("_", " ").split(" ") {
         if !term.is_empty() { terms.push(term.clone()) }
     }
     let found: Vec<EmojiMatch> = []
@@ -1931,8 +1939,7 @@ priv fn emoji_rows(query: str, least: u64 = 1) -> Vec<ResultRow> needs { Mac } {
         let gap = parts[0].find(" ") ?? continue
         let symbol = parts[0][..gap]
         let names = parts[0][gap + 1..].clone()
-        let score: u64 = 6
-        for term in terms { score = std.num.min(score, fit(names, parts[1], term)) }
+        let score = fit_all(names, parts[1], terms, whole)
         if score < least { continue }
         found.push(EmojiMatch {
             row: ResultRow { kind: "Emoji", title: ":${names.replace(" ", ":  :")}:", value: symbol.clone() }
@@ -1952,6 +1959,13 @@ test "emoji are found by exact name only when typed" {
     assert find_emoji(list, "+1") is .Some((23, 27))
     for name in ["", "tad", "tada2", "party", "🎉", "tada|party", "thumbsup +1"] { assert find_emoji(list, name) is .None }
     assert find_emoji(EMOJI, "saluting_face").is_some()
+}
+
+test "several words can be one name" {
+    let terms: Vec<str> = ["fire", "engine"]
+    assert fit_all("fire_engine", "", terms, "fire_engine") == 6
+    assert fit_all("woman_firefighter", "woman fire engine", terms, "fire_engine") == 5
+    assert fit_all("fire", "hot lit", terms, "fire_engine") == 0
 }
 
 test "emoji search prefers names over descriptions" {
