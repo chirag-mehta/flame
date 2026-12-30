@@ -8,7 +8,8 @@ extern service Mac {
     fn preferences(page: u64, editing: bool) = "mac_preferences"
     fn confirm(question: [u8], detail: [u8], action: [u8]) -> bool = "mac_confirm"
     fn widget(style: [u8], tag: u64, text: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_widget"
-    fn menu(items: [u8], right: u64, y: u64) -> u64 = "mac_menu"
+    fn panel_begin() = "mac_panel_begin"
+    fn panel_end(height: u64) = "mac_panel_end"
     fn inspect(path: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_inspect"
     fn prepare(personal: bool) -> bool = "mac_prepare"
     fn settle() -> bool = "mac_settle"
@@ -144,6 +145,7 @@ priv fn index_chunk(mut catalog: Catalog) -> bool needs { Mac } {
 priv struct State {
     prefs: Preferences = Preferences {}
     picker: Picker = Picker {}
+    panel: ActionPanel = ActionPanel {}
     browser: Browser = Browser {}
     home: str = ""
     mode: u64 = 0
@@ -330,6 +332,7 @@ priv fn edit(mut s: State, typed: bool = true) needs { Mac } {
 }
 
 priv fn show(mut s: State, mode: u64) needs { Mac } {
+    close_panel(mut s)
     s.browser = Browser {}
     s.preview = false
     let opened = !s.visible
@@ -347,6 +350,7 @@ priv fn show(mut s: State, mode: u64) needs { Mac } {
 }
 
 priv fn hide(mut s: State) needs { Mac } {
+    close_panel(mut s)
     s.awaiting_enter = false
     s.visible = false
     s.command = false
@@ -476,6 +480,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
             let s = State { catalog: load_index(), home: home.clone(), paused: Mac.count("paused") > 0 }
             loop {
                 let event = Mac.event()
+                if s.panel.open && panel_event(mut s, event) { continue }
                 match event {
                     0 => break
                     1 | 2 | 3 => {
@@ -491,7 +496,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     24 => run_action(mut s, "Preview")
                     25 => run_action(mut s, "Copy Path")
                     26 => run_action(mut s, "Use Plain Text")
-                    27 => menu(mut s)
+                    27 => open_panel(mut s)
                     29 | 30 => {
                         if s.visible { hide(mut s) }
                         let _added = Mac.run("Add Folder", "", 0)

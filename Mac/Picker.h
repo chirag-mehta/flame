@@ -180,44 +180,6 @@ static void nameChanged(NSString *name, pid_t app) {
     });
 }
 
-static void swapSurface(void) { // Blood draws the menu with the same calls as the launcher.
-    NSView *view = surface; surface = pickerSurface; pickerSurface = view;
-    NSMutableDictionary *all = controls; controls = pickerControls; pickerControls = all;
-    NSMutableSet *old = unused; unused = pickerUnused; pickerUnused = old;
-}
-
-static const CGFloat pickerRound = 16;
-
-// The edge catches light from above. A plain border has the same strength all the way round and looks drawn on.
-@interface Rim : NSView
-@end
-@implementation Rim
-- (NSView *)hitTest:(NSPoint)point { return nil; }
-- (void)drawRect:(NSRect)dirtyRect {
-    NSBezierPath *edge = [NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:pickerRound yRadius:pickerRound];
-    [edge appendBezierPathWithRoundedRect:NSInsetRect(self.bounds,1,1) xRadius:pickerRound-1 yRadius:pickerRound-1];
-    edge.windingRule = NSWindingRuleEvenOdd;
-    [[[NSGradient alloc] initWithColorsAndLocations:[cream() colorWithAlphaComponent:.16],0.0,[cream() colorWithAlphaComponent:.2],.6,[cream() colorWithAlphaComponent:.42],1.0,nil] drawInBezierPath:edge angle:90];
-}
-@end
-
-@interface Ground : NSView
-@end
-@implementation Ground
-- (NSView *)hitTest:(NSPoint)point { return nil; }
-- (void)drawRect:(NSRect)dirtyRect {
-    [[[NSGradient alloc] initWithStartingColor:rgb(14,11,10) endingColor:rgb(29,24,22)] drawInRect:self.bounds angle:90];
-}
-@end
-
-static void spread(NSView *view, NSView *body) {
-    view.frame = body.bounds;
-    view.autoresizingMask = NSViewWidthSizable|NSViewHeightSizable;
-    view.wantsLayer = YES;
-    view.layerContentsRedrawPolicy = NSViewLayerContentsRedrawDuringViewResize;
-    [body addSubview:view];
-}
-
 // It grows out of the caret, quickly enough not to hold up a fast typist.
 static void openPicker(void) {
     highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
@@ -228,15 +190,7 @@ static void openPicker(void) {
         step.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
         pickerPanel.animator.alphaValue = 1;
     } completionHandler:^{ pickerPanel.alphaValue = 1; }];
-    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) return;
-    CALayer *layer = pickerPanel.contentView.layer;
-    CGFloat x = 32, y = pickerAbove ? 0 : NSHeight(pickerPanel.frame);
-    CATransform3D small = CATransform3DTranslate(CATransform3DScale(CATransform3DMakeTranslation(x,y,0),.95,.95,1),-x,-y,0);
-    CABasicAnimation *grow = [CABasicAnimation animationWithKeyPath:@"transform"];
-    grow.fromValue = [NSValue valueWithCATransform3D:small];
-    grow.duration = .16;
-    grow.timingFunction = [CAMediaTimingFunction functionWithControlPoints:.2 :.9 :.3 :1];
-    [layer addAnimation:grow forKey:@"grow"];
+    unfold(pickerPanel.contentView.layer,32,pickerAbove ? 0 : NSHeight(pickerPanel.frame),NO);
 }
 
 static void makePicker(void) {
@@ -252,10 +206,13 @@ static void makePicker(void) {
     pickerPanel.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     Canvas *body = [[Canvas alloc] initWithFrame:NSMakeRect(0,0,pickerWidth,pickerTallest)];
     body.wantsLayer = YES;
-    body.layer.cornerRadius = pickerRound;
+    body.layer.cornerRadius = popupRound;
     body.layer.masksToBounds = YES;
     pickerPanel.contentView = body;
-    spread([Ground new],body);
+    Ground *ground = [Ground new];
+    ground.top = rgb(29,24,22);
+    ground.bottom = rgb(14,11,10);
+    spread(ground,body);
     pickerSurface = [[Canvas alloc] initWithFrame:body.bounds];
     [pickerSurface addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved|NSTrackingActiveAlways|NSTrackingInVisibleRect owner:pickerPanel userInfo:nil]];
     [body addSubview:pickerSurface];
@@ -264,15 +221,13 @@ static void makePicker(void) {
 
 void mac_picker_begin(void) {
     if (!pickerPanel) makePicker();
-    swapSurface();
+    swapSurface(&pickerSurface,&pickerControls,&pickerUnused);
     [unused addObjectsFromArray:controls.allKeys];
 }
 
 void mac_picker_end(uint64_t height) {
-    for (NSString *key in unused) [controls[key] removeFromSuperview];
-    [controls removeObjectsForKeys:unused.allObjects];
-    [unused removeAllObjects];
-    swapSurface();
+    dropUnused();
+    swapSurface(&pickerSurface,&pickerControls,&pickerUnused);
     BOOL show = height && pickerPlaced;
     if (show) {
         NSRect frame = NSMakeRect(pickerCorner.x,pickerAbove ? pickerCorner.y : pickerCorner.y-height,pickerWidth,height);

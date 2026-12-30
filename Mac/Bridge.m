@@ -87,15 +87,17 @@ static BOOL scrollList(NSEvent *e) {
 }
 
 #import "Windows.h"
+#import "Actions.h"
 
 @interface Window : NSPanel <NSTextFieldDelegate>
 @end
 @implementation Window
 - (BOOL)canBecomeKeyWindow { return YES; }
-- (void)controlTextDidChange:(NSNotification *)note { emit(5); }
+- (void)controlTextDidChange:(NSNotification *)note { emit(note.object == actionsFilter ? 117 : 5); }
 - (void)resignKeyWindow { [super resignKeyWindow]; if (self.visible) emit(4); }
 - (void)sendEvent:(NSEvent *)e {
     if (e.type == NSEventTypeFlagsChanged) trackCommand(e.modifierFlags);
+    if (actionsOpen()) { if (!actionsTook(e)) [super sendEvent:e]; return; }
     if (e.type == NSEventTypeScrollWheel && scrollList(e)) return;
     if (e.type == NSEventTypeKeyDown && ![(NSTextView *)input.currentEditor hasMarkedText]) {
         BOOL cmd = (e.modifierFlags & NSEventModifierFlagCommand) != 0;
@@ -217,38 +219,6 @@ static void catalog(void) {
         }
         dispatch_async(dispatch_get_main_queue(), ^{ baseline = history; apps = sorted; emit(20); });
     });
-}
-
-@interface ActionMenu : NSObject
-@property NSInteger selected;
-@end
-@implementation ActionMenu
-- (void)pick:(NSMenuItem *)sender { self.selected = sender.tag; }
-@end
-
-uint64_t mac_menu(SLICE(items),uint64_t right,uint64_t y) {
-    NSMenu *menu = [NSMenu new];
-    ActionMenu *handler = [ActionMenu new];
-    handler.selected = -1;
-    NSDictionary *shortcuts = @{@"Preview":@"y", @"Reveal in Finder":@"\r", @"Copy Only":@"c", @"Copy Path":@"C", @"Use Plain Text":@"\r",
-        @"Edit Snippet…":@"e", @"Delete Snippet…":[NSString stringWithFormat:@"%C",(unichar)NSBackspaceCharacter]};
-    NSDictionary *symbols = @{@"Open":@"arrow.up.forward.app", @"Browse Folder":@"chevron.right", @"Preview":@"eye", @"Reveal in Finder":@"folder",
-        @"Copy Path":@"link", @"Copy File":@"doc.on.doc", @"Copy Only":@"doc.on.doc", @"Use Plain Text":@"textformat",
-        @"Use Clipboard Item":@"arrow.turn.down.left", @"Use Snippet":@"arrow.turn.down.left", @"Use Emoji":@"arrow.turn.down.left", @"Remove from History":@"trash",
-        @"Edit Snippet…":@"pencil", @"Delete Snippet…":@"trash"};
-    NSInteger index = 0;
-    for (NSString *label in [STR(items) componentsSeparatedByString:@"\n"]) {
-        NSInteger position = index++;
-        if (!label.length) { [menu addItem:NSMenuItem.separatorItem]; continue; }
-        NSMenuItem *item = [menu addItemWithTitle:label action:@selector(pick:) keyEquivalent:shortcuts[label] ?: @""];
-        item.target = handler;
-        item.tag = position;
-        if (symbols[label]) item.image = [NSImage imageWithSystemSymbolName:symbols[label] accessibilityDescription:nil];
-        if (IS(label,"Use Plain Text")) item.keyEquivalentModifierMask = NSEventModifierFlagShift;
-    }
-    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(right-menu.size.width,y+4) inView:surface];
-    trackCommand(NSEvent.modifierFlags);
-    return handler.selected;
 }
 
 static void setup(void) {
@@ -577,6 +547,8 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
         s = [NSString stringWithFormat:@"%@ (%@)",about[@"CFBundleShortVersionString"],about[@"CFBundleVersion"]];
     }
     else if (IS(key,"typing")) s = pickerName();
+    else if (IS(key,"pressed")) s = pressedKeys;
+    else if (IS(key,"filter")) s = fold(actionsFilter.stringValue);
     else if (IS(key,"pickedSnippet")) s = pickedSnippet;
     else if (IS(key,"trigger")) s = prefs.trigger.stringValue;
     else if (IS(key,"replacement")) s = prefs.replacement.string;

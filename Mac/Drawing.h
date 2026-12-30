@@ -378,6 +378,68 @@ static void lift(CALayer *layer, CGFloat radius, NSColor *top, NSColor *bottom, 
     [layer addSublayer:light];
 }
 
+static const CGFloat popupRound = 16;
+
+// The edge of a popup catches light from above. A plain border is as strong all the way round and looks drawn on.
+@interface Rim : NSView
+@end
+@implementation Rim
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (void)drawRect:(NSRect)dirtyRect {
+    NSBezierPath *edge = [NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:popupRound yRadius:popupRound];
+    [edge appendBezierPathWithRoundedRect:NSInsetRect(self.bounds,1,1) xRadius:popupRound-1 yRadius:popupRound-1];
+    edge.windingRule = NSWindingRuleEvenOdd;
+    [[[NSGradient alloc] initWithColorsAndLocations:[cream() colorWithAlphaComponent:.16],0.0,[cream() colorWithAlphaComponent:.2],.6,[cream() colorWithAlphaComponent:.42],1.0,nil] drawInBezierPath:edge angle:90];
+}
+@end
+
+@interface Ground : NSView
+@property NSColor *top, *bottom;
+@end
+@implementation Ground
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (void)drawRect:(NSRect)dirtyRect { [[[NSGradient alloc] initWithStartingColor:self.bottom endingColor:self.top] drawInRect:self.bounds angle:90]; }
+@end
+
+static void spread(NSView *view, NSView *body) {
+    view.frame = body.bounds;
+    view.autoresizingMask = NSViewWidthSizable|NSViewHeightSizable;
+    view.wantsLayer = YES;
+    view.layerContentsRedrawPolicy = NSViewLayerContentsRedrawDuringViewResize;
+    [body addSubview:view];
+}
+
+// Opens a popup out of one of its corners, quickly enough not to hold up a fast typist.
+static void unfold(CALayer *layer, CGFloat x, CGFloat y, BOOL fade) {
+    if (fade) {
+        CABasicAnimation *show = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        show.fromValue = @0;
+        show.duration = .11;
+        show.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [layer addAnimation:show forKey:@"show"];
+    }
+    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) return;
+    CATransform3D small = CATransform3DTranslate(CATransform3DScale(CATransform3DMakeTranslation(x,y,0),.95,.95,1),-x,-y,0);
+    CABasicAnimation *grow = [CABasicAnimation animationWithKeyPath:@"transform"];
+    grow.fromValue = [NSValue valueWithCATransform3D:small];
+    grow.duration = .16;
+    grow.timingFunction = [CAMediaTimingFunction functionWithControlPoints:.2 :.9 :.3 :1];
+    [layer addAnimation:grow forKey:@"grow"];
+}
+
+// Blood draws a popup with the same calls as the launcher, on a surface of its own.
+static void swapSurface(NSView *__strong *view, NSMutableDictionary *__strong *all, NSMutableSet *__strong *old) {
+    NSView *front = surface; surface = *view; *view = front;
+    NSMutableDictionary *shown = controls; controls = *all; *all = shown;
+    NSMutableSet *spare = unused; unused = *old; *old = spare;
+}
+
+static void dropUnused(void) {
+    for (NSString *key in unused) [controls[key] removeFromSuperview];
+    [controls removeObjectsForKeys:unused.allObjects];
+    [unused removeAllObjects];
+}
+
 void mac_box(SLICE(style),uint64_t x,uint64_t y,uint64_t width,uint64_t height) {
     NSString *look = STR(style);
     Shape *v = control(Shape.class,look,NSMakeRect(x,y,width,height));
@@ -425,7 +487,8 @@ uint64_t mac_hint(uint64_t tag,SLICE(w),SLICE(k),uint64_t anchor,uint64_t y,SLIC
     CGFloat lead = word.length ? MIN(320,ceil(inked(word,style,13).size.width)+1) : 0, tail = capWidth(cap);
     CGFloat width = lead+tail+(lead && tail ? 7 : 0);
     CGFloat x = has(style,@"left") ? anchor : has(style,@"center") ? round(anchor-width/2) : anchor-width;
-    Hint *v = control(Hint.class,word.length ? word : cap,NSMakeRect(x,y,width,22));
+    NSRect rect = NSMakeRect(x,y,width,22);
+    Hint *v = control(Hint.class,word.length ? word : [cap stringByAppendingString:at(rect)],rect); // Several rows can show ⌘.
     v.tag = tag;
     if ([v.word isEqual:word] && [v.cap isEqual:cap] && [v.style isEqual:style]) return width;
     v.title = @"";
@@ -477,9 +540,7 @@ void mac_row(uint64_t index,uint64_t y,uint64_t width,bool selected,SLICE(kind),
 void mac_finish(void) {
     if (!inspecting && inspector) closeInspector();
     if (!previewing && previewView) closePreview();
-    for (NSString *key in unused) [controls[key] removeFromSuperview];
-    [controls removeObjectsForKeys:unused.allObjects];
-    [unused removeAllObjects];
+    dropUnused();
     surface.hidden = NO;
 }
 

@@ -14,7 +14,7 @@ A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experime
 | Tab / Shift Tab | Cycle through search, clipboard, snippets and emoji |
 | Up / Down | Change selection |
 | Return / Command 1 through 8 | Open or paste a visible result |
-| Command K | Show actions for the selected result |
+| Command K | Show everything you can do with the selected result. Type to filter, or press the keys shown beside an action |
 | Command Y | Toggle a file preview with Quick Look |
 | Command Shift C | Copy the file or application path |
 | Command Shift F | Add a folder to search |

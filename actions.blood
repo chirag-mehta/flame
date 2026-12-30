@@ -1,15 +1,75 @@
 namespace flame
 
+// Command K opens these in a panel over the launcher. Mac/Actions.h owns the panel's view, its filter field and its keys.
+priv struct Action {
+    name: str
+    group: u64
+    symbol: str
+    keys: str // One word for each key cap. The panel shows them and listens for exactly the same ones.
+    harsh: bool = false
+}
+
+priv struct ActionPanel {
+    open: bool = false
+    target: str = "" // The result it was opened for. Search can still move the list underneath.
+    all: Vec<Action> = []
+    shown: Vec<Action> = []
+    cursor: u64 = 0
+}
+
+// A blank line starts a new group. The first action is what Return does without the panel.
 priv fn actions(kind: str) -> str {
     match kind {
         "File" => "Open\nPreview\nReveal in Finder\n\nCopy Path\nCopy File"
-        "Folder" => "Browse Folder\nOpen\nReveal in Finder\n\nCopy Path"
-        "Application" => "Open\nReveal in Finder\n\nCopy Path"
+        "Folder" => "Open\nBrowse Folder\nReveal in Finder\n\nCopy Path"
+        "Application" => "Open\n\nReveal in Finder\nCopy Path"
         "Clipboard" => "Use Clipboard Item\nUse Plain Text\nCopy Only\n\nRemove from History"
         "Snippet" => "Use Snippet\nCopy Only\n\nEdit Snippet…\nDelete Snippet…"
         "Emoji" => "Use Emoji\nCopy Only"
         _ => "Open"
     }
+}
+
+priv fn action(name: str, group: u64) -> Action {
+    let (symbol, keys) = match name {
+        "Open" => ("arrow.up.forward.app", "↵")
+        "Use Clipboard Item" | "Use Snippet" | "Use Emoji" => ("arrow.turn.down.left", "↵")
+        "Browse Folder" => ("chevron.right", "→")
+        "Preview" => ("eye", "⌘ Y")
+        "Reveal in Finder" => ("folder", "⌘ ↵")
+        "Copy Path" => ("link", "⇧ ⌘ C")
+        "Copy File" => ("doc.on.doc", "")
+        "Copy Only" => ("doc.on.doc", "⌘ C")
+        "Use Plain Text" => ("textformat", "⇧ ↵")
+        "Remove from History" => ("trash", "")
+        "Edit Snippet…" => ("pencil", "⌘ E")
+        "Delete Snippet…" => ("trash", "⌘ ⌫")
+        _ => ("circle", "")
+    }
+    let harsh = match name { "Remove from History" | "Delete Snippet…" => true, _ => false }
+    Action { name: name.clone(), group: group, symbol: symbol.clone(), keys: keys.clone(), harsh: harsh }
+}
+
+priv fn listed(items: str) -> Vec<Action> {
+    let list: Vec<Action> = []
+    let group: u64 = 0
+    for name in items.split("\n") {
+        if name.is_empty() { group += 1 } else { list.push(action(name, group)) }
+    }
+    list
+}
+
+// Every word typed has to start a word of the action, so "copy" finds Copy Path and Copy File.
+priv fn narrowed(all: Vec<Action>, query: str) -> Vec<Action> {
+    let list: Vec<Action> = []
+    for item in all {
+        let name = " ${item.name.lower()}"
+        let fits = for word in query.split(" ") {
+            if !word.is_empty() && !name.contains(" $word") { break false }
+        } else { true }
+        if fits { list.push(item.clone()) }
+    }
+    list
 }
 
 priv fn run_action(mut s: State, action: str) needs { Mac } {
@@ -40,14 +100,97 @@ priv fn run_action(mut s: State, action: str) needs { Mac } {
     }
 }
 
-priv fn menu(mut s: State) needs { Mac } {
+priv fn panel_target(s: State) -> str {
+    if s.cursor >= s.rows.len() { return "" }
+    "${s.rows[s.cursor].kind} ${identity(s.rows[s.cursor])}"
+}
+
+priv fn open_panel(mut s: State) needs { Mac } {
     if s.cursor >= s.rows.len() { return }
-    let items = actions(s.rows[s.cursor].kind)
-    let options = items.split("\n")
-    let pos = s.cursor - std.num.min(s.cursor, s.offset)
-    let right: u64 = if split_view(s) { 306 } else { 696 }
-    let selection = Mac.menu(items, right, 128 + pos * 48)
-    if selection < options.len() { run_action(mut s, options[selection]) }
+    s.navigated = true // Results that arrive later keep this one selected.
+    s.awaiting_enter = false
+    s.command = false
+    draw(s)
+    let row = s.rows[s.cursor]
+    let all = listed(actions(row.kind))
+    s.panel = ActionPanel { open: true, target: panel_target(s), shown: all.clone(), all: all }
+    draw_panel(s.panel)
+}
+
+priv fn close_panel(mut s: State) needs { Mac } {
+    if !s.panel.open { return }
+    s.panel = ActionPanel {}
+    Mac.panel_end(0)
+}
+
+priv fn finish_panel(mut s: State, name: str) needs { Mac } {
+    let same = s.panel.target == panel_target(s)
+    close_panel(mut s)
+    if same { run_action(mut s, name) }
+}
+
+// Returns false for an event that the launcher should handle as usual.
+priv fn panel_event(mut s: State, event: u64) -> bool needs { Mac } {
+    let count = s.panel.shown.len()
+    if event == 6 || event == 7 {
+        if count == 0 { return true }
+        s.panel.cursor = (s.panel.cursor + (if event == 7 { 1 } else { count - 1 })) % count
+    } else if event == 117 {
+        s.panel.shown = narrowed(s.panel.all, read("filter", 0))
+        s.panel.cursor = 0
+    } else if event == 118 {
+        let keys = read("pressed", 0)
+        let name = for item in s.panel.all {
+            if item.keys == keys { break item.name.clone() }
+        } else { "" }
+        if !name.is_empty() { finish_panel(mut s, name) }
+        return true
+    } else if event == 8 || (event >= 120 && event < 140) {
+        let chosen = if event == 8 { s.panel.cursor } else { event - 120 }
+        if chosen < count { finish_panel(mut s, s.panel.shown[chosen].name.clone()) }
+        return true
+    } else if event >= 140 && event < 160 { // The pointer moved over a row.
+        if event - 140 >= count || event - 140 == s.panel.cursor { return true }
+        s.panel.cursor = event - 140
+    } else if event == 27 || event == 28 || event == 116 {
+        close_panel(mut s)
+        return true
+    } else {
+        return event == 63 || (event >= 100 && event < 108)
+    }
+    draw_panel(s.panel)
+    true
+}
+
+priv fn draw_panel(p: ActionPanel) needs { Mac } {
+    Mac.panel_begin()
+    let y: u64 = 6
+    for i in 0..p.shown.len() {
+        let item = p.shown[i]
+        if i > 0 && item.group != p.shown[i - 1].group { y += 10 }
+        let chosen = i == p.cursor
+        let tone = if chosen { "title hot" } else if item.harsh { "title alert" } else { "title" }
+        if chosen { Mac.shape("pick", 6, y, 288, 34) }
+        Mac.symbol(item.symbol, 14, y + 3, 28, 28, 14, tone)
+        Mac.label(item.name, 50, y + 7, 150, 14, tone)
+        let caps = item.keys.split(" ")
+        let x: u64 = 286
+        let k = caps.len()
+        while k > 0 {
+            k -= 1
+            // Return always runs the chosen row, so only that one may say so.
+            if caps[k].is_empty() || (item.keys == "↵" && !chosen) { continue }
+            x -= Mac.hint(0, "", caps[k], x, y + 6, if chosen { "hot" } else { "" }) + 4
+        }
+        Mac.button(120 + i, item.name, 6, y, 288, 34, chosen)
+        y += 34
+    }
+    if p.shown.is_empty() {
+        Mac.label("No matching actions", 18, y + 8, 260, 13, "quiet")
+        y += 34
+    }
+    Mac.shape("rule", 14, y + 8, 272, 1)
+    Mac.panel_end(y + 48)
 }
 
 test "file and clipboard actions stay separate" {
@@ -57,7 +200,6 @@ test "file and clipboard actions stay separate" {
     assert !actions("File").contains("Remove from History")
     assert actions("Snippet").contains("Edit Snippet…") && actions("Snippet").contains("Delete Snippet…")
 }
-
 
 test "Finder and copy-only actions apply to the right selections" {
     for kind in ["File", "Folder", "Application"] {
@@ -71,4 +213,22 @@ test "Finder and copy-only actions apply to the right selections" {
     for kind in ["Google", "Setting", "Preferences"] {
         assert !actions(kind).contains("Reveal in Finder")
     }
+}
+
+test "no two actions share a key" {
+    for kind in ["File", "Folder", "Application", "Clipboard", "Snippet", "Emoji"] {
+        let list = listed(actions(kind))
+        for i in 0..list.len() {
+            assert list[i].symbol != "circle"
+            for j in 0..i { assert list[i].keys.is_empty() || list[i].keys != list[j].keys }
+        }
+    }
+}
+
+test "typing narrows the actions by the start of any word" {
+    let all = listed(actions("File"))
+    let found = narrowed(all, "copy")
+    assert found.len() == 2 && found[0].name == "Copy Path" && found[1].name == "Copy File"
+    assert narrowed(all, "copy f").len() == 1
+    assert narrowed(all, "").len() == all.len() && narrowed(all, "opy").is_empty()
 }
