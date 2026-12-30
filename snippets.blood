@@ -12,19 +12,55 @@ priv fn read_snippets(path: str) -> Vec<Snippet> needs { std.sys.Fs } fails { st
 }
 
 priv fn change(path: str, key: str, text: Option<str>) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
-    if !valid_trigger(key) { return false }
+    edit_snippet(path, key, .None, key, text)?.is_empty()
+}
+
+priv fn edit_snippet(path: str, original: str, expected: Option<str>, key: str, text: Option<str>) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    if !valid_trigger(key) { return "Start with : then use 1–47 letters, digits, _ or -." }
+    if text is .Some(value) {
+        if value.is_empty() { return "Enter the text to insert." }
+    }
     let entries: Vec<Snippet> = []
+    let current = expected.is_none()
     for item in read_snippets(path)? {
-        if item.key == key { continue }
-        if text.is_some() && (item.key.starts_with(key) || key.starts_with(item.key)) { return false }
+        if item.key == original {
+            if expected is .Some(previous) { current = item.text == previous }
+            continue
+        }
+        if text.is_some() && (item.key.starts_with(key) || key.starts_with(item.key)) {
+            return "This trigger overlaps with ${item.key}. Choose another."
+        }
         entries.push(item.clone())
     }
+    if !current { return "This snippet changed elsewhere. Cancel and reopen it." }
     if text is .Some(value) {
-        if value.is_empty() { return false }
         entries.push(Snippet { key: key.clone(), text: value.clone() })
     }
     std.sys.Fs.write_atomic(path, std.json.encode(entries))?
-    true
+    ""
+}
+
+priv fn save_editor(dir: str, original: Snippet, key: str, text: Option<str>) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    std.sys.Fs.make_dir_all(dir)?
+    let lock = std.sys.Fs.lock_path("$dir/snippets.lock")?
+    defer std.sys.Fs.Lock.release(move lock)
+    let expected: Option<str> = if original.key.is_empty() { .None } else { .Some(original.text.clone()) }
+    edit_snippet("$dir/snippets.json", original.key, expected, key, text)?
+}
+
+test "the editor never overwrites another trigger or a newer CLI edit" {
+    provide { std.sys.MemFs } {
+        assert change("/s", ":one", .Some("original"))?
+        assert !edit_snippet("/s", "", .None, ":one", .Some("collision"))?.is_empty()
+        assert edit_snippet("/s", ":one", .Some("original"), ":two", .Some("new"))?.is_empty()
+        assert read_snippets("/s")?[0].key == ":two"
+        assert change("/s", ":two", .Some("CLI"))?
+        assert !edit_snippet("/s", ":two", .Some("new"), ":two", .None)?.is_empty()
+        assert !edit_snippet("/s", ":two", .Some("new"), ":three", .Some("old"))?.is_empty()
+        assert read_snippets("/s")?[0].text == "CLI"
+        assert edit_snippet("/s", ":two", .Some("CLI"), ":two", .None)?.is_empty()
+        assert read_snippets("/s")?.is_empty()
+    }
 }
 
 priv fn cli(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
