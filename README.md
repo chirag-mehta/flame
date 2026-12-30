@@ -11,7 +11,7 @@ A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experime
 | Command , | Open Flame Settings |
 | Right Arrow | Browse the selected folder when the caret is at the end |
 | Left Arrow or Backspace | Go back at a trailing slash |
-| Tab / Shift Tab | Cycle through search, clipboard and snippets |
+| Tab / Shift Tab | Cycle through search, clipboard, snippets and emoji |
 | Up / Down | Change selection |
 | Return / Command 1 through 8 | Open or paste a visible result |
 | Command K | Show actions for the selected result |
@@ -21,8 +21,8 @@ A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experime
 | Shift Return | Use a clipboard item's plain text when available |
 | Command Return or Command R | Show the selected file, folder or app in Finder |
 | Option Return | Search Google from search, even with a local match |
-| Command C | Copy selected text, or copy a clip or snippet without pasting |
-| : | Find a snippet by its trigger |
+| Command C | Copy selected text, or copy a clip, snippet or emoji without pasting |
+| : | Find a snippet by its trigger or an emoji by its name |
 | Command N | Create a snippet from the snippets tab |
 | Hold Command | Show ⌘1 through ⌘8 and shortcuts for this selection |
 | Escape | Close the preview, go back through visited folders, then dismiss |
@@ -57,7 +57,7 @@ Type `snap left` or `snap` in Flame, or choose Window in the menu bar. Allow Acc
 
 Hold Control Option and press an arrow for halves, U/I/J/K for corners, Return to maximize, C to center or Delete to restore the original frame. D/F/G select thirds and E/T select two thirds. Add Command to the left or right arrow to change displays. The Window menu lists registered shortcuts. Rectangle takes priority while running. You can turn shortcuts and edge snapping off in that menu.
 
-## Clipboard and snippets
+## Clipboard, snippets and emoji
 
 Allow pasteboard access if macOS asks. Use the menu bar to pause or clear history. Command K lets you copy an item without pasting or remove just that item from history. New copies are captured every 350 ms, so rapid successive copies can be missed. History and the pause setting survive relaunches. Flame keeps copies for 30 days, with no item count or total history size cap. Older copies expire while Flame runs or on its next launch. Rich formats and images are restored together. The receiving app chooses the format. A preview can show plain text even when the restored item has HTML. Concealed and transient types are skipped. Unmarked sensitive data can still be captured.
 
@@ -67,9 +67,11 @@ Earlier versions kept the key in your login Keychain. If you have clips from the
 
 Flame loads titles for search and fetches full copies for preview or paste. A cache holds recent data. To protect the Mac, Flame skips a copy if queued raw data would exceed one sixteenth of physical memory or if free space is below 1 GiB plus twice the incoming size. SQLite also limits individual rows. The menu and clipboard footer show save failures. Clearing history removes Flame’s stored copies and leaves the system clipboard alone.
 
-Snippets, pasting and window shortcuts need Accessibility. In Flame, choose **Settings → Access → Enable**, then enable Flame in **System Settings → Privacy & Security → Accessibility**. If the switch is already on but Flame reports it off after a rebuild, remove the old entry with − and add `/Applications/Flame.app` with +. Full Disk Access is separate.
+Snippets, emoji, pasting and window shortcuts need Accessibility. In Flame, choose **Settings → Access → Enable**, then enable Flame in **System Settings → Privacy & Security → Accessibility**. If the switch is already on but Flame reports it off after a rebuild, remove the old entry with − and add `/Applications/Flame.app` with +. Full Disk Access is separate.
 
 Type a trigger at the start of a field or after a space. Flame replaces it as you type the last character. It never reads the app you are typing in, so it doesn’t depend on what an editor, browser or terminal exposes. Anything you type while the text is on its way follows it in order.
+
+Emoji work the same way: type `:tada:` and it becomes 🎉 at the second colon. The names are the ones GitHub and Slack use. If you don’t know a name, open Flame, press Shift Tab for the emoji tab and describe it, such as `party` or `broken heart`. Return pastes it. The ones you use most come first.
 
 To do this, Flame sees each key you press. It remembers the last 64 bytes in memory, holds the keys you press while a paste is on its way, for a second at most, and writes none of it down. Password fields that use macOS secure input hide their keys from it. The replacement is pasted: Flame borrows the clipboard, then puts back what was there once the text has been read, or after about ten seconds. Pressing Command V within about half a second of a snippet pastes the snippet again. If it can’t borrow the clipboard, or you click first, the trigger stays as you typed it. If another app comes forward first, nothing meant for the first app goes to the second. Snippets are plain text in `~/Library/Application Support/Flame/snippets.json`. Keep secrets out of them.
 
@@ -84,6 +86,8 @@ flame doctor
 `flame doctor` asks the running app which version it is and what is working: Accessibility, snippets, clipboard history, the last window move and opening at login. It never prints what you typed or copied.
 
 The [agent skill](skills/flame/SKILL.md) lets a local AI app call these commands. Keys are case sensitive, trigger immediately, and cannot be prefixes of other keys. List prints only keys. Use `set-stdin` for exact file contents, including trailing newlines, without putting the replacement in command arguments.
+
+Emoji names come from [gemoji](https://github.com/github/gemoji). Its license is in [emoji-license.txt](emoji-license.txt).
 
 ## Indexing
 

@@ -92,7 +92,7 @@ priv fn general_page() needs { Mac } {
 
 priv fn access_page() needs { Mac } {
     let trusted = Mac.count("trusted") > 0
-    Mac.widget("title", 0, "Paste and expand snippets", 32, 112, 424, 22)
+    Mac.widget("title", 0, "Paste, snippets and emoji", 32, 112, 424, 22)
     Mac.widget("body", 0, if trusted { "Accessibility is on" } else { "Accessibility is off" }, 32, 138, 424, 22)
     Mac.widget(if trusted { "button" } else { "primary" }, 45, if trusted { "Manage…" } else { "Enable…" }, 488, 117, 160, 36)
     Mac.widget("rule", 0, "", 32, 184, 616, 1)
