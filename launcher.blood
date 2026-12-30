@@ -304,9 +304,10 @@ priv fn expand(s: State) needs { Mac } {
     }
 }
 
-pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std.json.Bad } {
     provide { std.sys.Host } {
         let args = std.os.args()
+        if !args.is_empty() && args[0] == "challenge" { return challenge(args.slice(1, args.len()))? }
         if args.len() > 1 && args[0] == "results" {
             provide { Mac } { return results(args)? }
         }
