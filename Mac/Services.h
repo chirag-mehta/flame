@@ -103,29 +103,55 @@ static id attr(AXUIElementRef element, CFStringRef name) {
     return CFBridgingRelease(value);
 }
 
-static void inspectCaret(pid_t pid) {
-    if (IsSecureEventInputEnabled() || NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != pid) return;
+static id focusedEditor(pid_t pid) {
+    if (IsSecureEventInputEnabled() || NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != pid) return nil;
     AXUIElementRef app = AXUIElementCreateApplication(pid);
     AXUIElementSetMessagingTimeout(app,.08);
     id focus = attr(app,kAXFocusedUIElementAttribute);
     CFRelease(app);
-    if (!focus) return;
-    if (field) CFRelease(field);
-    field = (AXUIElementRef)CFRetain((__bridge CFTypeRef)focus);
-    AXUIElementSetMessagingTimeout(field,.08);
-    if ([attr(field,kAXSubroleAttribute) isEqual:(__bridge NSString *)kAXSecureTextFieldSubrole]) return;
-    id selection = attr(field,kAXSelectedTextRangeAttribute);
-    if (!selection || !AXValueGetValue((__bridge AXValueRef)selection,kAXValueCFRangeType,&caret) || caret.length || caret.location < 2) return;
-    CFRange range = CFRangeMake(MAX(0,caret.location-50),MIN(50,caret.location));
-    AXValueRef param = AXValueCreate(kAXValueCFRangeType,&range);
-    CFTypeRef result = NULL;
-    AXUIElementCopyParameterizedAttributeValue(field,kAXStringForRangeParameterizedAttribute,param,&result);
-    CFRelease(param);
-    suffix = CFBridgingRelease(result);
-    if (suffix.length) emit(14);
+    if (!focus) return nil;
+    AXUIElementRef editor = (__bridge AXUIElementRef)focus;
+    AXUIElementSetMessagingTimeout(editor,.08);
+    if ([attr(editor,kAXSubroleAttribute) isEqual:(__bridge NSString *)kAXSecureTextFieldSubrole]) return nil;
+    return focus;
 }
 
+static BOOL selectedRange(AXUIElementRef editor, CFRange *range) {
+    id selection = attr(editor,kAXSelectedTextRangeAttribute);
+    return selection && CFGetTypeID((__bridge CFTypeRef)selection) == AXValueGetTypeID() &&
+        AXValueGetValue((__bridge AXValueRef)selection,kAXValueCFRangeType,range);
+}
+
+static BOOL inspectCaret(pid_t pid, NSString *ending) {
+    id focus = focusedEditor(pid);
+    AXUIElementRef editor = (__bridge AXUIElementRef)focus;
+    CFRange position;
+    if (!editor || !selectedRange(editor,&position) || position.length || position.location < 2) return NO;
+    CFRange range = CFRangeMake(MAX(0,position.location-52),MIN(52,position.location));
+    AXValueRef param = AXValueCreate(kAXValueCFRangeType,&range);
+    CFTypeRef result = NULL;
+    AXUIElementCopyParameterizedAttributeValue(editor,kAXStringForRangeParameterizedAttribute,param,&result);
+    CFRelease(param);
+    NSString *before = CFBridgingRelease(result);
+    if (![before isKindOfClass:NSString.class] || ![before hasSuffix:ending]) return NO;
+    if (![before containsString:@":"]) return YES;
+    if (field) CFRelease(field);
+    field = (AXUIElementRef)CFRetain((__bridge CFTypeRef)focus);
+    caret = position;
+    suffix = before;
+    emit(14);
+    return YES;
+}
+
+static NSUInteger sequence;
 static NSString *endings;
+static void checkEnding(pid_t pid, NSString *ending, NSUInteger generation, BOOL retry) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(retry ? 45 : 18)*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        if (generation != sequence || !monitor) return;
+        if (!inspectCaret(pid,ending) && !retry) checkEnding(pid,ending,generation,YES);
+    });
+}
+
 void mac_watch(SLICE(keys)) {
     endings = STR(keys);
     static BOOL lastTrusted;
@@ -137,40 +163,70 @@ void mac_watch(SLICE(keys)) {
         monitor = nil;
     } else if (!monitor) {
         monitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^(NSEvent *e) {
-            static NSUInteger sequence;
-            NSUInteger generation = ++sequence;
+            static BOOL candidate;
+            BOOL afterEnding = candidate;
+            candidate = NO;
+            sequence++;
             if (e.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagControl) || IsSecureEventInputEnabled()) return;
-            if (e.characters.length != 1 || ![endings containsString:e.characters]) return;
-            pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,30000000),dispatch_get_main_queue(),^{
-                if (generation == sequence && monitor) inspectCaret(pid);
-            });
+            if (e.CGEvent && CGEventGetIntegerValueField(e.CGEvent,kCGEventSourceUnixProcessID) == getpid()) return;
+            if (e.characters.length != 1) return;
+            candidate = [endings containsString:e.characters];
+            if (!candidate && !(afterEnding && [e.characters isEqual:@" "])) return;
+            checkEnding(NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier,e.characters,sequence,NO);
         }];
     }
 }
 
-static BOOL selectRange(CFRange range) {
+static BOOL selectRange(AXUIElementRef editor, CFRange range) {
     AXValueRef v = AXValueCreate(kAXValueCFRangeType,&range);
-    AXError err = AXUIElementSetAttributeValue(field,kAXSelectedTextRangeAttribute,v);
+    AXError err = AXUIElementSetAttributeValue(editor,kAXSelectedTextRangeAttribute,v);
     CFRelease(v);
     return err == kAXErrorSuccess;
 }
 
-static bool replaceKey(NSString *key, NSString *value) {
-    if (!field || !key.length) return false;
+static BOOL selectionMatches(AXUIElementRef editor, CFRange expected, NSString *key) {
+    CFRange actual;
+    return selectedRange(editor,&actual) && actual.location == expected.location && actual.length == expected.length &&
+        [attr(editor,kAXSelectedTextAttribute) isEqual:key];
+}
+
+static void typeReplacement(pid_t pid, NSString *text) {
+    [text enumerateSubstringsInRange:NSMakeRange(0,text.length) options:NSStringEnumerationByComposedCharacterSequences
+        usingBlock:^(NSString *part, NSRange r, NSRange enclosing, BOOL *stop) {
+            if (IsSecureEventInputEnabled() || NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != pid) {
+                *stop = YES;
+                return;
+            }
+            NSData *utf16 = [part dataUsingEncoding:NSUTF16LittleEndianStringEncoding];
+            for (int down=1; down>=0; down--) {
+                CGEventRef event = CGEventCreateKeyboardEvent(NULL,0,down);
+                CGEventSetFlags(event,0);
+                CGEventKeyboardSetUnicodeString(event,part.length,utf16.bytes);
+                CGEventPostToPid(pid,event);
+                CFRelease(event);
+            }
+        }];
+}
+
+static void replaceKey(NSString *key, NSString *value) {
+    if (!field || !key.length || !value.length || caret.location < (CFIndex)key.length) return;
     pid_t pid;
     CFRange current;
-    Boolean editable = false;
-    id selection = attr(field,kAXSelectedTextRangeAttribute);
-    if (!selection || !AXValueGetValue((__bridge AXValueRef)selection,kAXValueCFRangeType,&current) ||
-        current.location != caret.location || current.length || caret.location < (CFIndex)key.length || IsSecureEventInputEnabled() ||
-        AXUIElementGetPid(field,&pid) || NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != pid ||
-        AXUIElementIsAttributeSettable(field,kAXSelectedTextAttribute,&editable) || !editable) return false;
-    if (!selectRange(CFRangeMake(caret.location-key.length,key.length))) return false;
-    BOOL ok = [attr(field,kAXSelectedTextAttribute) isEqual:key] &&
-        !AXUIElementSetAttributeValue(field,kAXSelectedTextAttribute,(__bridge CFStringRef)value);
-    if (!ok) selectRange(caret);
-    return ok;
+    if (AXUIElementGetPid(field,&pid) || ![focusedEditor(pid) isEqual:(__bridge id)field] ||
+        !selectedRange(field,&current) || current.location != caret.location || current.length) return;
+    CFRange span = CFRangeMake(caret.location-key.length,key.length);
+    if (!selectRange(field,span)) return;
+    if (!selectionMatches(field,span,key)) { selectRange(field,current); return; }
+    AXUIElementSetAttributeValue(field,kAXSelectedTextAttribute,(__bridge CFStringRef)value);
+    id original = (__bridge id)field;
+    NSUInteger generation = sequence;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,24*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        if (generation != sequence || ![focusedEditor(pid) isEqual:original]) return;
+        AXUIElementRef editor = (__bridge AXUIElementRef)original;
+        if (!selectionMatches(editor,span,key)) return;
+        if (!CGPreflightPostEventAccess()) { selectRange(editor,current); return; }
+        typeReplacement(pid,value);
+    });
 }
 
 void mac_replace(SLICE(key),SLICE(text)) {

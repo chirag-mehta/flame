@@ -4,15 +4,26 @@
 
 static int pasteEvents;
 static pid_t pastePID;
-static void capturePaste(pid_t pid, CGEventRef event) {
+static NSMutableString *inserted;
+static void captureInput(pid_t pid, CGEventRef event) {
     assert(pid == pastePID);
+    if (inserted) {
+        assert(CGEventGetFlags(event) == 0);
+        if (CGEventGetType(event) == kCGEventKeyDown) {
+            UniChar chars[16];
+            UniCharCount count = 0;
+            CGEventKeyboardGetUnicodeString(event,16,&count,chars);
+            [inserted appendString:[NSString stringWithCharacters:chars length:count]];
+        }
+        return;
+    }
     assert(CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode) == kVK_ANSI_V);
     assert(CGEventGetFlags(event) == kCGEventFlagMaskCommand);
     assert(CGEventGetType(event) == (pasteEvents ? kCGEventKeyUp : kCGEventKeyDown));
     pasteEvents++;
 }
 
-#define CGEventPostToPid capturePaste
+#define CGEventPostToPid captureInput
 #import "../Mac/Bridge.m"
 #undef CGEventPostToPid
 
@@ -110,6 +121,13 @@ static void verifyPaste(void) {
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.06]];
     assert(pasteEvents == 2);
     [pb releaseGlobally];
+    inserted = [NSMutableString new];
+    typeReplacement(NSRunningApplication.currentApplication.processIdentifier,@"wrong destination");
+    assert(!inserted.length);
+    typeReplacement(pastePID,@"Café 👋");
+    assert([inserted isEqual:@"Café 👋"]);
+    inserted = nil;
+    puts("Expansion: captured Unicode fallback, skipped wrong destination");
     puts("Paste: captured Command-V for original app only, cancelled after focus or clipboard change");
 }
 

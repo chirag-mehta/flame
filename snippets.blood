@@ -123,6 +123,9 @@ priv fn endings(items: Vec<Snippet>) -> str {
 priv fn expansion(items: Vec<Snippet>, before: str) -> Option<Snippet> {
     for item in items {
         if matches(before, item.key) { return .Some(item.clone()) }
+        if before.ends_with(" ") && matches(before[0..before.len() - 1], item.key) {
+            return .Some(Snippet { key: "${item.key} ", text: "${item.text} " })
+        }
     }
     .None
 }
@@ -140,4 +143,16 @@ test "hand off the full key and multiline replacement after dropping the caret b
         assert item.text == "Thanks,\nSam"
     }
     assert expansion(items, "host:sig").is_none()
+}
+
+test "a fast space after a trigger survives expansion" {
+    let items: Vec<Snippet> = [Snippet { key: ":site", text: "https://example.org" }]
+    let result = expansion(items, "See :site ")
+    assert result.is_some()
+    if result is .Some(item) {
+        assert item.key == ":site "
+        assert item.text == "https://example.org "
+    }
+    assert expansion(items, "host:site ").is_none()
+    assert expansion(items, ":sites ").is_none()
 }
