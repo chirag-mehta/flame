@@ -156,7 +156,7 @@ priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.s
             return
         }
         s.snippets = read_snippets("$dir/snippets.json") ?? []
-        Mac.watch(endings(s.snippets))
+        Mac.watch(std.json.encode(s.snippets))
     }
     if event == 50 || event == 49 || event == 51 || (event >= 36 && event <= 38) {
         s.prefs.editing = false

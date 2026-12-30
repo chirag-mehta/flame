@@ -1,0 +1,125 @@
+namespace flame
+
+// The last few characters typed since a click, a shortcut or an app switch. The keyboard thread owns one.
+@repr(C)
+pub struct Typing {
+    len: u64
+    erase: u64
+    text: [u8; 64]
+}
+
+priv fn moves_caret(chars: [u8]) -> bool {
+    if chars.is_empty() || chars.len() > 16 || chars[0] < 32 || chars[0] == 127 { return true }
+    // macOS reports arrows and function keys as U+F700 to U+F8FF.
+    chars.len() == 3 && chars[0] == 239 && chars[1] >= 156 && chars[1] <= 163
+}
+
+// Mac/Typing.h calls this for every key pressed in any app, so nothing below allocates or waits.
+@export("flame_typed")
+pub fn typed(mut line: Typing, key: u64, flags: u64, chars: [u8], triggers: [u8]) -> u64 {
+    press(mut line, key, flags, chars, triggers)
+}
+
+// Returns which trigger was just completed, counting from 1, or 0. The key that completes it hasn't reached the app yet,
+// so `erase` is how many characters before it have to go.
+priv fn press(mut line: Typing, key: u64, flags: u64, chars: [u8], triggers: [u8]) -> u64 {
+    let option = flags & 0x80000 != 0
+    let shortcut = flags & 0x140000 != 0
+    if key == 51 && !option && !shortcut {
+        while line.len > 0 {
+            line.len -= 1
+            if line.text[line.len] & 0xC0 != 0x80 { break }
+        }
+        return 0
+    }
+    if shortcut || moves_caret(chars) { line.len = 0; return 0 }
+    if line.len + chars.len() > 64 {
+        let extra = line.len + chars.len() - 64
+        for i in extra..line.len { line.text[i - extra] = line.text[i] }
+        line.len -= extra
+    }
+    for i in 0..chars.len() { line.text[line.len + i] = chars[i] }
+    line.len += chars.len()
+    // Input methods and other tools can deliver several characters at once. They may start a trigger but not finish it.
+    if chars.len() != 1 { return 0 }
+    let start: u64 = 0
+    let slot: u64 = 1
+    for i in 0..=triggers.len() {
+        if i < triggers.len() && triggers[i] != 10 { continue }
+        if matches(line.text[0..line.len], triggers[start..i]) {
+            line.len = 0
+            line.erase = i - start - 1
+            return slot
+        }
+        start = i + 1
+        slot += 1
+    }
+    0
+}
+
+priv fn type_out(mut line: Typing, text: str) -> u64 {
+    let found: u64 = 0
+    for i in 0..text.len() {
+        let slot = press(mut line, 0, 0, text[i..i + 1], ":br\n:linkedin\n:sig_2")
+        if slot > 0 { found = found * 10 + slot }
+    }
+    found
+}
+
+priv fn blank() -> Typing { Typing { len: 0, erase: 0, text: [0; 64] } }
+
+test "a trigger expands as soon as its last key is pressed" {
+    let line = blank()
+    assert type_out(mut line, ":linkedi") == 0
+    assert type_out(mut line, "n") == 2
+    assert line.len == 0 && line.erase == 8
+    assert type_out(mut line, "See :sig_2 and :br") == 31
+    assert type_out(mut line, "host:br http://a:br ::br") == 0
+}
+
+test "corrections count, and anything that moves the caret starts over" {
+    let line = blank()
+    assert type_out(mut line, ":linkee") == 0
+    assert press(mut line, 51, 0, "\u{7F}", ":linkedin") == 0
+    assert type_out(mut line, "din") == 2
+    for step in ["\u{F702}", "\r", "\t", "\u{1B}", ""] {
+        assert type_out(mut line, ":b") == 0
+        assert press(mut line, 0, 0, step, ":br") == 0
+        assert type_out(mut line, "r") == 0
+    }
+    assert type_out(mut line, ":b") == 0
+    assert press(mut line, 9, 0x100000, "v", ":br") == 0
+    assert type_out(mut line, "r") == 0
+    assert type_out(mut line, ":b") == 0
+    assert press(mut line, 51, 0x80000, "\u{7F}", ":br") == 0
+    assert type_out(mut line, "r") == 0
+}
+
+test "Delete removes a whole accented letter or emoji" {
+    let line = blank()
+    assert press(mut line, 0, 0, "é", ":br") == 0
+    assert press(mut line, 0, 0, "👋", ":br") == 0
+    assert line.len == 6
+    assert press(mut line, 51, 0, "\u{7F}", ":br") == 0
+    assert line.len == 2
+    assert press(mut line, 51, 0, "\u{7F}", ":br") == 0
+    assert press(mut line, 51, 0, "\u{7F}", ":br") == 0
+    assert line.len == 0
+    assert type_out(mut line, ":br") == 1
+}
+
+test "long typing keeps the newest characters" {
+    let line = blank()
+    for i in 0..40 { assert type_out(mut line, "word ") == 0 }
+    assert line.len == 64
+    assert type_out(mut line, ":linkedin") == 2
+    assert press(mut line, 0, 0, "x", "") == 0
+}
+
+test "text that arrives in one piece can start a trigger but not finish it" {
+    let line = blank()
+    assert press(mut line, 0, 0, ":br", ":br") == 0
+    assert press(mut line, 0, 0, " :b", ":br") == 0
+    assert press(mut line, 0, 0, "r", ":br") == 1
+    assert line.erase == 2
+}

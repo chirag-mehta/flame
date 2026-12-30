@@ -4,29 +4,36 @@
 
 static int pasteEvents;
 static pid_t pastePID;
-static NSMutableString *inserted;
 static void captureInput(pid_t pid, CGEventRef event) {
     assert(pid == pastePID);
-    if (inserted) {
-        if (CGEventGetType(event) != kCGEventKeyDown) return;
-        int64_t code = CGEventGetIntegerValueField(event,kCGKeyboardEventKeycode);
-        assert(CGEventGetFlags(event) == (code == kVK_Return ? kCGEventFlagMaskShift : 0));
-        if (code == kVK_Delete) [inserted appendString:@"<"];
-        else if (code == kVK_Return) [inserted appendString:@"|"];
-        else {
-            UniChar chars[64];
-            UniCharCount count = 0;
-            CGEventKeyboardGetUnicodeString(event,64,&count,chars);
-            assert(count > 0 && count <= 20);
-            [inserted appendString:[NSString stringWithCharacters:chars length:count]];
-        }
-        return;
-    }
     assert(CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode) == kVK_ANSI_V);
     assert(CGEventGetFlags(event) == kCGEventFlagMaskCommand);
     assert(CGEventGetType(event) == (pasteEvents ? kCGEventKeyUp : kCGEventKeyDown));
     pasteEvents++;
 }
+
+// What Flame sends to the app in front, as text: < is Delete, V is Command-V, ^ lets go of a letter, the rest are themselves.
+static NSMutableString *sent;
+static void record(CGEventRef event) {
+    if (CGEventGetType(event) == kCGEventKeyUp && CGEventGetIntegerValueField(event,kCGKeyboardEventKeycode) == 0) { [sent appendString:@"^"]; return; }
+    if (CGEventGetType(event) != kCGEventKeyDown) return;
+    int64_t code = CGEventGetIntegerValueField(event,kCGKeyboardEventKeycode);
+    if (code == kVK_Delete) { assert(!CGEventGetFlags(event)); [sent appendString:@"<"]; return; }
+    if (code == kVK_ANSI_V && CGEventGetFlags(event) == kCGEventFlagMaskCommand) { [sent appendString:@"V"]; return; }
+    UniChar chars[8];
+    UniCharCount count = 0;
+    CGEventKeyboardGetUnicodeString(event,8,&count,chars);
+    [sent appendString:[NSString stringWithCharacters:chars length:count]];
+}
+static CGEventRef keyPressed(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *info);
+static void capturePost(CGEventTapLocation place, CGEventRef event) {
+    // Flame's message to its own tap comes back through it, as it does on a real Mac.
+    if ((uint32_t)CGEventGetIntegerValueField(event,kCGEventSourceUserData) == 0x476F) assert(!keyPressed(NULL,kCGEventKeyUp,event,NULL));
+    else record(event);
+}
+static pid_t testFront = 1;
+
+static void captureTap(CGEventTapProxy proxy, CGEventRef event) { record(event); }
 
 // A window that behaves like one on a real display. Its bottom edge can't leave the screen.
 static CGRect fakeWindow;
@@ -98,16 +105,30 @@ static CFDataRef testExport(SecKeyRef key, CFErrorRef *error) {
 @end
 #define generalPasteboard testPasteboard
 #define CGEventPostToPid captureInput
+#define CGEventPost capturePost
+#define AXIsProcessTrusted() true
+#define GetProcessPID(serial,pid) (*(pid) = testFront)
+#define CGEventTapPostEvent captureTap
 #define AXUIElementSetAttributeValue fakeSet
 #define AXUIElementCopyAttributeValue fakeGet
 #define AXUIElementIsAttributeSettable fakeSettable
 #import "../Mac/Bridge.m"
 #undef CGEventPostToPid
+#undef CGEventPost
+#undef AXIsProcessTrusted
+#undef GetProcessPID
+#undef CGEventTapPostEvent
 #undef AXUIElementSetAttributeValue
 #undef AXUIElementCopyAttributeValue
 #undef AXUIElementIsAttributeSettable
 #undef SecItemCopyMatching
 #undef SecKeyCopyExternalRepresentation
+
+// Stands in for typing.blood, which has its own tests: "!" completes the second trigger.
+uint64_t flame_typed(Typing *line, uint64_t key, uint64_t flags, SLICE(chars), SLICE(triggers)) {
+    line->erase = 4;
+    return charsLen == 1 && chars[0] == '!' ? 2 : 0;
+}
 
 #import "history.m"
 
@@ -190,27 +211,124 @@ static void verifyKeyboard(void) {
 
 static void pump(double seconds) { [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]]; }
 
-static NSString *offeredText(void) {
-    uint8_t out[256];
-    size_t n = mac_read((const uint8_t *)"before",6,0,out,sizeof out);
-    return [[NSString alloc] initWithBytes:out length:n encoding:NSUTF8StringEncoding];
+static BOOL sendKey(NSString *text, int64_t owner, BOOL down) {
+    UniChar chars[8];
+    [text getCharacters:chars range:NSMakeRange(0,text.length)];
+    CGEventRef event = CGEventCreateKeyboardEvent(NULL,0,down);
+    CGEventKeyboardSetUnicodeString(event,text.length,chars);
+    CGEventSetIntegerValueField(event,kCGEventSourceUserData,owner);
+    BOOL passed = keyPressed(NULL,down ? kCGEventKeyDown : kCGEventKeyUp,event,NULL) != NULL;
+    CFRelease(event);
+    return passed;
 }
+static BOOL typeKey(NSString *text) { return sendKey(text,0,YES); }
 
-static void verifyEndings(void) {
-    [events removeAllObjects];
-    beforeCaret = @"See :sig dog";
-    checked = sequence;
-    recent = offered = 1 | 1<<4;
-    assert(offerEnding() && [events isEqual:@[@14]]);
-    assert([offeredText() isEqual:@"See :sig dog"] && !offeredText().length);
-    mac_replace((const uint8_t *)"",0,(const uint8_t *)"",0);
-    assert(events.count == 2 && [offeredText() isEqual:@"See :sig"]);
-    mac_replace((const uint8_t *)"",0,(const uint8_t *)"",0);
-    assert(events.count == 2 && !beforeCaret && !offered && recent);
-    checkTyped(sequence,0,'g',99);
-    assert(!recent);
-    [events removeAllObjects];
-    puts("Expansion: keys typed right after a trigger keep it available, then the text is dropped");
+static void verifySnippets(void) {
+    sent = [NSMutableString new];
+    setSnippets(@"[{\"key\":\":one\",\"text\":\"First\"},{\"key\":\":sig!\",\"text\":\"Thanks,\\nSam\"}]");
+    assert(typeKey(@"a") && !sent.length && keysSeen==1);
+    assert(sendKey(@"!",ownEvent,YES) && !held && keysSeen==1);
+    typingInFlame = YES;
+    assert(typeKey(@"!") && !held);
+    typingInFlame = NO;
+    NSPasteboard *pb = board();
+    boardVersion = pb.changeCount;
+    // Nothing is deleted until the text is ready. Keys pressed meanwhile, and their releases, follow it in order.
+    assert(!typeKey(@"!") && !sent.length);
+    assert(!typeKey(@"o") && !sendKey(@"o",0,NO) && !typeKey(@"k") && !sent.length);
+    pump(.05);
+    assert([sent isEqual:@"<<<<Vo^k"] && !held && snippetsPasted==1 && boardVersion==pb.changeCount);
+    assert(sendKey(@"k",0,NO));
+    // A second snippet waits for the app to paste the first.
+    [sent setString:@""];
+    // A third trigger, typed while the second still waits, is noticed too.
+    assert(!typeKey(@"!") && !typeKey(@"o") && !typeKey(@"!") && !typeKey(@"k"));
+    pump(.05);
+    assert(!sent.length && held);
+    assert([[pb stringForType:NSPasteboardTypeString] isEqual:@"Thanks,\nSam"]);
+    pump(.05);
+    assert(!sent.length && held);
+    pump(.3);
+    assert([sent isEqual:@"<<<<Vo"] && held);
+    [sent setString:@""];
+    [pb stringForType:NSPasteboardTypeString];
+    pump(.35);
+    assert([sent isEqual:@"<<<<Vk"] && snippetsPasted==3);
+    assert(!held);
+    [pb stringForType:NSPasteboardTypeString];
+    pump(.8);
+    assert(!loan && !pb.pasteboardItems.count);
+    // If Flame is stuck for a second, or you click elsewhere, the trigger stays as typed and nothing is pasted later.
+    [sent setString:@""];
+    assert(!typeKey(@"!") && !typeKey(@"o"));
+    heldSince -= 2;
+    assert(typeKey(@"x") && [sent isEqual:@"!o"] && !held);
+    CGEventRef click = CGEventCreateMouseEvent(NULL,kCGEventLeftMouseDown,CGPointZero,kCGMouseButtonLeft);
+    assert(!typeKey(@"!") && keyPressed(NULL,kCGEventLeftMouseDown,click,NULL) && [sent isEqual:@"!o!"]);
+    CFRelease(click);
+    pump(.1);
+    assert([sent isEqual:@"!o!"] && !loan && snippetsSkipped==2 && snippetsPasted==3);
+    // The same happens with no further typing.
+    [sent setString:@""];
+    assert(!typeKey(@"!"));
+    usleep(1200000);
+    assert([sent isEqual:@"!"] && !held);
+    pump(.1);
+    assert([sent isEqual:@"!"] && !loan && snippetsSkipped==3);
+    // If another app comes forward, neither the snippet nor later letters go to it. A release for a key it saw does.
+    [sent setString:@""];
+    assert(!typeKey(@"!") && !typeKey(@"o"));
+    testFront = 2;
+    pump(.1);
+    assert(!sent.length && !held && !loan && snippetsSkipped==4);
+    assert(!sendKey(@"o",0,NO) && typeKey(@"a") && sendKey(@"a",0,NO));
+    // Letters typed in the new app go straight there, and never complete a trigger started in the last one.
+    assert(!typeKey(@"!"));
+    testFront = 1;
+    typingLine.len = 3;
+    assert(typeKey(@"b") && !held && !typingLine.len && !sent.length);
+    pump(.1);
+    assert(!sent.length && !loan && snippetsSkipped==5);
+    // A slow clipboard can't bring back an expansion that has run out of time.
+    assert(!typeKey(@"!"));
+    heldSince -= 2;
+    pump(.1);
+    assert([sent isEqual:@"!"] && !loan && snippetsSkipped==6);
+    // Quitting gives the clipboard back at once.
+    [pb clearContents];
+    [pb setString:@"Mine" forType:NSPasteboardTypeString];
+    boardVersion = pb.changeCount;
+    assert(!typeKey(@"!"));
+    pump(.1);
+    assert(loan && ![[pb stringForType:NSPasteboardTypeString] isEqual:@"Mine"]);
+    mac_unwatch();
+    assert(!loan && [[pb stringForType:NSPasteboardTypeString] isEqual:@"Mine"]);
+    snippetsPasted = snippetsSkipped = 0;
+    [pb clearContents];
+    boardVersion = pb.changeCount;
+
+    NSPasteboardItem *copied = [NSPasteboardItem new];
+    [copied setString:@"Mine" forType:NSPasteboardTypeString];
+    [copied setString:@"<b>Mine</b>" forType:NSPasteboardTypeHTML];
+    [copied setString:@"" forType:@"org.nspasteboard.ConcealedType"];
+    [pb clearContents];
+    assert([pb writeObjects:@[copied]]);
+    assert(lendClipboard(pb,@"One") && lendClipboard(pb,@"Thanks,\nSam"));
+    assert(!snapshot(pb) && [pb.types containsObject:@"org.nspasteboard.TransientType"]);
+    pump(.8);
+    assert(loan && !loan.read);
+    assert([[pb stringForType:NSPasteboardTypeString] isEqual:@"Thanks,\nSam"]);
+    pump(.8);
+    assert(!loan && [[pb stringForType:NSPasteboardTypeString] isEqual:@"Mine"]);
+    assert([[pb stringForType:NSPasteboardTypeHTML] isEqual:@"<b>Mine</b>"] && [pb.types containsObject:@"org.nspasteboard.ConcealedType"]);
+    lendClipboard(pb,@"One");
+    [pb clearContents];
+    [pb setString:@"Copied meanwhile" forType:NSPasteboardTypeString];
+    loan.read = YES;
+    pump(.8);
+    assert(!loan && [[pb stringForType:NSPasteboardTypeString] isEqual:@"Copied meanwhile"]);
+    [pb clearContents];
+    puts("Snippets: last key kept back, typing stays in order, clipboard returned only after the app reads the text");
 }
 
 static void verifyMaximize(void) {
@@ -256,23 +374,6 @@ static void verifyPaste(void) {
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.06]];
     assert(pasteEvents == 2);
     [pb releaseGlobally];
-    inserted = [NSMutableString new];
-    typeReplacement(NSRunningApplication.currentApplication.processIdentifier,3,@"wrong destination",YES);
-    assert(!inserted.length);
-    typeReplacement(pastePID,2,@"Café 👋",YES);
-    assert([inserted isEqual:@"<<Café 👋"]);
-    [inserted setString:@""];
-    typeReplacement(pastePID,0,@"123456789012345678👋👋👋 and a long tail of text",YES);
-    assert([inserted isEqual:@"123456789012345678👋👋👋 and a long tail of text"]);
-    [inserted setString:@""];
-    typeReplacement(pastePID,1,@"one\r\n\ttwo\n",YES);
-    assert([inserted isEqual:@"<one|    two|"]);
-    [inserted setString:@""];
-    typeReplacement(pastePID,0,@"one\ntwo",NO);
-    assert([inserted isEqual:@"one two"]);
-    inserted = nil;
-    verifyEndings();
-    puts("Expansion: ordered deletes, whole Unicode chunks, no plain Return, skipped wrong destination");
     puts("Paste: captured Command-V for original app only, cancelled after focus or clipboard change");
 }
 
@@ -298,6 +399,7 @@ static void verifyPreferences(void) {
     [events removeAllObjects];
     verifyKeyboard();
     verifyPaste();
+    verifySnippets();
     verifyMaximize();
     CGRect area = CGRectMake(-1500,-400,1500,960);
     assert(edgeAction(CGPointMake(-1499,20),area)==0);

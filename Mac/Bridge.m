@@ -28,10 +28,6 @@ static NSInteger boardVersion;
 static BOOL paused;
 static NSMutableDictionary *clips;
 static uint64_t serial;
-static id monitor;
-static NSString *suffix;
-static AXUIElementRef field;
-static CFRange caret;
 static BOOL waitingForEvent;
 static void emit(int code) {
     [events addObject:@(code)];
@@ -319,6 +315,7 @@ void mac_hide(void) {
 }
 
 static void clipboardTick(void);
+static void watchFocus(void);
 static void loadPreferences(void) {
     counts = [[NSUserDefaults.standardUserDefaults dictionaryForKey:@"launches"] mutableCopy] ?: [NSMutableDictionary new];
     choices = [[NSUserDefaults.standardUserDefaults dictionaryForKey:@"choices"] mutableCopy] ?: [NSMutableDictionary new];
@@ -372,6 +369,7 @@ void mac_start(bool background) {
         emit(23);
     }];
     [NSApp finishLaunching];
+    watchFocus();
     catalog();
     warmIndex();
     [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer){ clipboardTick(); }];
@@ -575,7 +573,6 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     else if (IS(key,"historyNotice")) s = historyNotice;
     else if (IS(key,"clip")) s = clips[@(index)][@"title"];
     else if (IS(key,"clipKind")) s = clips[@(index)][@"kind"];
-    else if (IS(key,"before")) { s = suffix; suffix = nil; }
     else if (IS(key,"warm")) s = warm[index];
     else if (IS(key,"warmName")) s = fold(warm[index].lastPathComponent);
     else {

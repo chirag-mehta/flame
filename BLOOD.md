@@ -74,6 +74,14 @@ The revised search with 42,934 entries took 7.09 ms median and 11.04 ms p95 over
 
 The host uses Apple Security's [key encryption APIs](https://developer.apple.com/documentation/security/using-keys-for-encryption) with ECIES and AES-GCM. The key lives in a file with 0600 permissions. It used to live in the login Keychain, which ties access to the exact build when an app has no Apple team ID, so every update locked the history. A stable local certificate fixes Accessibility but not this. [History tests](tests/history.m) use an isolated database, a private pasteboard and a stand-in for the old Keychain key. They close and reopen the store, check more than 80 items and a 65 MiB payload, retain HTML, RTF and PNG together and verify deletion, expiry, clearing while a write is pending, and moving the old key with a single approval.
 
+### Snippets as you type
+
+[typing.blood](typing.blood) decides when a trigger is complete. macOS calls [Typing.h](Mac/Typing.h) for every key on its own thread, and that calls Blood through `@export("flame_typed")`. Blood gets the key and a small `@repr(C)` struct that the host owns, and returns which trigger matched and how many characters to delete. The struct holds a fixed 64-byte buffer, so the function allocates nothing and is safe off the main thread.
+
+Three things about `@export` were not obvious. The symbol must be listed in [package.blood](package.blood). The exported function can only be called from C, `main` or the body of a test, so it is a thin wrapper around a private function that tests call. A function that declares no `needs` can be called from any C thread.
+
+The host first tried to read the text around the caret through Accessibility. Editors such as Cursor and browsers such as Aside don't expose it reliably, so expansion failed there. Watching the keys instead needs nothing from the app. Ordering is the hard part: the last key of a trigger is held until the replacement is ready, and later keys queue behind it.
+
 ### Settings and native controls
 
 [preferences.blood](preferences.blood) owns the pages, layout, editor state and save flow. The same [snippet store](snippets.blood) handles CLI and UI edits under a lock. Tests provide an in-memory filesystem to reproduce a stale edit without touching real snippets. [AppKit](Mac/Preferences.h) supplies standard controls, text editing, focus and permission links. [Carbon](Mac/Hotkeys.h) tries a replacement registration before releasing the prior shortcut. The native boundary is still substantial, especially for keyboard recording and window behavior.
