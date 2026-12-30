@@ -258,11 +258,16 @@ test "snippets with the same text keep their own place in the list" {
     assert identity(ResultRow { kind: "File", title: "a", value: "/a" }) == "/a"
 }
 
+// One read can't hold much more than this. Longer text would look like an empty search, and Return would open the first app.
+priv const most_typed: u64 = 8000
+
 priv fn update(mut s: State, preserve: bool) needs { Mac, std.sys.Fs } {
     let old = if preserve && (s.navigated || s.mode != 0) && s.cursor < s.rows.len() { identity(s.rows[s.cursor]) } else { "" }
     s.rows.clear()
     s.cursor = 0
-    if s.mode == 0 {
+    if Mac.count("typed") > most_typed {
+        s.waiting = false
+    } else if s.mode == 0 {
         search(mut s)
     } else if s.mode == 1 {
         for clip in s.clips {

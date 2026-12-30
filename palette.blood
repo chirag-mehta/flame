@@ -207,7 +207,10 @@ priv fn draw_blank(s: State) needs { Mac } {
     let symbol = "magnifyingglass"
     let title = "No matches"
     let hint = "Try fewer letters or a different word."
-    if s.mode == 0 && s.raw == ">" {
+    if Mac.count("typed") > most_typed {
+        title = "That’s too long"
+        hint = "Flame can search for or run up to 8,000 characters."
+    } else if s.mode == 0 && s.raw == ">" {
         symbol = "terminal"
         title = "Type a command"
         hint = "Return runs it in ${read("terminal", 0)}."

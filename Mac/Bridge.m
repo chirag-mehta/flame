@@ -490,6 +490,7 @@ uint64_t mac_count(SLICE(f)) {
     if (IS(key,"teachSearch")) return !usedSearchShortcut && registrations[0];
     if (IS(key,"replacement")) return [prefs.replacement.string lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     if ([key hasPrefix:@"project "]) return inProject([key substringFromIndex:8]);
+    if (IS(key,"typed")) return [input.stringValue lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     if ([key hasPrefix:@"process "]) return runningApp([key substringFromIndex:8]).processIdentifier;
     if ([key hasPrefix:@"running "]) { // 1 for an app with something to hide, 2 for any other that is running.
         NSRunningApplication *app = runningApp([key substringFromIndex:8]);

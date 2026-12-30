@@ -66,7 +66,7 @@ Type a question and the answer is the first result. Return copies it.
 
 ### Commands
 
-Type `>` and a command, such as `> git status`. Nothing runs until you press Return. Flame then opens a tab in Ghostty, or a window if none is open, and types the command into your usual shell. The tab stays open. macOS asks once whether Flame may control Ghostty.
+Type `>` and a command, such as `> git status`. Nothing runs until you choose it, with Return, ⌘1 or a click. Flame then opens a tab in Ghostty, or a window if none is open, and types the command into your usual shell. The tab stays open. macOS asks once whether Flame may control Ghostty.
 
 ## Windows
 
