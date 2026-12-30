@@ -96,7 +96,11 @@ priv fn index_name(mut catalog: Catalog, path: str, name: str) needs { Mac } {
     catalog.paths.push(path.clone())
     catalog.uses.push(Mac.count(path))
     let leaf = std.path.file_name_in(.Posix, path) ?? ""
+    let non_ascii = for i in 0..path.len() {
+        if path.byte(i) >= 128 { break true }
+    } else { false }
     catalog.hints.push(Hint {
+        folded_path: if non_ascii { read("fold $path", 0) } else { "" }
         initials: initials_key(leaf)
         first_word: first_word(leaf)
         project: Mac.count("project $path") > 0
@@ -143,28 +147,38 @@ priv fn search(mut s: State) needs { Mac } {
     let limit: u64 = if s.query.is_empty() { 8 } else { 32 }
     let top = Vec.filled<u64>(limit, 0)
     let preferred = read("preferred", 0)
-    let count = if s.query.is_empty() {
-        let n = s.catalog.installed
-        rank(s.catalog.names, s.catalog.ends.view_of()[0..n], s.catalog.uses.view_of()[0..n], n, s.query, s.catalog.paths, preferred, mut top.items.slice_mut(0, limit))
-    } else {
-        rank_index(s.catalog.names, s.catalog.ends, s.catalog.uses, s.catalog.apps, s.query, s.catalog.paths, preferred, s.catalog.hints, mut top.items.slice_mut(0, limit))
+    let missing: Vec<u64> = []
+    loop {
+        s.rows.clear()
+        let count = if s.query.is_empty() {
+            let n = s.catalog.installed
+            rank(s.catalog.names, s.catalog.ends.view_of()[0..n], s.catalog.uses.view_of()[0..n], n, s.query, s.catalog.paths, preferred, mut top.items.slice_mut(0, limit))
+        } else {
+            rank_index(s.catalog.names, s.catalog.ends, s.catalog.uses, s.catalog.apps, s.query, s.catalog.paths, preferred, s.catalog.hints, mut top.items.slice_mut(0, limit))
+        }
+        for i in 0..count {
+            let index = top[i]
+            let path = s.catalog.paths[index].clone()
+            let saved = index >= s.catalog.apps && index < s.catalog.saved_end
+            let kind = if index >= s.catalog.saved_end { Mac.count("kind $path") } else { 1 }
+            if kind == 0 {
+                s.catalog.hints[index].unavailable = true
+                missing.push(index)
+                continue
+            }
+            let pane = index >= s.catalog.installed && index < s.catalog.apps
+            s.rows.push(ResultRow {
+                kind: if pane { "Setting" } else if index < s.catalog.installed { "Application" } else if saved || kind == 2 { "Folder" } else { "File" }
+                title: if pane { s.catalog.panes[index - s.catalog.installed].clone() }
+                    else if index < s.catalog.installed { read("title", index) }
+                    else { std.path.file_name_in(.Posix, path) ?? path.clone() }
+                value: path
+                saved: saved
+            })
+        }
+        if count < limit || s.rows.len() >= std.num.min(8, count) { break }
     }
-    for i in 0..count {
-        let index = top[i]
-        let path = s.catalog.paths[index].clone()
-        let saved = index >= s.catalog.apps && index < s.catalog.saved_end
-        let kind = if index >= s.catalog.saved_end { Mac.count("kind $path") } else { 1 }
-        if kind == 0 { continue }
-        let pane = index >= s.catalog.installed && index < s.catalog.apps
-        s.rows.push(ResultRow {
-            kind: if pane { "Setting" } else if index < s.catalog.installed { "Application" } else if saved || kind == 2 { "Folder" } else { "File" }
-            title: if pane { s.catalog.panes[index - s.catalog.installed].clone() }
-                else if index < s.catalog.installed { read("title", index) }
-                else { std.path.file_name_in(.Posix, path) ?? path.clone() }
-            value: path
-            saved: saved
-        })
-    }
+    for index in missing { s.catalog.hints[index].unavailable = false }
     if google(s.query, s.rows.len(), s.waiting) {
         s.rows.push(ResultRow { kind: "Google", title: "Search Google for “${s.raw}”", value: s.raw.clone() })
     }

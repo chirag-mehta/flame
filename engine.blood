@@ -170,15 +170,20 @@ priv fn hinted_file(name: [u8], path: str, query: str, terms: Vec<str>, uses: u6
         }
     }
     if matched == terms.len() { return (strongest + weight) * 9 / 10 }
-    if strongest == 0 && !correction(name, terms[0]) && !correction(name, terms[terms.len()-1]) { return 0 }
-    let full = path.lower()
+    if strongest == 0 {
+        let possible = for term in terms {
+            if word_correction(name, term) { break true }
+        } else { false }
+        if !possible { return 0 }
+    }
+    let full = if hint.folded_path.is_empty() { path.lower() } else { hint.folded_path.clone() }
     let parent = std.path.parent(full) ?? ""
     let direct = std.path.file_name_in(.Posix, parent) ?? ""
     let nearby: u64 = 0
     let corrected = false
     for term in terms {
-        if !full.contains(term) {
-            if corrected || !correction(name, term) { return 0 }
+        if !full.contains(term) && literal_match(name, term) == 0 {
+            if corrected || !word_correction(name, term) { return 0 }
             strongest = std.num.max(strongest, 270)
             corrected = true
         }
@@ -204,6 +209,7 @@ priv fn rank_index(names: [u8], ends: [u64], uses: [u64], apps: u64, query: str,
     for i in 0..ends.len() {
         let end = ends[i]
         if end < start || end > names.len() { return 0 }
+        if i < hints.len() && hints[i].unavailable { start = end; continue }
         let name = names[start..end]
         let value = if i >= apps && i < paths.len() {
             if i < hints.len() { hinted_file(name, paths[i], query, words, uses[i], hints[i], acronym) }

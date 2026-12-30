@@ -6,6 +6,8 @@ priv struct Hint {
     project: bool = false
     location: u64 = 0
     aliases: str = ""
+    folded_path: str = ""
+    unavailable: bool = false
 }
 
 priv fn ascii_letter(c: u8) -> bool {
@@ -86,4 +88,27 @@ test "a boundary between two words is stronger evidence than a coincidental subs
     assert hinted_file("kitchenblender", "/KitchenBlender", "nb", ["nb"], 0, hint, acronym_key("nb")) < hinted_file("kitchenblender", "/KitchenBlender", "kb", ["kb"], 0, hint, acronym_key("kb"))
     let busy = Hint { initials: initials_key("LocalCalendar") }
     assert hinted_file("localcalendar", "/LocalCalendar", "lc", ["lc"], 0, busy, acronym_key("lc")) >= 865
+}
+
+priv fn word_correction(name: [u8], q: [u8]) -> bool {
+    if q.len() < 5 || name.len() + 1 < q.len() { return false }
+    if correction(name, q) { return true }
+    for i in 1..name.len() {
+        if boundary(name[i - 1]) && correction(name[i..], q) { return true }
+    }
+    false
+}
+
+test "one typo can occur in any word and matching still requires every term" {
+    let path = "/studio/Evening Sketches.pdf"
+    for q in ["evening skethces", "skethces evening", "evening studio skethces"] {
+        assert file_match("evening sketches.pdf", path, q, search_terms(q), 0) > 0
+    }
+    assert file_match("evening sketches.pdf", path, "evening nothing", ["evening", "nothing"], 0) == 0
+}
+
+test "a folded parent and filename keep their original path for opening" {
+    let q = "munchen cafe"
+    let hint = Hint { folded_path: "/munchen/cafe.jpg" }
+    assert hinted_file("cafe.jpg", "/München/Café.jpg", q, search_terms(q), 0, hint, 0) > 0
 }

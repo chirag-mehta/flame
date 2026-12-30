@@ -317,6 +317,7 @@ static void setup(void) {
     logo = flameMark();
     panel = [[Window alloc] initWithContentRect:NSMakeRect(0,0,680,514) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
     panel.opaque = NO; panel.backgroundColor = NSColor.clearColor; panel.hasShadow = YES;
+    panel.animationBehavior = NSWindowAnimationBehaviorNone;
     panel.hidesOnDeactivate = NO;
     panel.level = NSFloatingWindowLevel;
     panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
@@ -594,7 +595,8 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
         [directoryData getBytes:out length:directoryData.length];
         return directoryData.length;
     }
-    if (IS(key,"folderError")) s = directoryError;
+    if ([key hasPrefix:@"fold "]) s = fold([key substringFromIndex:5]);
+    else if (IS(key,"folderError")) s = directoryError;
     else if (IS(key,"query") || IS(key,"raw")) {
         s = [input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (IS(key,"query")) s = fold(s);
