@@ -190,11 +190,34 @@ uint64_t mac_menu(SLICE(items)) {
     return handler.selected;
 }
 
+@interface Caption : NSView
+@property(copy) NSString *text;
+@property(copy) NSString *style;
+@property CGFloat size;
+@end
+
+@implementation Caption
+- (BOOL)isFlipped { return YES; }
+- (BOOL)isAccessibilityElement { return YES; }
+- (NSString *)accessibilityRole { return NSAccessibilityStaticTextRole; }
+- (NSString *)accessibilityValue { return self.text; }
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (void)drawRect:(NSRect)dirtyRect {
+    BOOL action = IS(self.style,"action");
+    NSFont *font = [NSFont systemFontOfSize:self.size weight:IS(self.style,"selected") ? NSFontWeightSemibold : NSFontWeightMedium];
+    NSColor *color = IS(self.style,"muted") ? [NSColor colorWithWhite:0.74 alpha:1] : action ? [NSColor colorWithSRGBRed:1 green:.49 blue:.51 alpha:1] : NSColor.whiteColor;
+    NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
+    paragraph.alignment = action ? NSTextAlignmentRight : NSTextAlignmentLeft;
+    paragraph.lineBreakMode = ([self.text hasPrefix:@"/"] || [self.text containsString:@"›"]) ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail;
+    [self.text drawInRect:self.bounds withAttributes:@{NSFontAttributeName:font,NSForegroundColorAttributeName:color,NSParagraphStyleAttributeName:paragraph}];
+}
+@end
+
 static id control(Class cls, NSRect rect) {
     NSString *key = [NSString stringWithFormat:@"%@:%d,%d",NSStringFromClass(cls),(int)rect.origin.x,(int)rect.origin.y];
     NSView *v = controls[key];
     if (!v) {
-        v = cls == NSTextField.class ? [NSTextField labelWithString:@""] : [[cls alloc] initWithFrame:rect];
+        v = [[cls alloc] initWithFrame:rect];
         controls[key] = v;
         [surface addSubview:v positioned:cls == NSView.class ? NSWindowBelow : NSWindowAbove relativeTo:nil];
     }
@@ -212,17 +235,12 @@ static void imageAt(NSImage *image, NSRect rect) {
 }
 
 static void label(NSString *text, NSRect rect, CGFloat size, NSString *style) {
-    NSTextField *v = control(NSTextField.class,rect);
-    if (![v.stringValue isEqual:text]) v.stringValue = text;
-    NSFont *font = [NSFont systemFontOfSize:size weight:IS(style,"selected") ? NSFontWeightSemibold : NSFontWeightMedium];
-    if (![v.font isEqual:font]) v.font = font;
-    NSColor *color = IS(style,"muted") ? [NSColor colorWithWhite:0.74 alpha:1] : IS(style,"action") ? [NSColor colorWithSRGBRed:1 green:.49 blue:.51 alpha:1] : NSColor.whiteColor;
-    if (![v.textColor isEqual:color]) v.textColor = color;
-    NSTextAlignment alignment = IS(style,"action") ? NSTextAlignmentRight : NSTextAlignmentLeft;
-    if (v.alignment != alignment) v.alignment = alignment;
-    NSLineBreakMode mode = ([text hasPrefix:@"/"] || [text containsString:@"›"]) ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail;
-    if (v.lineBreakMode != mode) v.lineBreakMode = mode;
-    if (v.maximumNumberOfLines != 1) v.maximumNumberOfLines = 1;
+    Caption *v = control(Caption.class,rect);
+    if ([v.text isEqual:text] && [v.style isEqual:style] && v.size == size) return;
+    v.text = [text stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+    v.style = style;
+    v.size = size;
+    v.needsDisplay = YES;
 }
 
 void mac_finish(void) {
@@ -359,7 +377,7 @@ void mac_hide(void) {
     [previewScroll removeFromSuperview];
     previewScroll = nil;
     for (NSView *view in controls.allValues) {
-        if ([view isKindOfClass:NSTextField.class]) ((NSTextField *)view).stringValue = @"";
+        if ([view isKindOfClass:Caption.class]) ((Caption *)view).text = nil;
         if ([view isKindOfClass:NSButton.class]) {
             view.toolTip = nil;
             view.accessibilityHelp = nil;
