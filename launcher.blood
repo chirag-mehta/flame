@@ -296,7 +296,7 @@ test "a colon opens snippets locally until removed" {
     assert s.mode == 2
 }
 
-priv fn edit(mut s: State) needs { Mac } {
+priv fn edit(mut s: State, typed: bool = true) needs { Mac } {
     s.preview = false
     s.navigated = false
     s.awaiting_enter = false
@@ -304,7 +304,7 @@ priv fn edit(mut s: State) needs { Mac } {
     s.failure = ""
     s.query = read("query", 0)
     s.raw = read("raw", 0)
-    follow_trigger(mut s)
+    if typed { follow_trigger(mut s) } // Tab keeps the text, and a colon in it must not undo the switch.
     if s.query == "wi-fi" { s.query = "wifi" }
     let place = if s.mode == 0 { location(s.raw, s.home) } else { Location {} }
     if !place.dir.is_empty() {
@@ -327,6 +327,7 @@ priv fn edit(mut s: State) needs { Mac } {
 priv fn show(mut s: State, mode: u64) needs { Mac } {
     s.browser = Browser {}
     s.preview = false
+    let opened = !s.visible
     s.visible = true
     s.mode = mode
     s.trigger_search = false
@@ -337,7 +338,7 @@ priv fn show(mut s: State, mode: u64) needs { Mac } {
         }
     }
     Mac.show()
-    edit(mut s)
+    edit(mut s, opened)
 }
 
 priv fn hide(mut s: State) needs { Mac } {
