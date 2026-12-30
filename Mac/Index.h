@@ -72,10 +72,13 @@ static void warmIndex(void) {
         for (NSString *p in previous) if (included(p) && [NSFileManager.defaultManager fileExistsAtPath:p]) [paths addObject:p];
         NSUInteger limit = paths.count + 30000;
         for (NSString *filter in @[@"kMDItemLastUsedDate >= $time.today(-60)", @"kMDItemContentType == 'public.folder'", @"kMDItemContentTypeTree == 'public.content'"]) {
-            if ([filter containsString:@"public.content"]) limit = paths.count + 5000;
+            BOOL content = [filter containsString:@"public.content"];
+            if (content) limit = paths.count + 5000;
             MDQueryRef q = MDQueryCreate(NULL,(__bridge CFStringRef)filter,NULL,NULL);
             if (!q) continue;
-            MDQuerySetSearchScope(q,(__bridge CFArrayRef)@[NSHomeDirectory()],0);
+            NSArray *scope = content ? @[[@"~/Documents" stringByExpandingTildeInPath], [@"~/Desktop" stringByExpandingTildeInPath], [@"~/Downloads" stringByExpandingTildeInPath]] : @[NSHomeDirectory()];
+            MDQuerySetSearchScope(q,(__bridge CFArrayRef)scope,0);
+            if (content) MDQuerySetMaxCount(q, 8000);
             if (MDQueryExecute(q,kMDQuerySynchronous)) {
                 CFIndex n = MDQueryGetResultCount(q);
                 for (CFIndex i=0; i<n && paths.count < limit; i++) @autoreleasepool {
