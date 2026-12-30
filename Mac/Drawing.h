@@ -20,6 +20,7 @@ static NSColor *ink(NSString *style) {
     if (has(style,@"hot")) return quiet ? rgb(255,224,218) : NSColor.whiteColor;
     if (has(style,@"alert")) return ember();
     if (has(style,@"dim")) return cinder();
+    if (has(style,@"soft")) return [cream() colorWithAlphaComponent:highContrast ? 1 : .8];
     return quiet ? ash() : cream();
 }
 
@@ -103,11 +104,16 @@ static CGFloat capWidth(NSString *cap) {
     CGFloat tail = capWidth(self.cap), width = NSWidth(self.bounds);
     if (self.word.length) [inked(self.word,self.style,13) drawInRect:NSMakeRect(0,3,width-tail-(tail ? 7 : 0),19)];
     if (!tail) return;
-    BOOL hot = has(self.style,@"hot");
+    BOOL key = has(self.style,@"key"), hot = key || has(self.style,@"hot");
     NSRect cap = NSMakeRect(width-tail,1,tail,20);
-    NSColor *fill = hot ? [NSColor colorWithWhite:0 alpha:.24] : [cream() colorWithAlphaComponent:.12];
-    [fill setFill];
-    [[NSBezierPath bezierPathWithRoundedRect:cap xRadius:5.5 yRadius:5.5] fill];
+    NSBezierPath *edge = [NSBezierPath bezierPathWithRoundedRect:cap xRadius:5.5 yRadius:5.5];
+    if (key) { // Lit from above, like the edge of the menu it sits in.
+        [[[NSGradient alloc] initWithStartingColor:rgb(255,118,112) endingColor:rgb(170,20,42)] drawInBezierPath:edge angle:90];
+        [[[NSGradient alloc] initWithStartingColor:rgb(224,45,64) endingColor:blood()] drawInBezierPath:[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(cap,.5,.5) xRadius:5 yRadius:5] angle:90];
+    } else {
+        [(hot ? [NSColor colorWithWhite:0 alpha:.24] : [cream() colorWithAlphaComponent:.12]) setFill];
+        [edge fill];
+    }
     NSMutableParagraphStyle *center = [NSMutableParagraphStyle new];
     center.alignment = NSTextAlignmentCenter;
     [self.cap drawInRect:NSOffsetRect(cap,0,3) withAttributes:@{NSFontAttributeName:capFont(), NSForegroundColorAttributeName:hot ? NSColor.whiteColor : cream(), NSParagraphStyleAttributeName:center}];
@@ -126,7 +132,7 @@ static id control(Class cls, NSString *name, NSRect rect) {
     if (!v) {
         v = [[cls alloc] initWithFrame:rect];
         controls[key] = v;
-        BOOL behind = cls == NSButton.class || (cls == Shape.class && !IS(name,"thumb"));
+        BOOL behind = cls == NSButton.class || (cls == Shape.class && !IS(name,"thumb") && ![name hasPrefix:@"tile"]);
         [surface addSubview:v positioned:behind ? NSWindowBelow : NSWindowAbove relativeTo:nil];
     }
     [unused removeObject:key];
@@ -361,14 +367,31 @@ void mac_mark(uint64_t x,uint64_t y,uint64_t size,bool working) {
     [v.layer addAnimation:burn forKey:@"burn"];
 }
 
+// A surface that stands a little above the one behind it: lighter at the top, with a thin edge.
+static void lift(CALayer *layer, CGFloat radius) {
+    layer.backgroundColor = [cream() colorWithAlphaComponent:.13].CGColor;
+    layer.cornerRadius = radius;
+    layer.cornerCurve = kCACornerCurveContinuous;
+    layer.masksToBounds = YES;
+    layer.borderWidth = .5;
+    layer.borderColor = [cream() colorWithAlphaComponent:.34].CGColor;
+    CAGradientLayer *light = [CAGradientLayer layer];
+    light.frame = layer.bounds;
+    light.colors = @[(id)[cream() colorWithAlphaComponent:.1].CGColor,(id)[cream() colorWithAlphaComponent:.02].CGColor];
+    light.startPoint = CGPointMake(.5,0);
+    light.endPoint = CGPointMake(.5,1);
+    [layer addSublayer:light];
+}
+
 void mac_box(SLICE(style),uint64_t x,uint64_t y,uint64_t width,uint64_t height) {
     NSString *look = STR(style);
     Shape *v = control(Shape.class,look,NSMakeRect(x,y,width,height));
     v.wantsLayer = YES;
     if (v.layer.backgroundColor) return;
-    NSColor *fill = IS(look,"hot") || IS(look,"pick") ? accent : IS(look,"plate") ? plate() : IS(look,"deep") ? soot() : [cream() colorWithAlphaComponent:IS(look,"thumb") ? .4 : .13];
+    if (IS(look,"pick") || [look hasPrefix:@"tile"]) { lift(v.layer,IS(look,"pick") ? 10 : 8); return; }
+    NSColor *fill = IS(look,"hot") ? accent : IS(look,"plate") ? plate() : IS(look,"deep") ? soot() : [cream() colorWithAlphaComponent:IS(look,"thumb") ? .4 : IS(look,"thread") ? .34 : .13];
     v.layer.backgroundColor = fill.CGColor;
-    v.layer.cornerRadius = IS(look,"chip") || IS(look,"pick") ? 9 : IS(look,"thumb") ? 1.5 : 0;
+    v.layer.cornerRadius = IS(look,"chip") ? 9 : IS(look,"thumb") ? 1.5 : IS(look,"thread") ? 1 : 0;
 }
 
 void mac_symbol(SLICE(name),uint64_t x,uint64_t y,uint64_t width,uint64_t height,uint64_t size,SLICE(style)) {

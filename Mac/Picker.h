@@ -14,7 +14,7 @@
 
 typedef struct { CGRect line; int kind; } Spot; // Where the typing happens, measured from the top left of the first screen.
 static NSString * const spotNames[] = {@"at the caret", @"at the text field", @"in the window", @"left to the app"};
-static const CGFloat pickerWidth = 320, pickerTallest = 228;
+static const CGFloat pickerWidth = 320, pickerTallest = 252;
 static PickerPanel *pickerPanel;
 static NSView *pickerSurface;
 static NSMutableDictionary<NSString *,NSView *> *pickerControls;
@@ -182,6 +182,59 @@ static void swapSurface(void) { // Blood draws the menu with the same calls as t
     NSMutableSet *old = unused; unused = pickerUnused; pickerUnused = old;
 }
 
+static const CGFloat pickerRound = 16;
+
+// The edge catches light from above. A plain border has the same strength all the way round and looks drawn on.
+@interface Rim : NSView
+@end
+@implementation Rim
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (void)drawRect:(NSRect)dirtyRect {
+    NSBezierPath *edge = [NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:pickerRound yRadius:pickerRound];
+    [edge appendBezierPathWithRoundedRect:NSInsetRect(self.bounds,1,1) xRadius:pickerRound-1 yRadius:pickerRound-1];
+    edge.windingRule = NSWindingRuleEvenOdd;
+    [[[NSGradient alloc] initWithColorsAndLocations:[cream() colorWithAlphaComponent:.16],0.0,[cream() colorWithAlphaComponent:.2],.6,[cream() colorWithAlphaComponent:.42],1.0,nil] drawInBezierPath:edge angle:90];
+}
+@end
+
+@interface Ground : NSView
+@end
+@implementation Ground
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (void)drawRect:(NSRect)dirtyRect {
+    [[[NSGradient alloc] initWithStartingColor:rgb(14,11,10) endingColor:rgb(29,24,22)] drawInRect:self.bounds angle:90];
+}
+@end
+
+static void spread(NSView *view, NSView *body) {
+    view.frame = body.bounds;
+    view.autoresizingMask = NSViewWidthSizable|NSViewHeightSizable;
+    view.wantsLayer = YES;
+    view.layerContentsRedrawPolicy = NSViewLayerContentsRedrawDuringViewResize;
+    [body addSubview:view];
+}
+
+// It grows out of the caret, quickly enough not to hold up a fast typist.
+static void openPicker(void) {
+    highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+    pickerPanel.alphaValue = 0;
+    [pickerPanel orderFrontRegardless];
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *step) {
+        step.duration = .11;
+        step.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        pickerPanel.animator.alphaValue = 1;
+    } completionHandler:^{ pickerPanel.alphaValue = 1; }];
+    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) return;
+    CALayer *layer = pickerPanel.contentView.layer;
+    CGFloat x = 32, y = pickerAbove ? 0 : NSHeight(pickerPanel.frame);
+    CATransform3D small = CATransform3DTranslate(CATransform3DScale(CATransform3DMakeTranslation(x,y,0),.95,.95,1),-x,-y,0);
+    CABasicAnimation *grow = [CABasicAnimation animationWithKeyPath:@"transform"];
+    grow.fromValue = [NSValue valueWithCATransform3D:small];
+    grow.duration = .16;
+    grow.timingFunction = [CAMediaTimingFunction functionWithControlPoints:.2 :.9 :.3 :1];
+    [layer addAnimation:grow forKey:@"grow"];
+}
+
 static void makePicker(void) {
     pickerControls = [NSMutableDictionary new];
     pickerUnused = [NSMutableSet new];
@@ -195,15 +248,13 @@ static void makePicker(void) {
     pickerPanel.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     Canvas *body = [[Canvas alloc] initWithFrame:NSMakeRect(0,0,pickerWidth,pickerTallest)];
     body.wantsLayer = YES;
-    body.layer.backgroundColor = coal().CGColor;
-    body.layer.cornerRadius = 14;
-    body.layer.cornerCurve = kCACornerCurveContinuous;
+    body.layer.cornerRadius = pickerRound;
     body.layer.masksToBounds = YES;
-    body.layer.borderWidth = 1;
-    body.layer.borderColor = [cream() colorWithAlphaComponent:.16].CGColor;
     pickerPanel.contentView = body;
+    spread([Ground new],body);
     pickerSurface = [[Canvas alloc] initWithFrame:body.bounds];
     [body addSubview:pickerSurface];
+    spread([Rim new],body);
 }
 
 void mac_picker_begin(void) {
@@ -221,7 +272,7 @@ void mac_picker_end(uint64_t height) {
     if (show) {
         NSRect frame = NSMakeRect(pickerCorner.x,pickerAbove ? pickerCorner.y : pickerCorner.y-height,pickerWidth,height);
         if (!NSEqualRects(pickerPanel.frame,frame)) { [pickerPanel setFrame:frame display:YES]; [pickerPanel invalidateShadow]; }
-        if (!pickerPanel.visible) { pickerShown++; [pickerPanel orderFrontRegardless]; }
+        if (!pickerPanel.visible) { pickerShown++; openPicker(); }
     } else if (pickerPanel.visible) [pickerPanel orderOut:nil];
     CGRect area = pickerPanel.frame;
     area.origin.y = NSMaxY(NSScreen.screens.firstObject.frame)-NSMaxY(pickerPanel.frame);

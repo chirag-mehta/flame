@@ -1922,12 +1922,14 @@ priv fn fit_all(names: str, words: str, terms: Vec<str>, whole: str) -> u64 {
 }
 
 priv struct EmojiMatch {
-    row: ResultRow
+    symbol: str
+    names: str
+    words: str
     score: u64
     uses: u64
 }
 
-priv fn emoji_rows(query: str, least: u64 = 1) -> Vec<ResultRow> needs { Mac } {
+priv fn emoji_matches(query: str, least: u64 = 1) -> Vec<EmojiMatch> needs { Mac } {
     let terms: Vec<str> = []
     let whole = query.replace(":", "").replace(" ", "_")
     for term in query.replace(":", " ").replace("_", " ").split(" ") {
@@ -1942,14 +1944,22 @@ priv fn emoji_rows(query: str, least: u64 = 1) -> Vec<ResultRow> needs { Mac } {
         let score = fit_all(names, parts[1], terms, whole)
         if score < least { continue }
         found.push(EmojiMatch {
-            row: ResultRow { kind: "Emoji", title: ":${names.replace(" ", ":  :")}:", value: symbol.clone() }
+            symbol: symbol.clone()
+            names: names.clone()
+            words: parts[1].clone()
             score: score
             uses: Mac.count(symbol)
         })
     }
     found.sort_by { a, b => if a.score == b.score { b.uses.cmp(a.uses) } else { b.score.cmp(a.score) } }
+    found
+}
+
+priv fn emoji_rows(query: str) -> Vec<ResultRow> needs { Mac } {
     let rows: Vec<ResultRow> = []
-    for item in found { rows.push(item.row.clone()) }
+    for item in emoji_matches(query) {
+        rows.push(ResultRow { kind: "Emoji", title: ":${item.names.replace(" ", ":  :")}:", value: item.symbol.clone() })
+    }
     rows
 }
 

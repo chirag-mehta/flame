@@ -2,8 +2,15 @@ namespace flame
 
 // The menu that opens beside the caret while you type a :name in another app. Mac/Picker.h finds the caret and owns the
 // window. Mac/Typing.h keeps the arrows, Return, Tab and Escape from the app while the menu shows.
+priv struct Suggestion {
+    emoji: bool = false
+    title: str
+    value: str
+    why: str = ""
+}
+
 priv struct Picker {
-    rows: Vec<ResultRow> = []
+    rows: Vec<Suggestion> = []
     cursor: u64 = 0
     offset: u64 = 0
 }
@@ -11,16 +18,17 @@ priv struct Picker {
 const PICKER_ROWS: u64 = 6
 
 // Emoji have to fit at the start of a word. Anywhere is too loose for a menu that nobody asked for.
-priv fn picker_rows(typed: str, snippets: Vec<Snippet>) -> Vec<ResultRow> needs { Mac } {
-    let rows: Vec<ResultRow> = []
+priv fn picker_rows(typed: str, snippets: Vec<Snippet>) -> Vec<Suggestion> needs { Mac } {
+    let rows: Vec<Suggestion> = []
     let name = typed.lower()
     if name.is_empty() { return rows }
     for item in snippets {
-        if suggests(item.key, name) { rows.push(ResultRow { kind: "Snippet", title: item.key.clone(), value: item.text.clone() }) }
+        if suggests(item.key, name) { rows.push(Suggestion { title: item.key.clone(), value: item.text.clone() }) }
     }
-    for row in emoji_rows(name, 3) {
+    for item in emoji_matches(name, 3) {
         if rows.len() == 32 { break }
-        rows.push(row.clone())
+        let (title, why) = caption(item.names, item.words, name.replace(":", ""))
+        rows.push(Suggestion { emoji: true, title: title, value: item.symbol.clone(), why: why })
     }
     rows
 }
@@ -36,34 +44,71 @@ test "the menu offers snippets by the start of their name, then by any part" {
     assert !suggests(":linkedin", ":fire")
 }
 
+// The name that fits what was typed. If none does, the first name, and the everyday word that brought it here.
+priv fn caption(names: str, words: str, typed: str) -> (str, str) {
+    let title = ""
+    let best: u64 = 2
+    for name in names.split(" ") {
+        if title.is_empty() { title = plain_name(name) }
+        let score = fit(name, "", typed)
+        if score > best {
+            best = score
+            title = plain_name(name)
+        }
+    }
+    if best > 2 { return (title, "") }
+    for term in typed.split("_") {
+        for word in words.split(" ") {
+            if !term.is_empty() && word.starts_with(term) { return (title, word.clone()) }
+        }
+    }
+    (title, "")
+}
+
+priv fn plain_name(name: str) -> str {
+    if name.len() < 3 { return name.upper() }
+    let first = name[..1].clone()
+    let rest = name[1..].clone()
+    "${first.upper()}${rest.replace("_", " ")}"
+}
+
+test "a row shows a plain name, and the word that found it" {
+    assert caption("joy", "face tears laugh", "lau") == ("Joy", "laugh")
+    assert caption("fire_engine", "", "fire_en") == ("Fire engine", "")
+    assert caption("laughing satisfied", "haha", "sat") == ("Satisfied", "")
+    assert caption("us", "america usa", "ame") == ("US", "america")
+}
+
 priv fn draw_picker(p: Picker) needs { Mac } {
     let count = std.num.min(p.rows.len(), PICKER_ROWS)
     Mac.picker_begin()
     for i in 0..count {
         let row = p.rows[p.offset + i]
-        let y = 6 + i * 36
-        let hot = p.offset + i == p.cursor
-        let heat = if hot { " hot" } else { "" }
-        if hot {
-            Mac.shape("pick", 6, y, 308, 36)
-            let _key = Mac.hint(0, "", "↵", 304, y + 7, "hot")
+        let y = 6 + i * 40
+        let chosen = p.offset + i == p.cursor
+        let edge: u64 = if chosen { 274 } else { 302 }
+        if chosen {
+            Mac.shape("pick", 6, y, 308, 40)
+            let _key = Mac.hint(0, "", "↵", 304, y + 9, "key")
         }
-        if row.kind == "Snippet" {
-            Mac.symbol("text.quote", 14, y + 4, 28, 28, 14, "quiet$heat")
-            Mac.label(row.title, 50, y + 8, 104, 14, "title$heat")
-            Mac.label(row.value, 160, y + 9, 112, 12, "quiet$heat")
+        if row.emoji {
+            Mac.label(row.value, 14, y + 5, 36, 23, "center")
+            Mac.label(row.title, 58, y + 10, if row.why.is_empty() { edge - 58 } else { 140 }, 14, "title")
+            if !row.why.is_empty() { Mac.label(row.why, 200, y + 11, edge - 200, 12, "quiet soft right") }
         } else {
-            Mac.label(row.value, 15, y + 4, 34, 20, "")
-            Mac.label(row.title, 50, y + 8, 222, 14, "title$heat")
+            Mac.shape("tile$i", 18, y + 6, 28, 28)
+            Mac.symbol("text.quote", 18, y + 6, 28, 28, 13, "title")
+            Mac.label(row.title, 58, y + 10, 108, 14, "title")
+            Mac.label(row.value, 172, y + 11, edge - 172, 12, "quiet soft right")
         }
-        Mac.button(90 + i, row.title, 6, y, 308, 36, hot)
+        Mac.button(90 + i, row.title, 6, y, 308, 40, chosen)
     }
     if p.rows.len() > PICKER_ROWS {
-        let track: u64 = PICKER_ROWS * 36
+        let track: u64 = PICKER_ROWS * 40 - 12
         let length = std.num.max(24, track * PICKER_ROWS / p.rows.len())
-        Mac.shape("thumb", 315, 6 + (track - length) * p.offset / (p.rows.len() - PICKER_ROWS), 3, length)
+        Mac.shape("thread", 316, 12 + (track - length) * p.offset / (p.rows.len() - PICKER_ROWS), 2, length)
     }
-    Mac.picker_end(if count == 0 { 0 } else { count * 36 + 12 })
+    Mac.picker_end(if count == 0 { 0 } else { count * 40 + 12 })
 }
 
 priv fn picker_event(mut s: State, event: u64) needs { Mac } {
@@ -79,7 +124,7 @@ priv fn picker_event(mut s: State, event: u64) needs { Mac } {
             let chosen = if event == 84 { s.picker.cursor } else { s.picker.offset + event - 90 }
             if event != 84 && (chosen >= count || !Mac.picker_click()) { return }
             // With nothing to insert, the held Return goes to the app after all.
-            if chosen < count { Mac.pick(s.picker.rows[chosen].value, s.picker.rows[chosen].kind == "Emoji") } else { Mac.pick("", false) }
+            if chosen < count { Mac.pick(s.picker.rows[chosen].value, s.picker.rows[chosen].emoji) } else { Mac.pick("", false) }
             s.picker = Picker {}
         }
     }
