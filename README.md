@@ -78,7 +78,10 @@ flame snippet set :linkedin 'https://www.linkedin.com/in/your-handle/'
 flame snippet set-stdin :signature < signature.txt
 flame snippet list
 flame snippet remove :linkedin
+flame doctor
 ```
+
+`flame doctor` asks the running app what is working: Accessibility, snippets, clipboard history, the last window move and opening at login. It never prints what you typed or copied.
 
 The [agent skill](skills/flame/SKILL.md) lets a local AI app call these commands. Keys are case sensitive, trigger immediately, and cannot be prefixes of other keys. List prints only keys. Use `set-stdin` for exact file contents, including trailing newlines, without putting the replacement in command arguments.
 

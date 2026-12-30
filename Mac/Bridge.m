@@ -317,6 +317,7 @@ void mac_hide(void) {
 
 static void clipboardTick(void);
 static void watchFocus(void);
+static void answerDoctor(void);
 static void loadPreferences(void) {
     counts = [[NSUserDefaults.standardUserDefaults dictionaryForKey:@"launches"] mutableCopy] ?: [NSMutableDictionary new];
     choices = [[NSUserDefaults.standardUserDefaults dictionaryForKey:@"choices"] mutableCopy] ?: [NSMutableDictionary new];
@@ -374,6 +375,7 @@ void mac_start(bool background) {
     }];
     [NSApp finishLaunching];
     watchFocus();
+    answerDoctor();
     catalog();
     warmIndex();
     [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer){ clipboardTick(); }];
@@ -654,6 +656,8 @@ void mac_summon(SLICE(query)) {
         [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"local.chirag.Flame.Show" object:STR(query) userInfo:nil deliverImmediately:YES];
     }
 }
+
+#import "Doctor.h"
 
 static void *benchmarkPool;
 bool mac_prepare(bool personal) {
