@@ -68,6 +68,12 @@ Run `flame bench ui` with a local build. The [benchmark](bench.blood) warms the 
 
 The revised search with 42,934 entries took 7.09 ms median and 11.04 ms p95 over 100 edits, and 0.60 ms median and 1.48 ms p95 over 90 selection moves. This was measured before adding the Settings entry. A larger catalog held roughly the same update time. Live Spotlight searches can still take hundreds of milliseconds.
 
+### Clipboard across launches
+
+[Blood](launcher.blood) owns the ordered list, filtering and age cutoff. It passes the same cutoff to the host at startup that it uses to retire old items while running. [History.h](Mac/History.h) serializes writes, reads and removal on a background queue using SQLite. Each record has a timestamp ID in microseconds. Only the small encrypted summary needs to be opened to populate search. The full payload preserves every type on each pasteboard item. A cache miss for a preview starts an asynchronous load. A paste waits for the original data. Removing an item or clearing the list also evicts cached representations. An in-flight save cannot repopulate a cleared list.
+
+The host uses Apple Security's [key encryption APIs](https://developer.apple.com/documentation/security/using-keys-for-encryption) with ECIES and AES-GCM. [History tests](tests/history.m) use an ephemeral key, an isolated database and private pasteboard data. They close and reopen the store, check more than 80 items and a 65 MiB payload, retain HTML, RTF and PNG together and verify deletion, expiry and clearing while a write is pending.
+
 ### Settings and native controls
 
 [preferences.blood](preferences.blood) owns the pages, layout, editor state and save flow. The same [snippet store](snippets.blood) handles CLI and UI edits under a lock. Tests provide an in-memory filesystem to reproduce a stale edit without touching real snippets. [AppKit](Mac/Preferences.h) supplies standard controls, text editing, focus and permission links. [Carbon](Mac/Hotkeys.h) tries a replacement registration before releasing the prior shortcut. The native boundary is still substantial, especially for keyboard recording and window behavior.
