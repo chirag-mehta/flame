@@ -149,6 +149,12 @@ priv fn draw_side(s: State) needs { Mac } {
 }
 
 priv fn draw_blank(s: State) needs { Mac } {
+    if s.mode == 1 && Mac.count("historyLocked") > 0 {
+        Mac.symbol("lock", 320, 180, 80, 56, 36, "dim")
+        Mac.label("Clipboard history is locked", 60, 246, 600, 17, "center strong")
+        let _unlock = Mac.hint(76, "Unlock", "↵", 360, 288, "center")
+        return
+    }
     if s.awaiting_enter {
         Mac.label("Opening the best match as soon as it turns up…", 70, 94, 600, 15, "quiet")
         return
@@ -262,6 +268,10 @@ priv fn draw_place(s: State, width: u64) needs { Mac } {
     }
     if s.mode != 0 {
         if s.mode == 1 {
+            if Mac.count("historyLocked") > 0 {
+                if !s.rows.is_empty() { let _unlock = Mac.hint(76, "Unlock history", "⌘U", 24, 475, "left") }
+                return
+            }
             let warning = read("historyNotice", 0)
             if !warning.is_empty() {
                 Mac.label(warning, 24, 477, width, 13, "alert")

@@ -23,9 +23,28 @@ static void captureInput(pid_t pid, CGEventRef event) {
     pasteEvents++;
 }
 
+#import <Security/Security.h>
+static BOOL requiresApproval, persistApproval;
+static int interactiveRequests;
+static CFDataRef testDecrypt(SecKeyRef key, SecKeyAlgorithm algorithm, CFDataRef data, CFErrorRef *error) {
+    Boolean interactive = false;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    assert(SecKeychainGetUserInteractionAllowed(&interactive)==errSecSuccess);
+#pragma clang diagnostic pop
+    if (interactive) interactiveRequests++;
+    if (requiresApproval && !interactive) {
+        *error = CFErrorCreate(NULL,kCFErrorDomainOSStatus,errSecInteractionNotAllowed,NULL);
+        return NULL;
+    }
+    if (interactive && persistApproval) requiresApproval = NO;
+    return SecKeyCreateDecryptedData(key,algorithm,data,error);
+}
+#define SecKeyCreateDecryptedData testDecrypt
 #define CGEventPostToPid captureInput
 #import "../Mac/Bridge.m"
 #undef CGEventPostToPid
+#undef SecKeyCreateDecryptedData
 
 #import "history.m"
 

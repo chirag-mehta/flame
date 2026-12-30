@@ -77,6 +77,7 @@ static void clipboardTick(void) {
 
 void mac_history_clear(void) {
     historyGeneration++;
+    historyLocked = NO;
     [clips removeAllObjects];
     [restoredIDs removeAllObjects];
     [newIDs removeAllObjects];

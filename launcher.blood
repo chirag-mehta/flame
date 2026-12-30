@@ -318,6 +318,10 @@ priv fn hide(mut s: State) needs { Mac } {
 }
 
 priv fn choose(mut s: State) needs { Mac } {
+    if s.mode == 1 && s.rows.is_empty() && Mac.count("historyLocked") > 0 {
+        let _unlock = Mac.run("Unlock History", "", 0)
+        return
+    }
     if s.mode == 0 && s.waiting && s.rows.is_empty() {
         s.awaiting_enter = true
         draw(s)
@@ -505,6 +509,11 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         if s.awaiting_enter && !s.waiting { choose(mut s) }
                     }
                     12 | 68 => remember(mut s, event == 68)
+                    69 | 76 => {
+                        if event == 69 || s.mode == 1 {
+                            let _unlock = Mac.run("Unlock History", "", 0)
+                        }
+                    }
                     13 => {
                         let items = read_snippets(path) ?? []
                         let refresh = s.prefs.page == 37 && !s.prefs.editing && Mac.count("preferencesOpen") > 0 && std.json.encode(s.snippets) != std.json.encode(items)

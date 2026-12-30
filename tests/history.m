@@ -34,9 +34,23 @@ static void verifyHistory(NSDictionary *sample) {
         assert(db.length>64*1024*1024);
         assert([db rangeOfData:marker options:0 range:NSMakeRange(0,db.length)].location==NSNotFound);
     }
+    requiresApproval = YES;
     startHistory(folder,3,key);
     settleHistory();
-    assert(!historyNotice && clips.count==98);
+    assert(historyLocked && !interactiveRequests && clips.count==0);
+    unlockHistory();
+    unlockHistory();
+    settleHistory();
+    assert(historyLocked && interactiveRequests==1 && clips.count==0);
+    persistApproval = YES;
+    unlockHistory();
+    settleHistory();
+    assert(!historyLocked && interactiveRequests==2 && clips.count==98);
+    mac_history_finish();
+    [clips removeAllObjects];
+    startHistory(folder,3,key);
+    settleHistory();
+    assert(!historyNotice && clips.count==98 && interactiveRequests==2);
     assert(!clips[@2000000] && clips[@3000000] && !clips[@9000000]);
     assert(mac_history_next()==101000000 && mac_history_next()==100000000);
     assert(mac_clip_size(101000000)==65*1024*1024);
@@ -61,5 +75,6 @@ static void verifyHistory(NSDictionary *sample) {
     CFRelease(key);
     [events removeAllObjects];
     assert([NSFileManager.defaultManager removeItemAtURL:folder error:nil]);
+    puts("Locked Keychain: silent startup, single approval per unlock, 98 records recovered, quiet restart passed");
     puts("History: encrypted reopen, 101 items, 65 MiB copy, order, expiry, removal, clear and original formats passed");
 }

@@ -132,6 +132,7 @@ static BOOL scrollList(NSEvent *e) {
                 case kVK_ANSI_Comma: emit(35); return;
                 case kVK_ANSI_F: if (e.modifierFlags & NSEventModifierFlagShift) { emit(29); return; } break;
                 case kVK_ANSI_K: emit(27); return;
+                case kVK_ANSI_U: if (historyLocked) { emit(76); return; } break;
                 case kVK_ANSI_N: emit(75); return;
                 case kVK_ANSI_Y: emit(24); return;
                 case kVK_ANSI_R: emit(18); return;
@@ -515,6 +516,7 @@ uint64_t mac_count(SLICE(f)) {
     if (IS(key,"files")) return files.count;
     if (IS(key,"waiting")) return lookup != nil;
     if (IS(key,"time")) return NSDate.date.timeIntervalSince1970;
+    if (IS(key,"historyLocked")) return historyLocked;
     if (IS(key,"canPaste")) return CGPreflightPostEventAccess();
     if (IS(key,"trusted")) return AXIsProcessTrusted();
     if (IS(key,"paused")) return paused;
@@ -574,6 +576,7 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
 
 bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
     NSString *type = STR(k), *value = STR(v);
+    if (IS(type,"Unlock History")) { unlockHistory(); return true; }
     if (IS(type,"Settings")) { emit(35); return true; }
     if (IS(type,"Show Settings")) { [NSApp activateIgnoringOtherApps:YES]; [prefs makeKeyAndOrderFront:nil]; return true; }
     if (IS(type,"Editor Error")) { tell(value,YES); return true; }
