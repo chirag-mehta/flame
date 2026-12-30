@@ -24,6 +24,7 @@ static BOOL pickerPlaced, pickerAbove;
 static NSPoint pickerCorner; // Bottom left if the menu grows up, else top left.
 static NSUInteger pickerVisit, pickerShown;
 static int pickerSpot;
+static NSString *focusRole; // What the app called the place you type in, for the doctor.
 
 static NSString *pickerName(void) { return pickerPlaced ? typedName : @""; }
 
@@ -68,8 +69,11 @@ static Spot findCaret(pid_t app) {
     CFTypeRef role = NULL, field = NULL, range = NULL;
     AXUIElementCopyAttributeValue(owner,kAXRoleAttribute,&role); // Chromium starts describing its pages once this is asked.
     if (role) CFRelease(role);
-    if (AXUIElementCopyAttributeValue(owner,kAXFocusedUIElementAttribute,&field) || !field) { CFRelease(owner); return spot; }
+    if (AXUIElementCopyAttributeValue(owner,kAXFocusedUIElementAttribute,&field) || !field) { focusRole = nil; CFRelease(owner); return spot; }
     AXUIElementRef element = (AXUIElementRef)field;
+    role = NULL;
+    AXUIElementCopyAttributeValue(element,kAXRoleAttribute,&role);
+    focusRole = CFBridgingRelease(role);
     AXUIElementSetMessagingTimeout(element,.15);
     CFRange selected = {0,0};
     if (!AXUIElementCopyAttributeValue(element,kAXSelectedTextRangeAttribute,&range) && range && AXValueGetValue(range,kAXValueTypeCFRange,&selected)) {
