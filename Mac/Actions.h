@@ -119,6 +119,8 @@ static BOOL actionsTook(NSEvent *e) {
         case kVK_ANSI_V: [editor paste:nil]; return YES;
         case kVK_ANSI_X: [editor cut:nil]; return YES;
     }
+    // With something typed, Command Delete clears it, as in any other field. It must not quit an app instead.
+    if (e.keyCode == kVK_Delete && (actionsFilter.stringValue.length || e.isARepeat)) return NO;
     BOOL browse = plain && e.keyCode == kVK_RightArrow && !actionsFilter.stringValue.length;
     if (!cmd && !enter && !browse) return NO;
     NSMutableArray *keys = [NSMutableArray new];
