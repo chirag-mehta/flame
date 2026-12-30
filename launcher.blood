@@ -36,6 +36,10 @@ extern service Mac {
     fn hint(tag: u64, word: [u8], key: [u8], anchor: u64, y: u64, style: [u8]) -> u64 = "mac_hint"
     fn row(index: u64, y: u64, width: u64, selected: bool, kind: [u8], path: [u8], clip: u64, title: [u8], detail: [u8]) = "mac_row"
     fn preview(index: u64, text: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_preview"
+    fn picker_begin() = "mac_picker_begin"
+    fn picker_end(height: u64) = "mac_picker_end"
+    fn picker_click() -> bool = "mac_picker_click"
+    fn pick(text: [u8], emoji: bool) = "mac_pick"
     fn watch(snippets: [u8]) = "mac_watch"
     fn unwatch() = "mac_unwatch"
     fn doctor() -> bool = "mac_doctor"
@@ -139,6 +143,7 @@ priv fn index_chunk(mut catalog: Catalog) -> bool needs { Mac } {
 
 priv struct State {
     prefs: Preferences = Preferences {}
+    picker: Picker = Picker {}
     browser: Browser = Browser {}
     home: str = ""
     mode: u64 = 0
@@ -580,6 +585,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         s.command = s.visible && event == 63
                         if s.visible { draw(s) }
                     }
+                    83 | 84 | 85 | 86 | 90 | 91 | 92 | 93 | 94 | 95 => picker_event(mut s, event)
                     65 | 66 => wheel(mut s, event == 66)
                     71 => { if s.visible { draw(s) } }
                     67 => {

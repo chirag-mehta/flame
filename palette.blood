@@ -1,10 +1,10 @@
 namespace flame
 
-priv fn scroll(cursor: u64, offset: u64, count: u64) -> u64 {
-    if count <= 8 { return 0 }
+priv fn scroll(cursor: u64, offset: u64, count: u64, visible: u64 = 8) -> u64 {
+    if count <= visible { return 0 }
     if cursor < offset { return cursor }
-    if cursor >= offset + 8 { return cursor - 7 }
-    std.num.min(offset, count - 8)
+    if cursor >= offset + visible { return cursor + 1 - visible }
+    std.num.min(offset, count - visible)
 }
 
 test "scroll only when crossing a visible edge" {

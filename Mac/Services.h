@@ -106,6 +106,7 @@ static id attr(AXUIElementRef element, CFStringRef name) {
 }
 
 #import "Typing.h"
+#import "Picker.h"
 
 static void pasteWhenReady(NSRunningApplication *destination, NSPasteboard *pb, NSInteger version, int attempts) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{

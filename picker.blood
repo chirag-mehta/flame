@@ -1,0 +1,87 @@
+namespace flame
+
+// The menu that opens beside the caret while you type a :name in another app. Mac/Picker.h finds the caret and owns the
+// window. Mac/Typing.h keeps the arrows, Return, Tab and Escape from the app while the menu shows.
+priv struct Picker {
+    rows: Vec<ResultRow> = []
+    cursor: u64 = 0
+    offset: u64 = 0
+}
+
+const PICKER_ROWS: u64 = 6
+
+// Emoji have to fit at the start of a word. Anywhere is too loose for a menu that nobody asked for.
+priv fn picker_rows(typed: str, snippets: Vec<Snippet>) -> Vec<ResultRow> needs { Mac } {
+    let rows: Vec<ResultRow> = []
+    let name = typed.lower()
+    if name.is_empty() { return rows }
+    for item in snippets {
+        if suggests(item.key, name) { rows.push(ResultRow { kind: "Snippet", title: item.key.clone(), value: item.text.clone() }) }
+    }
+    for row in emoji_rows(name.replace("_", " "), 3) {
+        if rows.len() == 32 { break }
+        rows.push(row.clone())
+    }
+    rows
+}
+
+priv fn suggests(key: str, name: str) -> bool {
+    let lower = key.lower()
+    lower.starts_with(name) || (name.len() > 3 && lower.contains(name[1..]))
+}
+
+test "the menu offers snippets by the start of their name, then by any part" {
+    assert suggests(":linkedin", ":li") && suggests(":LinkedIn", ":link")
+    assert suggests(":linkedin", ":edin") && !suggests(":linkedin", ":in")
+    assert !suggests(":linkedin", ":fire")
+}
+
+priv fn draw_picker(p: Picker) needs { Mac } {
+    let count = std.num.min(p.rows.len(), PICKER_ROWS)
+    Mac.picker_begin()
+    for i in 0..count {
+        let row = p.rows[p.offset + i]
+        let y = 6 + i * 36
+        let hot = p.offset + i == p.cursor
+        let heat = if hot { " hot" } else { "" }
+        if hot {
+            Mac.shape("pick", 6, y, 308, 36)
+            let _key = Mac.hint(0, "", "↵", 304, y + 7, "hot")
+        }
+        if row.kind == "Snippet" {
+            Mac.symbol("text.quote", 14, y + 4, 28, 28, 14, "quiet$heat")
+            Mac.label(row.title, 50, y + 8, 104, 14, "title$heat")
+            Mac.label(row.value, 160, y + 9, 112, 12, "quiet$heat")
+        } else {
+            Mac.label(row.value, 15, y + 4, 34, 20, "")
+            Mac.label(row.title, 50, y + 8, 222, 14, "title$heat")
+        }
+        Mac.button(90 + i, row.title, 6, y, 308, 36, hot)
+    }
+    if p.rows.len() > PICKER_ROWS {
+        let track: u64 = PICKER_ROWS * 36
+        let length = std.num.max(24, track * PICKER_ROWS / p.rows.len())
+        Mac.shape("thumb", 315, 6 + (track - length) * p.offset / (p.rows.len() - PICKER_ROWS), 3, length)
+    }
+    Mac.picker_end(if count == 0 { 0 } else { count * 36 + 12 })
+}
+
+priv fn picker_event(mut s: State, event: u64) needs { Mac } {
+    let count = s.picker.rows.len()
+    match event {
+        83 => s.picker = Picker { rows: picker_rows(read("typing", 0), s.snippets) }
+        85 | 86 => {
+            if count == 0 { return }
+            s.picker.cursor = (s.picker.cursor + (if event == 86 { 1 } else { count - 1 })) % count
+            s.picker.offset = scroll(s.picker.cursor, s.picker.offset, count, PICKER_ROWS)
+        }
+        _ => {
+            let chosen = if event == 84 { s.picker.cursor } else { s.picker.offset + event - 90 }
+            if event != 84 && (chosen >= count || !Mac.picker_click()) { return }
+            // With nothing to insert, the held Return goes to the app after all.
+            if chosen < count { Mac.pick(s.picker.rows[chosen].value, s.picker.rows[chosen].kind == "Emoji") } else { Mac.pick("", false) }
+            s.picker = Picker {}
+        }
+    }
+    draw_picker(s.picker)
+}

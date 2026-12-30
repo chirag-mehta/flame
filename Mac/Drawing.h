@@ -354,9 +354,9 @@ void mac_box(SLICE(style),uint64_t x,uint64_t y,uint64_t width,uint64_t height) 
     Shape *v = control(Shape.class,look,NSMakeRect(x,y,width,height));
     v.wantsLayer = YES;
     if (v.layer.backgroundColor) return;
-    NSColor *fill = IS(look,"hot") ? accent : IS(look,"plate") ? plate() : IS(look,"deep") ? soot() : [cream() colorWithAlphaComponent:IS(look,"thumb") ? .4 : .13];
+    NSColor *fill = IS(look,"hot") || IS(look,"pick") ? accent : IS(look,"plate") ? plate() : IS(look,"deep") ? soot() : [cream() colorWithAlphaComponent:IS(look,"thumb") ? .4 : .13];
     v.layer.backgroundColor = fill.CGColor;
-    v.layer.cornerRadius = IS(look,"chip") ? 9 : IS(look,"thumb") ? 1.5 : 0;
+    v.layer.cornerRadius = IS(look,"chip") || IS(look,"pick") ? 9 : IS(look,"thumb") ? 1.5 : 0;
 }
 
 void mac_symbol(SLICE(name),uint64_t x,uint64_t y,uint64_t width,uint64_t height,uint64_t size,SLICE(style)) {

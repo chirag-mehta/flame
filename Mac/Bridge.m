@@ -562,6 +562,7 @@ static NSString *fold(NSString *s) {
     return [s stringByFoldingWithOptions:NSCaseInsensitiveSearch|NSDiacriticInsensitiveSearch|NSWidthInsensitiveSearch locale:NSLocale.currentLocale];
 }
 
+static NSString *pickerName(void);
 uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     NSString *key = STR(f), *s = @"";
     if (IS(key,"listing")) {
@@ -575,6 +576,7 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
         NSDictionary *about = NSBundle.mainBundle.infoDictionary;
         s = [NSString stringWithFormat:@"%@ (%@)",about[@"CFBundleShortVersionString"],about[@"CFBundleVersion"]];
     }
+    else if (IS(key,"typing")) s = pickerName();
     else if (IS(key,"pickedSnippet")) s = pickedSnippet;
     else if (IS(key,"trigger")) s = prefs.trigger.stringValue;
     else if (IS(key,"replacement")) s = prefs.replacement.string;

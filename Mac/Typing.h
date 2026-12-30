@@ -5,7 +5,7 @@
 // ready deletes the trigger and pastes. If anything is off, the held keys go through as typed. It never reads the app you
 // type in.
 
-typedef struct { uint64_t len, erase; uint8_t text[64]; } Typing; // Matches Typing in typing.blood.
+typedef struct { uint64_t len, erase, open, shut, shown; uint8_t text[64]; } Typing; // Matches Typing in typing.blood.
 extern uint64_t flame_typed(Typing *line, uint64_t key, uint64_t flags, SLICE(chars), SLICE(triggers));
 
 static const int64_t ownEvent = 0x466C616D, settleEvent = 0x476F;
@@ -22,8 +22,24 @@ static double heldSince;
 static pid_t typingApp; // Where the characters above were typed.
 static uint64_t heldErase;
 static NSString *heldEmoji; // Counted as used once it is pasted.
+static BOOL heldPick; // The first held key chose from the menu, so no app should ever see it.
+static NSString *openName; // The unfinished :name, as the main thread last heard it.
+static CGRect pickerArea;
 static uint64_t expansion, lentFor; // The latest expansion, and the one whose text is on the clipboard.
 static uint64_t keysSeen, snippetsPasted, snippetsSkipped;
+
+static void forgetLine(void) { typingLine.len = typingLine.open = 0; }
+
+static void nameChanged(NSString *name, pid_t app);
+static void tellName(void) {
+    uint64_t size = typingLine.open;
+    if (!size && !openName.length) return;
+    NSString *name = size ? [[NSString alloc] initWithBytes:typingLine.text+typingLine.len-size length:size encoding:NSASCIIStringEncoding] : @"";
+    if ([name isEqual:openName]) return;
+    openName = name;
+    pid_t app = typingApp;
+    dispatch_async(dispatch_get_main_queue(),^{ nameChanged(name,app); });
+}
 
 static pid_t frontApp(void) { // NSWorkspace only keeps up on the main thread.
 #pragma clang diagnostic push
@@ -84,10 +100,14 @@ static void releaseHeld(CGEventTapProxy proxy, BOOL moved) {
 static void returnLoan(uint64_t ticket);
 
 static void cancelHeld(CGEventTapProxy proxy) {
-    typingLine.len = 0;
+    forgetLine();
     if (!held) return;
     uint64_t ticket = expansion;
     snippetsSkipped++;
+    if (heldPick) {
+        swallow((__bridge CGEventRef)held.firstObject);
+        [held removeObjectAtIndex:0];
+    }
     releaseHeld(proxy,frontApp() != typingApp);
     dispatch_async(dispatch_get_main_queue(),^{ returnLoan(ticket); });
 }
@@ -107,12 +127,45 @@ static void countUse(NSString *emoji) { // Your most used emoji come first in th
     [NSUserDefaults.standardUserDefaults setObject:counts forKey:@"launches"];
 }
 
+static uint64_t startHold(CGEventRef event, uint64_t erase, BOOL pick) {
+    held = [NSMutableArray new];
+    heldSince = CACurrentMediaTime();
+    heldErase = erase;
+    heldPick = pick;
+    heldEmoji = nil;
+    hold(event);
+    uint64_t ticket = ++expansion;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^{ settle(ticket); });
+    return ticket;
+}
+
+// picker.blood says what to insert, and closes the menu itself.
+static uint64_t holdPick(CGEventRef event) {
+    uint64_t ticket = startHold(event,typingLine.open,YES);
+    forgetLine();
+    openName = @"";
+    return ticket;
+}
+
+static uint64_t pickTicket;
+static BOOL steer(CGEventRef event, uint64_t slot) { // The numbers are in typing.blood.
+    if (slot == 0xFFFFFFF3) {
+        uint64_t ticket = holdPick(event);
+        dispatch_async(dispatch_get_main_queue(),^{ pickTicket = ticket; emit(84); });
+        return NO;
+    }
+    swallow(event);
+    if (slot != 0xFFFFFFF4) dispatch_async(dispatch_get_main_queue(),^{ emit(slot == 0xFFFFFFF1 ? 85 : 86); });
+    return NO;
+}
+
 // A key on its way to the app. Returns NO if it stays here, because it completes a trigger or waits behind one.
 static BOOL take(CGEventRef event) {
     if (held) { hold(event); return NO; }
-    if (!passes(event)) return NO;
-    if (CGEventGetType(event) != kCGEventKeyDown) return YES;
-    if (typingInFlame) { typingLine.len = 0; return YES; }
+    BOOL down = CGEventGetType(event) == kCGEventKeyDown;
+    if (!passes(event) && !(down && typingLine.shown && typingLine.open)) return NO; // Holding an arrow moves through the menu.
+    if (!down) return YES;
+    if (typingInFlame) { forgetLine(); return YES; }
     keysSeen++;
     UniChar buffer[32]; // Blood starts over after more than 16 bytes at once, so a longer text can be cut here.
     UniCharCount count = 0;
@@ -120,18 +173,14 @@ static BOOL take(CGEventRef event) {
     NSData *chars = [[NSString stringWithCharacters:buffer length:MIN(count,32)] dataUsingEncoding:NSUTF8StringEncoding];
     uint64_t slot = flame_typed(&typingLine,CGEventGetIntegerValueField(event,kCGKeyboardEventKeycode),
         CGEventGetFlags(event),chars.bytes,chars.length,triggers.bytes,triggers.length);
+    if (slot >= 0xFFFFFFF1 && slot <= 0xFFFFFFF4) return steer(event,slot);
     BOOL emoji = slot == 0xFFFFFFFF; // EMOJI_SLOT in typing.blood.
     if (!slot || (!emoji && slot > replacements.count)) return YES;
     NSString *text = emoji ? [[NSString alloc] initWithBytes:typingLine.text length:typingLine.len encoding:NSUTF8StringEncoding] : replacements[slot-1];
-    typingLine.len = 0;
-    held = [NSMutableArray new];
-    heldSince = CACurrentMediaTime();
-    heldErase = typingLine.erase;
+    forgetLine();
+    uint64_t ticket = startHold(event,typingLine.erase,NO);
     heldEmoji = emoji ? text : nil;
-    hold(event);
-    uint64_t ticket = ++expansion;
     dispatch_async(dispatch_get_main_queue(),^{ expand(text,ticket); });
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^{ settle(ticket); });
     return NO;
 }
 
@@ -157,6 +206,7 @@ static CGEventRef keyPressed(CGEventTapProxy proxy, CGEventType type, CGEventRef
     if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
         os_unfair_lock_lock(&typingLock);
         cancelHeld(NULL);
+        tellName();
         os_unfair_lock_unlock(&typingLock);
         if (AXIsProcessTrusted()) CGEventTapEnable(tap,true);
         return event;
@@ -165,7 +215,7 @@ static CGEventRef keyPressed(CGEventTapProxy proxy, CGEventType type, CGEventRef
     if (source == ownEvent) return event;
     if ((uint32_t)source == settleEvent) {
         os_unfair_lock_lock(&typingLock);
-        @autoreleasepool { finishHeld(proxy,(uint64_t)source>>32); }
+        @autoreleasepool { finishHeld(proxy,(uint64_t)source>>32); tellName(); }
         os_unfair_lock_unlock(&typingLock);
         return NULL;
     }
@@ -175,9 +225,11 @@ static CGEventRef keyPressed(CGEventTapProxy proxy, CGEventType type, CGEventRef
     @autoreleasepool {
         // A click moves the caret, and a second is long enough to wait for a busy Flame.
         pid_t app = frontApp();
-        if (click || app != typingApp || (held && CACurrentMediaTime()-heldSince > 1)) cancelHeld(proxy);
+        BOOL picking = click && typingLine.shown && CGRectContainsPoint(pickerArea,CGEventGetLocation(event));
+        if ((click && !picking) || app != typingApp || (held && CACurrentMediaTime()-heldSince > 1)) cancelHeld(proxy);
         typingApp = app;
         if (!click && !take(event)) passed = NULL;
+        tellName();
     }
     os_unfair_lock_unlock(&typingLock);
     return passed;
@@ -285,6 +337,7 @@ static void stopTap(void) {
     CFRunLoopPerformBlock(tapLoop,kCFRunLoopCommonModes,^{
         os_unfair_lock_lock(&typingLock);
         cancelHeld(NULL);
+        tellName();
         os_unfair_lock_unlock(&typingLock);
         CFMachPortInvalidate(tap);
         CFRelease(tap);
@@ -357,8 +410,9 @@ static void watchFocus(void) {
         dispatch_async(dispatch_get_main_queue(),^{
             os_unfair_lock_lock(&typingLock);
             typingInFlame = NSApp.keyWindow != nil;
-            typingLine.len = 0;
+            forgetLine();
             BOOL waiting = held != nil;
+            tellName();
             typingApp = 0; // Keys meant for the last app must not land in this one.
             uint64_t ticket = expansion;
             os_unfair_lock_unlock(&typingLock);

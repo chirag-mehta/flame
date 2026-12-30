@@ -15,6 +15,9 @@ static NSString *checkup(void) {
     os_unfair_lock_unlock(&typingLock);
     line(@"snippets",[NSString stringWithFormat:@"%lu saved, %@, %llu keys seen, %llu sent, %llu not sent",
         count,tapLoop && CGEventTapIsEnabled(tap) ? @"listening" : @"not listening",seen,pasted,skipped]);
+    pid_t front = frontApp();
+    line(@"menu",[NSString stringWithFormat:@"shown %lu times%@. In the front app: %@",pickerShown,
+        pickerShown ? [@", last " stringByAppendingString:spotNames[pickerSpot]] : @"",spotNames[leftToApp(front) ? 3 : findCaret(front).kind]]);
     if (IsSecureEventInputEnabled()) line(@"",@"paused by macOS while an app asks for a password");
     line(@"clipboard",[NSString stringWithFormat:@"%lu clips, %@%@",clips.count,
         historyLocked ? @"earlier ones locked" : @"unlocked",historyNotice ? [@". " stringByAppendingString:historyNotice] : @""]);

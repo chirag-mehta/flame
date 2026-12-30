@@ -5,6 +5,9 @@ namespace flame
 pub struct Typing {
     len: u64
     erase: u64
+    open: u64 // How long the unfinished :name at the end is, with its colon. 0 if there is none.
+    shut: u64 // 1 once Escape has closed the menu, until the next colon.
+    shown: u64 // 1 while the menu is on screen. The main thread sets it.
     text: [u8; 64]
 }
 
@@ -20,12 +23,42 @@ pub fn typed(mut line: Typing, key: u64, flags: u64, chars: [u8], triggers: [u8]
     press(mut line, key, flags, chars, triggers)
 }
 
-const EMOJI_SLOT: u64 = 0xFFFFFFFF // Mac/Typing.h knows it too.
+// Mac/Typing.h knows these too.
+const EMOJI_SLOT: u64 = 0xFFFFFFFF
+const MENU_UP: u64 = 0xFFFFFFF1
+const MENU_DOWN: u64 = 0xFFFFFFF2
+const MENU_PICK: u64 = 0xFFFFFFF3
+const MENU_SHUT: u64 = 0xFFFFFFF4
+
+// The menu takes a few keys, but only while it shows something for what you are typing.
+priv fn press(mut line: Typing, key: u64, flags: u64, chars: [u8], triggers: [u8]) -> u64 {
+    if line.shown != 0 && line.open != 0 && flags & 0x1E0000 == 0 {
+        match key {
+            126 => return MENU_UP
+            125 => return MENU_DOWN
+            36 | 76 | 48 => return MENU_PICK
+            53 => { line.shut = 1; line.open = 0; return MENU_SHUT }
+            _ => {}
+        }
+    }
+    if chars.len() == 1 && chars[0] == 58 { line.shut = 0 }
+    let slot = advance(mut line, key, flags, chars, triggers)
+    line.open = if slot == 0 && line.shut == 0 { unfinished(line) } else { 0 }
+    slot
+}
+
+// Two letters at least, so that :D and :p stay faces and :w stays a command.
+priv fn unfinished(line: Typing) -> u64 {
+    let start = line.len
+    while start > 0 && (word(line.text[start - 1]) || line.text[start - 1] == 43) { start -= 1 }
+    if start == 0 || line.text[start - 1] != 58 || line.len - start < 2 { return 0 }
+    if fresh(line.text[0..line.len], start - 1) { line.len - start + 1 } else { 0 }
+}
 
 // Returns which trigger was just completed, counting from 1, or 0. For an emoji such as :tada: it returns EMOJI_SLOT and
 // leaves the emoji in `text`. The key that completes it hasn't reached the app yet,
 // so `erase` is how many characters before it have to go.
-priv fn press(mut line: Typing, key: u64, flags: u64, chars: [u8], triggers: [u8]) -> u64 {
+priv fn advance(mut line: Typing, key: u64, flags: u64, chars: [u8], triggers: [u8]) -> u64 {
     let option = flags & 0x80000 != 0
     let shortcut = flags & 0x140000 != 0
     if key == 51 && !option && !shortcut {
@@ -81,7 +114,7 @@ priv fn type_out(mut line: Typing, text: str) -> u64 {
     found
 }
 
-priv fn blank() -> Typing { Typing { len: 0, erase: 0, text: [0; 64] } }
+priv fn blank() -> Typing { Typing { len: 0, erase: 0, open: 0, shut: 0, shown: 0, text: [0; 64] } }
 
 test "a trigger expands as soon as its last key is pressed" {
     let line = blank()
@@ -106,6 +139,35 @@ test "a name between colons becomes its emoji" {
         assert type_out(mut line, text) == 0
         assert press(mut line, 0, 0, ":", "") == 0
     }
+}
+
+test "a menu opens for a :name and closes when it ends" {
+    let line = blank()
+    let cases: Vec<(str, u64)> = [(":t", 0), (":ta", 3), ("see :thumbs_u", 9), (":+1", 3), (":ta ", 0), ("10:30", 0), ("http://ab", 0), ("::ta", 0), (":ta.", 0)]
+    for (text, open) in cases {
+        line.len = 0
+        assert type_out(mut line, text) == 0
+        assert line.open == open
+    }
+    line.len = 0
+    assert type_out(mut line, ":ta") == 0
+    assert press(mut line, 51, 0, "\u{7F}", "") == 0 && line.open == 0
+}
+
+test "the menu only takes keys while it shows" {
+    let line = blank()
+    assert type_out(mut line, ":tad") == 0
+    assert press(mut line, 36, 0, "\r", "") == 0 && line.open == 0
+    assert type_out(mut line, ":tad") == 0
+    line.shown = 1
+    assert press(mut line, 125, 0xA00000, "\u{F701}", "") == MENU_DOWN
+    assert press(mut line, 126, 0xA00000, "\u{F700}", "") == MENU_UP
+    assert press(mut line, 36, 0, "\r", "") == MENU_PICK && line.open == 4
+    assert press(mut line, 53, 0, "\u{1B}", "") == MENU_SHUT
+    assert type_out(mut line, "a") == 0 && line.open == 0
+    assert press(mut line, 36, 0, "\r", "") == 0
+    assert type_out(mut line, " :fir") == 0 && line.open == 4
+    assert press(mut line, 36, 0x20000, "\r", "") == 0
 }
 
 test "corrections count, and anything that moves the caret starts over" {
