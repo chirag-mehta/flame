@@ -22,6 +22,8 @@ static NSMutableDictionary *counts, *choices;
 static NSDictionary *baseline;
 static NSColor *accent;
 static NSCache *icons;
+static NSMutableDictionary *kinds;
+static double kindsUntil;
 static NSInteger boardVersion;
 static BOOL paused;
 static NSMutableDictionary *clips;
@@ -228,6 +230,7 @@ void mac_finish(void) {
     for (NSString *key in unused) [controls[key] removeFromSuperview];
     [controls removeObjectsForKeys:unused.allObjects];
     [unused removeAllObjects];
+    surface.hidden = NO;
 }
 
 void mac_label(SLICE(t), uint64_t x,uint64_t y,uint64_t width,uint64_t size,SLICE(style)) {
@@ -294,7 +297,7 @@ static void setup(void) {
     controls = [NSMutableDictionary new];
     unused = [NSMutableSet new];
     logo = flameMark();
-    panel = [[Window alloc] initWithContentRect:NSMakeRect(0,0,680,514) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+    panel = [[Window alloc] initWithContentRect:NSMakeRect(0,0,680,514) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
     panel.opaque = NO; panel.backgroundColor = NSColor.clearColor; panel.hasShadow = YES;
     panel.hidesOnDeactivate = NO;
     panel.level = NSFloatingWindowLevel;
@@ -329,6 +332,7 @@ static void setup(void) {
 
 void mac_show(void) {
     if (!panel.visible) {
+        kinds = nil;
         target = NSWorkspace.sharedWorkspace.frontmostApplication;
         NSScreen *screen = NSScreen.mainScreen;
         for (NSScreen *s in NSScreen.screens) if (NSPointInRect(NSEvent.mouseLocation,s.frame)) screen = s;
@@ -337,7 +341,6 @@ void mac_show(void) {
     }
     if (requestedQuery || !panel.visible) input.stringValue = requestedQuery ?: @"";
     requestedQuery = nil;
-    [NSApp activateIgnoringOtherApps:YES];
     [panel makeKeyAndOrderFront:nil];
     [panel makeFirstResponder:input];
     input.currentEditor.selectedRange = NSMakeRange(input.stringValue.length,0);
@@ -352,9 +355,18 @@ void mac_hide(void) {
     closeInspector();
     [panel orderOut:nil];
     input.stringValue = @"";
-    surface.subviews = @[];
-    [controls removeAllObjects];
+    surface.hidden = YES;
+    [previewScroll removeFromSuperview];
     previewScroll = nil;
+    for (NSView *view in controls.allValues) {
+        if ([view isKindOfClass:NSTextField.class]) ((NSTextField *)view).stringValue = @"";
+        if ([view isKindOfClass:NSButton.class]) {
+            view.toolTip = nil;
+            view.accessibilityHelp = nil;
+            view.accessibilityLabel = nil;
+        }
+        if ([view isKindOfClass:NSImageView.class]) ((NSImageView *)view).image = nil;
+    }
     if (NSApp.active && target && !target.terminated) [target activateWithOptions:0];
 }
 
@@ -477,7 +489,8 @@ static void scheduleSearch(NSArray<NSString *> *terms, BOOL prefix) {
         queryToken = [NSNotificationCenter.defaultCenter addObserverForName:NSMetadataQueryDidFinishGatheringNotification object:task queue:searchQueue usingBlock:^(NSNotification *n) {
             [task stopQuery];
             NSMutableArray *paths = [NSMutableArray new];
-            for (NSUInteger i=0;i<MIN(2000,task.resultCount);i++) {
+            NSUInteger available = MIN(terms.count > 1 ? 20000 : 5000, task.resultCount);
+            for (NSUInteger i=0; i<available && paths.count<2000; i++) @autoreleasepool {
                 NSString *p = [[task resultAtIndex:i] valueForAttribute:NSMetadataItemPathKey];
                 if (!included(p)) continue;
                 BOOL relevant = YES;
@@ -489,10 +502,8 @@ static void scheduleSearch(NSArray<NSString *> *terms, BOOL prefix) {
                 if (relevant) [paths addObject:p];
             }
             NSArray *sorted = [paths sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
-                NSInteger left = a.pathComponents.count + 10 * ([a containsString:@"/dist/"] || [a containsString:@"/build/"]);
-                NSInteger right = b.pathComponents.count + 10 * ([b containsString:@"/dist/"] || [b containsString:@"/build/"]);
-                if (left != right) return left < right ? NSOrderedAscending : NSOrderedDescending;
-                return [a localizedStandardCompare:b];
+                if (a.length != b.length) return a.length < b.length ? NSOrderedAscending : NSOrderedDescending;
+                return [a compare:b];
             }];
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (lookup != task) return;
@@ -531,8 +542,17 @@ uint64_t mac_count(SLICE(f)) {
     if ([key hasPrefix:@"kind "]) {
         BOOL folder = NO;
         NSString *path = [key substringFromIndex:5];
+        double now = CACurrentMediaTime();
+        if (!kinds || now > kindsUntil) {
+            kinds = [NSMutableDictionary new];
+            kindsUntil = now + 1;
+        }
+        NSNumber *known = kinds[path];
+        if (known) return known.unsignedLongLongValue;
         if (![NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&folder]) return 0;
-        return folder && ![NSWorkspace.sharedWorkspace isFilePackageAtPath:path] ? 2 : 1;
+        BOOL package = folder && path.pathExtension.length && [NSWorkspace.sharedWorkspace isFilePackageAtPath:path];
+        kinds[path] = folder && !package ? @2 : @1;
+        return [kinds[path] unsignedLongLongValue];
     }
     if (IS(key,"apps")) return apps.count;
     if (IS(key,"warm")) return warm.count;
@@ -609,9 +629,9 @@ bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
         return [NSWorkspace.sharedWorkspace openURL:url.URL];
     }
     if (IS(type,"File") || IS(type,"Folder") || IS(type,"Application") || IS(type,"Setting")) {
-        target = nil;
         NSURL *url = IS(type,"Setting") ? [NSURL URLWithString:value] : [NSURL fileURLWithPath:value];
-        if (![NSWorkspace.sharedWorkspace openURL:url]) { NSBeep(); return false; }
+        if (![NSWorkspace.sharedWorkspace openURL:url]) { [kinds removeObjectForKey:value]; return false; }
+        target = nil;
         NSString *query = fold([input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]);
         if (query.length) {
             choices[query] = value;

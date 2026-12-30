@@ -124,6 +124,7 @@ priv struct State {
     preview: bool = false
     navigated: bool = false
     awaiting_enter: bool = false
+    failure: str = ""
     query: str = ""
     raw: str = ""
     cursor: u64 = 0
@@ -210,6 +211,7 @@ priv fn edit(mut s: State) needs { Mac } {
     s.navigated = false
     s.awaiting_enter = false
     s.browser.restore = ""
+    s.failure = ""
     s.query = read("query", 0)
     s.raw = read("raw", 0)
     if s.query == "wi-fi" { s.query = "wifi" }
@@ -265,10 +267,13 @@ priv fn choose(mut s: State, web: bool) needs { Mac } {
         if Mac.run(row.kind, row.value, row.clip) {
             if row.kind == "Application" || row.kind == "File" || row.kind == "Setting" || row.kind == "Folder" {
                 for i in 0..s.catalog.paths.len() {
-                    if s.catalog.paths[i] == row.value { s.catalog.uses[i] += 1; break }
+                    if s.catalog.paths[i] == row.value { s.catalog.uses[i] = Mac.count(row.value); break }
                 }
             }
             hide(mut s)
+        } else {
+            s.failure = "Couldn’t open ${row.title}. Check its location or access."
+            draw(s)
         }
     }
 }
@@ -369,6 +374,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     5 => edit(mut s)
                     6 | 7 => {
                         s.awaiting_enter = false
+                        s.failure = ""
                         if !s.rows.is_empty() {
                             s.navigated = true
                             let n = s.rows.len()
@@ -385,15 +391,13 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         if event == 19 { s.catalog.warm_offset = 0 }
                         let pending = index_chunk(mut s.catalog)
                         if pending { Mac.more() }
-                        if s.visible && s.mode == 0 && !browsing(s) && (!pending || event == 20) { update(mut s, true) }
+                        if s.visible && s.mode == 0 && !browsing(s) && (!pending || (event == 20 && s.rows.is_empty())) { update(mut s, true) }
                     }
                     11 => {
                         if !s.visible || s.mode != 0 || browsing(s) { continue }
                         merge_files(mut s)
-                        if s.visible && s.mode == 0 {
-                            update(mut s, true)
-                            if s.awaiting_enter && !s.waiting { choose(mut s, false) }
-                        }
+                        update(mut s, true)
+                        if s.awaiting_enter && !s.waiting { choose(mut s, false) }
                     }
                     12 => remember(mut s)
                     13 => {
