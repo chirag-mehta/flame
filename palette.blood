@@ -249,8 +249,16 @@ priv fn draw_shortcuts(kind: str, right: u64, web: bool) needs { Mac } {
     if kind == "Clipboard" || kind == "Snippet" {
         x -= Mac.hint(74, "Copy only", "⌘C", x, 475, "") + 18
     }
-    if kind == "Snippet" { x -= Mac.hint(75, "New snippet", "⌘N", x, 475, "") + 18 }
+    if kind == "Snippet" {
+        x -= Mac.hint(75, "New snippet", "⌘N", x, 475, "") + 18
+        draw_snippet_changes(24)
+    }
     if web && !finder { let _google = Mac.hint(9, "Google", "⌥↵", x, 475, "") }
+}
+
+priv fn draw_snippet_changes(x: u64) needs { Mac } {
+    let next = x + Mac.hint(80, "Edit", "⌘E", x, 475, "left quiet") + 18
+    let _delete = Mac.hint(81, "Delete", "⌘⌫", next, 475, "left quiet")
 }
 
 priv fn draw_place(s: State, width: u64) needs { Mac } {
@@ -280,9 +288,10 @@ priv fn draw_place(s: State, width: u64) needs { Mac } {
                 return
             }
         }
-        if !s.rows.is_empty() && Mac.count("canPaste") == 0 {
-            let _allow = Mac.hint(38, "Enable paste…", "⌘,", 24, 475, "left quiet")
-        }
+        if s.rows.is_empty() { return }
+        let x: u64 = 24
+        if Mac.count("canPaste") == 0 { x += Mac.hint(38, "Enable paste…", "⌘,", x, 475, "left quiet") + 18 }
+        if s.mode == 2 { draw_snippet_changes(x) }
         return
     }
     if s.query.is_empty() && Mac.count("searchPending") > 0 {

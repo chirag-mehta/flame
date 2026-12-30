@@ -198,6 +198,22 @@ static void key(NSWindow *window, unsigned short code, NSEventModifierFlags flag
         isARepeat:NO keyCode:code]];
 }
 
+// Answers the "Delete …?" question with one key. Settings stays off screen and invisible.
+static bool confirmWith(unichar key, unsigned short code) {
+    [NSRunLoop.currentRunLoop addTimer:[NSTimer timerWithTimeInterval:.2 repeats:NO block:^(NSTimer *timer) {
+        NSString *text = [NSString stringWithCharacters:&key length:1];
+        [prefs.attachedSheet sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0
+            windowNumber:prefs.attachedSheet.windowNumber context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:code]];
+    }] forMode:NSRunLoopCommonModes];
+    prefs.alphaValue = 0;
+    [prefs setFrameOrigin:NSMakePoint(-9000,-9000)];
+    bool yes = mac_confirm((uint8_t *)"Delete?",7,(uint8_t *)"",0,(uint8_t *)"Delete",6);
+    assert(!prefs.attachedSheet);
+    [prefs orderOut:nil];
+    prefs.alphaValue = 1;
+    return yes;
+}
+
 static void verifyKeyboard(void) {
     for (NSNumber *code in @[@(kVK_Return), @(kVK_ANSI_KeypadEnter)]) {
         key(panel, code.intValue, 0);
@@ -209,13 +225,27 @@ static void verifyKeyboard(void) {
     key(panel, kVK_Escape, 0);
     assert(([events isEqual:@[@8,@18,@9,@26,@8,@18,@9,@26,@74,@28]]));
     [events removeAllObjects];
+    key(panel, kVK_Delete, NSEventModifierFlagCommand);
+    key(panel, kVK_ANSI_E, NSEventModifierFlagCommand);
+    assert([events isEqual:@[@80]]); // Command-Delete belongs to the search field unless a snippet is selected.
+    mac_hint(81,(uint8_t *)"Delete",6,(uint8_t *)"",0,24,475,(uint8_t *)"left",4);
+    key(panel, kVK_Delete, NSEventModifierFlagCommand);
+    assert(([events isEqual:@[@80,@81]]));
+    [events removeAllObjects];
     mac_preferences(37,false);
     listWidget(@"[{\"key\":\":one\",\"text\":\"First\"},{\"key\":\":two\",\"text\":\"Second\"}]",NSMakeRect(32,96,616,334));
     assert(prefs.matches.count == 2 && prefs.cursor == 0);
     [prefs selectMatch:-1];
     assert(prefs.cursor == 1);
     [prefs handle:prefs.matches[prefs.cursor]];
-    assert([prefs.selectedTrigger isEqual:@":two"] && [events.lastObject intValue] == 52);
+    assert([pickedSnippet isEqual:@":two"] && [events.lastObject intValue] == 52);
+    key(prefs,kVK_Delete,NSEventModifierFlagCommand);
+    assert([pickedSnippet isEqual:@":two"] && [events.lastObject intValue] == 51);
+    NSButton *trash = nil;
+    for (NSView *view in prefs.matches[0].superview.subviews) if ([view isKindOfClass:NSButton.class] && view.tag == 51 && IS(view.identifier,":one")) trash = (NSButton *)view;
+    [prefs handle:trash];
+    assert([pickedSnippet isEqual:@":one"] && [events.lastObject intValue] == 51);
+    assert(confirmWith('\r',kVK_Return) && !confirmWith(27,kVK_Escape));
     prefs.filter.stringValue = @"First";
     [prefs filterList:nil];
     assert(prefs.matches.count == 1 && prefs.cursor == 0);

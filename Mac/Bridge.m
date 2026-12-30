@@ -135,6 +135,8 @@ static BOOL scrollList(NSEvent *e) {
                 case kVK_ANSI_K: emit(27); return;
                 case kVK_ANSI_U: if (historyLocked) { emit(76); return; } break;
                 case kVK_ANSI_N: emit(75); return;
+                case kVK_ANSI_E: emit(80); return;
+                case kVK_Delete: if ([surface viewWithTag:81]) { emit(81); return; } break; // Elsewhere it clears the search.
                 case kVK_ANSI_Y: emit(24); return;
                 case kVK_ANSI_R: emit(18); return;
                 case kVK_ANSI_A: [editor selectAll:nil]; return;
@@ -228,10 +230,12 @@ uint64_t mac_menu(SLICE(items),uint64_t right,uint64_t y) {
     NSMenu *menu = [NSMenu new];
     ActionMenu *handler = [ActionMenu new];
     handler.selected = -1;
-    NSDictionary *shortcuts = @{@"Preview":@"y", @"Reveal in Finder":@"\r", @"Copy Only":@"c", @"Copy Path":@"C", @"Use Plain Text":@"\r"};
+    NSDictionary *shortcuts = @{@"Preview":@"y", @"Reveal in Finder":@"\r", @"Copy Only":@"c", @"Copy Path":@"C", @"Use Plain Text":@"\r",
+        @"Edit Snippet…":@"e", @"Delete Snippet…":[NSString stringWithFormat:@"%C",(unichar)NSBackspaceCharacter]};
     NSDictionary *symbols = @{@"Open":@"arrow.up.forward.app", @"Browse Folder":@"chevron.right", @"Preview":@"eye", @"Reveal in Finder":@"folder",
         @"Copy Path":@"link", @"Copy File":@"doc.on.doc", @"Copy Only":@"doc.on.doc", @"Use Plain Text":@"textformat",
-        @"Use Clipboard Item":@"arrow.turn.down.left", @"Use Snippet":@"arrow.turn.down.left", @"Remove from History":@"trash"};
+        @"Use Clipboard Item":@"arrow.turn.down.left", @"Use Snippet":@"arrow.turn.down.left", @"Remove from History":@"trash",
+        @"Edit Snippet…":@"pencil", @"Delete Snippet…":@"trash"};
     NSInteger index = 0;
     for (NSString *label in [STR(items) componentsSeparatedByString:@"\n"]) {
         NSInteger position = index++;
@@ -567,7 +571,7 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     }
     if (IS(key,"binding")) s = bindingName(bindings[index]);
     else if (IS(key,"shortcutStatus")) s = shortcutStatus();
-    else if (IS(key,"selectedTrigger")) s = prefs.selectedTrigger;
+    else if (IS(key,"pickedSnippet")) s = pickedSnippet;
     else if (IS(key,"trigger")) s = prefs.trigger.stringValue;
     else if (IS(key,"replacement")) s = prefs.replacement.string;
     else if ([key hasPrefix:@"fold "]) s = fold([key substringFromIndex:5]);
@@ -604,6 +608,11 @@ bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
     if (IS(type,"Access")) { emit(38); return true; }
     if (IS(type,"Settings")) { emit(35); return true; }
     if (IS(type,"Show Settings")) { [NSApp activateIgnoringOtherApps:YES]; [prefs makeKeyAndOrderFront:nil]; return true; }
+    if (IS(type,"Edit Snippet…") || IS(type,"Delete Snippet…")) {
+        pickedSnippet = value;
+        emit(IS(type,"Edit Snippet…") ? 52 : 51);
+        return false; // Blood opens Settings next, and that puts the launcher away.
+    }
     if (IS(type,"Editor Error")) { tell(value,YES); return true; }
     if (IS(type,"Open at Login")) return openAtLogin(IS(value,"on"));
     if (IS(type,"Login Settings")) { [SMAppService openSystemSettingsLoginItems]; return true; }

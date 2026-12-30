@@ -6,7 +6,7 @@ priv fn actions(kind: str) -> str {
         "Folder" => "Browse Folder\nOpen\nReveal in Finder\n\nCopy Path"
         "Application" => "Open\nReveal in Finder\n\nCopy Path"
         "Clipboard" => "Use Clipboard Item\nUse Plain Text\nCopy Only\n\nRemove from History"
-        "Snippet" => "Use Snippet\nCopy Only"
+        "Snippet" => "Use Snippet\nCopy Only\n\nEdit Snippet…\nDelete Snippet…"
         _ => "Open"
     }
 }
@@ -32,6 +32,7 @@ priv fn run_action(mut s: State, action: str) needs { Mac } {
             update(mut s, false)
         }
         "Open" | "Use Clipboard Item" | "Use Snippet" => choose(mut s)
+        "Edit Snippet…" | "Delete Snippet…" => { let _opening = Mac.run(action, row.title, 0) }
         _ => {
             if Mac.run(action, row.value, row.clip) { hide(mut s) }
         }
@@ -53,6 +54,7 @@ test "file and clipboard actions stay separate" {
     assert !actions("Clipboard").contains("Copy Path")
     assert actions("Clipboard").contains("Remove from History")
     assert !actions("File").contains("Remove from History")
+    assert actions("Snippet").contains("Edit Snippet…") && actions("Snippet").contains("Delete Snippet…")
 }
 
 

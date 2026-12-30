@@ -6,6 +6,7 @@ extern service Mac {
     fn focus_window(slot: u64, preview: bool, drag: bool) -> bool = "mac_focus_window"
     fn place_window(x: u64, y: u64, w: u64, h: u64) -> bool = "mac_place_window"
     fn preferences(page: u64, editing: bool) = "mac_preferences"
+    fn confirm(question: [u8], detail: [u8], action: [u8]) -> bool = "mac_confirm"
     fn widget(style: [u8], tag: u64, text: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_widget"
     fn menu(items: [u8], right: u64, y: u64) -> u64 = "mac_menu"
     fn inspect(path: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_inspect"
@@ -509,6 +510,8 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         if can_google(s) && Mac.run("Google", s.raw, 0) { hide(mut s) }
                     }
                     74 => run_action(mut s, "Copy Only")
+                    80 => run_action(mut s, "Edit Snippet…")
+                    81 => run_action(mut s, "Delete Snippet…")
                     75 => {
                         if s.mode == 2 { preferences_event(mut s, 48, "$home/Library/Application Support/Flame") }
                     }

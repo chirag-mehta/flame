@@ -1,8 +1,8 @@
+static NSString *pickedSnippet; // The trigger to edit or delete.
 @interface PreferencesWindow : NSWindow <NSWindowDelegate>
 @property NSTextField *trigger;
 @property NSTextView *replacement;
 @property NSTextField *message;
-@property NSString *selectedTrigger;
 @property NSArray<NSDictionary *> *items;
 @property NSScrollView *list;
 @property NSSearchField *filter;
@@ -199,19 +199,8 @@ static NSURL *privacyPane(BOOL disk) {
         [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[NSBundle.mainBundle.bundleURL]];
         return;
     }
-    if (tag == 51) {
-        NSAlert *alert = [NSAlert new];
-        alert.messageText = @"Delete this snippet?";
-        alert.informativeText = @"The saved trigger and its replacement will be removed.";
-        [alert addButtonWithTitle:@"Cancel"];
-        [alert addButtonWithTitle:@"Delete"].hasDestructiveAction = YES;
-        [alert beginSheetModalForWindow:self completionHandler:^(NSModalResponse response) {
-            if (response == NSAlertSecondButtonReturn) emit(51);
-        }];
-        return;
-    }
     if (tag == 50 && ![self canDiscard]) return;
-    if (tag == 52) self.selectedTrigger = sender.identifier;
+    if (tag == 51 || tag == 52) pickedSnippet = sender.identifier;
     emit((int)tag);
 }
 - (void)selectMatch:(NSInteger)index {
@@ -262,6 +251,10 @@ static NSURL *privacyPane(BOOL disk) {
                     return;
                 case kVK_ANSI_W: [self performClose:nil]; return;
                 case kVK_ANSI_N: if (!self.trigger) emit(48); return;
+                case kVK_Delete:
+                    if (!self.filter) break;
+                    if (self.matches.count) { pickedSnippet = self.matches[self.cursor].identifier; emit(51); }
+                    return;
                 case kVK_Return: case kVK_ANSI_S: if (self.trigger) emit(49); return;
                 case kVK_ANSI_A: [NSApp sendAction:@selector(selectAll:) to:nil from:self]; return;
                 case kVK_ANSI_X: [NSApp sendAction:@selector(cut:) to:nil from:self]; return;
@@ -290,7 +283,6 @@ static NSURL *privacyPane(BOOL disk) {
         NSTextField *name = prefLabel(rows,key,NSMakeRect(16,y+14,160,22),14,NSFontWeightSemibold,cream());
         name.font = [NSFont monospacedSystemFontOfSize:14 weight:NSFontWeightSemibold];
         prefLabel(rows,[text stringByReplacingOccurrencesOfString:@"\n" withString:@" "],NSMakeRect(188,y+14,width-236,22),14,NSFontWeightRegular,ash());
-        prefLabel(rows,@"›",NSMakeRect(width-30,y+10,16,26),19,NSFontWeightMedium,cinder());
         NSButton *button = prefButton(rows,@"",NSMakeRect(0,y,width,48),52);
         button.bordered = NO;
         button.identifier = key;
@@ -298,6 +290,14 @@ static NSURL *privacyPane(BOOL disk) {
         [self.matches addObject:button];
         button.accessibilityLabel = [@"Edit " stringByAppendingString:key];
         button.toolTip = key;
+        NSButton *trash = prefButton(rows,@"",NSMakeRect(width-42,y+8,32,32),51);
+        trash.image = [NSImage imageWithSystemSymbolName:@"trash" accessibilityDescription:nil];
+        trash.imagePosition = NSImageOnly;
+        trash.bordered = NO;
+        trash.contentTintColor = ash();
+        trash.identifier = key;
+        trash.accessibilityLabel = [@"Delete " stringByAppendingString:key];
+        trash.toolTip = @"Delete  ⌘⌫";
         y += 48;
     }
     if (!y) prefLabel(rows,@"No snippets match",NSMakeRect(16,14,380,24),14,NSFontWeightRegular,ash());
@@ -306,6 +306,22 @@ static NSURL *privacyPane(BOOL disk) {
     [self selectMatch:0];
 }
 @end
+
+bool mac_confirm(SLICE(question),SLICE(detail),SLICE(action)) {
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = STR(question);
+    alert.informativeText = STR(detail);
+    NSButton *go = [alert addButtonWithTitle:STR(action)];
+    go.hasDestructiveAction = YES;
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert beginSheetModalForWindow:prefs completionHandler:^(NSModalResponse response) {
+        [NSApp stopModalWithCode:response];
+        // The sheet can close outside an event, and the loop below only notices at the next one.
+        [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:YES];
+    }];
+    go.keyEquivalent = @"\r"; // Opening the sheet leaves a destructive button without a key.
+    return [NSApp runModalForWindow:alert.window] == NSAlertFirstButtonReturn;
+}
 
 void mac_preferences(uint64_t page, bool editing) {
     CGFloat height = page == 72 ? 290 : page == 36 ? (spotlightConflict ? 458 : 368) : page == 38 ? 376 : 500;
