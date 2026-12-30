@@ -101,6 +101,7 @@ Tested on macOS 26 with Xcode and Blood 0.0.26. Install Blood from [Anomaly](htt
 ```sh
 ./test.sh
 ./build.sh
+./ship.sh
 tests/search.sh
 open build/Flame.app
 build/Flame.app/Contents/MacOS/Flame bench
@@ -111,6 +112,8 @@ bin=build/Flame.app/Contents/MacOS/Flame
 ```
 
 See [performance measurements](BLOOD.md#speed-and-coverage) for what each benchmark includes. The host checks use a private pasteboard and a real macOS Spotlight index. Use `blood test` for isolated logic tests. Quit the running copy before replacing it.
+
+`./ship.sh` tests and builds at the same time, replaces `/Applications/Flame.app`, reopens it and prints `flame doctor`. A failed test leaves the installed copy alone.
 
 The version is in [package.blood](package.blood). Raise the last number for fixes and the middle one for new features. The build number is the number of commits, so every commit gets its own. **Settings → General** and `flame doctor` show both, and doctor also names the commit.
 

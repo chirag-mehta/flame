@@ -378,10 +378,6 @@ static void verifySnippets(void) {
     loan.read = YES;
     pump(.8);
     assert(!loan && [[pb stringForType:NSPasteboardTypeString] isEqual:@"Copied meanwhile"]);
-    [pb clearContents];
-    puts("Snippets: last key kept back, typing stays in order, clipboard returned only after the app reads the text");
-}
-
     // An unread snippet that was copied over doesn't hold up the next one.
     [sent setString:@""];
     assert(lendClipboard(pb,@"One"));
@@ -394,6 +390,10 @@ static void verifySnippets(void) {
     pump(.8);
     assert(!loan && [[pb stringForType:NSPasteboardTypeString] isEqual:@"Newer"]);
     snippetsPasted = 0;
+    [pb clearContents];
+    puts("Snippets: last key kept back, typing stays in order, clipboard returned only after the app reads the text");
+}
+
 static void verifyMaximize(void) {
     id window = CFBridgingRelease(AXUIElementCreateApplication(getpid()));
     faking = YES;
@@ -446,15 +446,27 @@ static void verifyLogin(void) {
     [NSUserDefaults.standardUserDefaults removeObjectForKey:loginDecided];
     assert(countOf("loginSettled") && !countOf("login")); // This test runs from a build folder.
     assert(login("on") && countOf("login")==1 && [NSUserDefaults.standardUserDefaults boolForKey:loginDecided]);
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:loginDecided]; // Already on, but not through this setting.
+    assert(login("on") && [NSUserDefaults.standardUserDefaults boolForKey:loginDecided]);
     assert(login("off") && !countOf("login"));
     loginBlocked = YES;
     assert(!login("on") && countOf("login")==2);
     loginBlocked = NO;
-    [NSUserDefaults.standardUserDefaults removeObjectForKey:loginDecided]; // Already on, but not through this setting.
-    assert(login("on") && [NSUserDefaults.standardUserDefaults boolForKey:loginDecided]);
     [NSUserDefaults.standardUserDefaults removeObjectForKey:loginDecided];
     assert(!openedAtLogin());
     puts("Login: on, off, blocked in System Settings, and never from a build folder");
+}
+
+static void verifySnapping(void) {
+    CGRect area = CGRectMake(-1500,-400,1500,960);
+    assert(edgeAction(CGPointMake(-1499,20),area)==0);
+    assert(edgeAction(CGPointMake(-5,20),area)==1);
+    assert(edgeAction(CGPointMake(-1200,-400),area)==8);
+    assert(edgeAction(CGPointMake(-1499,-380),area)==4);
+    assert(edgeAction(CGPointMake(-40,559),area)==7);
+    assert(edgeAction(CGPointMake(-700,30),area)==-1);
+    assert(CGRectEqualToRect(screenRect(screenRect(area)),area));
+    puts("Snapping: edges, corners and displays with negative origins passed");
 }
 
 static void verifyPreferences(void) {
@@ -472,24 +484,12 @@ static void verifyPreferences(void) {
     spotlight[(__bridge id)kHISymbolicHotKeyModifiers] = @(optionKey|cmdKey);
     assert(!systemUsesSpace(@[spotlight]));
     for (int i=0;i<2;i++) assert([NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:privacyPane(i)]);
-    setup();
     NSEvent *comma = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:panel.windowNumber context:nil characters:@"," charactersIgnoringModifiers:@"," isARepeat:NO keyCode:kVK_ANSI_Comma];
     [panel sendEvent:comma];
     assert([events.lastObject intValue] == 35);
     [events removeAllObjects];
     verifyKeyboard();
     verifyPaste();
-    verifySnippets();
-    verifyMaximize();
-    CGRect area = CGRectMake(-1500,-400,1500,960);
-    assert(edgeAction(CGPointMake(-1499,20),area)==0);
-    assert(edgeAction(CGPointMake(-5,20),area)==1);
-    assert(edgeAction(CGPointMake(-1200,-400),area)==8);
-    assert(edgeAction(CGPointMake(-1499,-380),area)==4);
-    assert(edgeAction(CGPointMake(-40,559),area)==7);
-    assert(edgeAction(CGPointMake(-700,30),area)==-1);
-    assert(CGRectEqualToRect(screenRect(screenRect(area)),area));
-    puts("Snapping: edges, corners and displays with negative origins passed");
     mac_preferences(37,true);
     NSString *sample = [@"sample🌻" stringByPaddingToLength:16000 withString:@"x" startingAtIndex:0];
     mac_widget((uint8_t *)"text",4,0,(uint8_t *)sample.UTF8String,strlen(sample.UTF8String),0,0,460,130);
@@ -501,62 +501,70 @@ static void verifyPreferences(void) {
     puts("Preferences: default shortcuts, Command-comma, privacy URL handlers and long Unicode text passed");
 }
 
-int main(void) {
+static void verifySearch(void) {
+    NSDictionary *item = @{NSMetadataItemFSNameKey: @"Assets"};
+    assert([filenameQuery(@[@"studio", @"assets"], YES) evaluateWithObject:item]);
+    assert([filenameQuery(@[@"assets", @"studio"], YES) evaluateWithObject:item]);
+    NSDictionary *compound = @{NSMetadataItemFSNameKey: @"studio-site-assets"};
+    assert(![filenameQuery(@[@"assets"], YES) evaluateWithObject:compound]);
+    assert([filenameQuery(@[@"assets"], NO) evaluateWithObject:compound]);
+    assert(!included(@"/code/node_modules/pkg/assets"));
+    assert(!included(@"/code/.cache/assets"));
+    NSString *documents = [NSHomeDirectory() stringByAppendingString:@"/Documents/Studio"];
+    assert(protectedLocation(documents));
+    assert(protectedLocation([NSHomeDirectory() stringByAppendingString:@"/Downloads/Notes.txt"]));
+    assert(protectedLocation([NSHomeDirectory() stringByAppendingString:@"/Desktop/Folder"]));
+    assert(!protectedLocation([NSHomeDirectory() stringByAppendingString:@"/Documents-old/File.pdf"]));
+    NSTask *background = [NSTask new], *refresh = [NSTask new];
+    configureScan(background,NO,@[documents]);
+    configureScan(refresh,YES,@[]);
+    assert([background.arguments.firstObject isEqual:@"--background-index"]);
+    assert([background.environment[@"FLAME_PICKED_ROOTS"] isEqual:documents]);
+    assert([refresh.arguments.firstObject isEqual:@"index"]);
+    warmKinds = @{documents:metadataKind(@"public.folder")};
+    NSString *kind = [@"kind " stringByAppendingString:documents];
+    assert(mac_count((const uint8_t *)kind.UTF8String,strlen(kind.UTF8String))==2);
+    warmKinds = nil;
+    puts("Background folders: protected paths, picker scope, explicit refresh and metadata-only directory lookup passed");
+    catalog();
+    double boot = CACurrentMediaTime();
+    while (!apps && CACurrentMediaTime()-boot < 8) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
+    printf("Apps %lu loaded in %.1fms\n", apps.count,(CACurrentMediaTime()-boot)*1000);
+    for (NSString *candidate in @[@"ChatGPT",@"Cursor",@"Safari"]) {
+        NSString *path = [NSString stringWithFormat:@"/Applications/%@.app",candidate];
+        if (![NSFileManager.defaultManager fileExistsAtPath:path]) continue;
+        NSUInteger idx = [apps indexOfObject:path];
+        uint8_t name[100] = {0};
+        if (idx != NSNotFound) mac_read((const uint8_t *)"name",4,idx,name,99);
+        printf("%s: %s, rank seed %lld\n", candidate.UTF8String, name, [baseline[path] longLongValue]);
+    }
+    double start = CACurrentMediaTime();
+    warmIndex();
+    while (!spotlightPaths && CACurrentMediaTime()-start < 30) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
+    printf("Warm index: %lu entries, %lu assets in %.2f seconds\n",warm.count,[warm filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF ENDSWITH[cd] %@",@"/assets"]].count,CACurrentMediaTime()-start);
+    assert(warm.count > 0);
+    for (NSString *term in @[@"assets", @"saf", @"zzzz-flamenomatch-78787", @"assets", @"project assets", @"assets project", @"project public assets"]) {
+        double t = CACurrentMediaTime();
+        assert(mac_query((const uint8_t *)term.UTF8String,strlen(term.UTF8String)));
+        while (lookup && CACurrentMediaTime()-t < 6) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
+        assert(!lookup);
+        printf("%s: %.1f ms Spotlight + path sort, %lu results\n",term.UTF8String,(CACurrentMediaTime()-t)*1000,files.count);
+    }
+}
+
+// With no name every part runs. test.sh runs them side by side, since most of the time goes on real waits.
+int main(int argc, char **argv) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         events = [NSMutableArray new];
         accent = NSColor.redColor;
-        verifyCopy();
-        verifyPreferences();
-        verifyLogin();
-        verifyDrawing();
-        NSDictionary *item = @{NSMetadataItemFSNameKey: @"Assets"};
-        assert([filenameQuery(@[@"studio", @"assets"], YES) evaluateWithObject:item]);
-        assert([filenameQuery(@[@"assets", @"studio"], YES) evaluateWithObject:item]);
-        NSDictionary *compound = @{NSMetadataItemFSNameKey: @"studio-site-assets"};
-        assert(![filenameQuery(@[@"assets"], YES) evaluateWithObject:compound]);
-        assert([filenameQuery(@[@"assets"], NO) evaluateWithObject:compound]);
-        assert(!included(@"/code/node_modules/pkg/assets"));
-        assert(!included(@"/code/.cache/assets"));
-        NSString *documents = [NSHomeDirectory() stringByAppendingString:@"/Documents/Studio"];
-        assert(protectedLocation(documents));
-        assert(protectedLocation([NSHomeDirectory() stringByAppendingString:@"/Downloads/Notes.txt"]));
-        assert(protectedLocation([NSHomeDirectory() stringByAppendingString:@"/Desktop/Folder"]));
-        assert(!protectedLocation([NSHomeDirectory() stringByAppendingString:@"/Documents-old/File.pdf"]));
-        NSTask *background = [NSTask new], *refresh = [NSTask new];
-        configureScan(background,NO,@[documents]);
-        configureScan(refresh,YES,@[]);
-        assert([background.arguments.firstObject isEqual:@"--background-index"]);
-        assert([background.environment[@"FLAME_PICKED_ROOTS"] isEqual:documents]);
-        assert([refresh.arguments.firstObject isEqual:@"index"]);
-        warmKinds = @{documents:metadataKind(@"public.folder")};
-        NSString *kind = [@"kind " stringByAppendingString:documents];
-        assert(mac_count((const uint8_t *)kind.UTF8String,strlen(kind.UTF8String))==2);
-        warmKinds = nil;
-        puts("Background folders: protected paths, picker scope, explicit refresh and metadata-only directory lookup passed");
-        catalog();
-        double boot = CACurrentMediaTime();
-        while (!apps && CACurrentMediaTime()-boot < 8) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
-        printf("Apps %lu loaded in %.1fms\n", apps.count,(CACurrentMediaTime()-boot)*1000);
-        for (NSString *candidate in @[@"ChatGPT",@"Cursor",@"Safari"]) {
-            NSString *path = [NSString stringWithFormat:@"/Applications/%@.app",candidate];
-            if (![NSFileManager.defaultManager fileExistsAtPath:path]) continue;
-            NSUInteger idx = [apps indexOfObject:path];
-            uint8_t name[100] = {0};
-            if (idx != NSNotFound) mac_read((const uint8_t *)"name",4,idx,name,99);
-            printf("%s: %s, rank seed %lld\n", candidate.UTF8String, name, [baseline[path] longLongValue]);
-        }
-        double start = CACurrentMediaTime();
-        warmIndex();
-        while (!spotlightPaths && CACurrentMediaTime()-start < 30) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
-        printf("Warm index: %lu entries, %lu assets in %.2f seconds\n",warm.count,[warm filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF ENDSWITH[cd] %@",@"/assets"]].count,CACurrentMediaTime()-start);
-        assert(warm.count > 0);
-        for (NSString *term in @[@"assets", @"saf", @"zzzz-flamenomatch-78787", @"assets", @"project assets", @"assets project", @"project public assets"]) {
-            double t = CACurrentMediaTime();
-            assert(mac_query((const uint8_t *)term.UTF8String,strlen(term.UTF8String)));
-            while (lookup && CACurrentMediaTime()-t < 6) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
-            assert(!lookup);
-            printf("%s: %.1f ms Spotlight + path sort, %lu results\n",term.UTF8String,(CACurrentMediaTime()-t)*1000,files.count);
-        }
+        NSString *only = argc > 1 ? @(argv[1]) : nil;
+        BOOL (^wants)(NSString *) = ^(NSString *part) { return (BOOL)(!only || [only isEqual:part]); };
+        if (wants(@"clipboard")) verifyCopy();
+        setup();
+        if (wants(@"settings")) { verifyPreferences(); verifyLogin(); }
+        if (wants(@"snippets")) verifySnippets();
+        if (wants(@"windows")) { verifyMaximize(); verifySnapping(); }
+        if (wants(@"search")) { verifyDrawing(); verifySearch(); }
     }
 }
