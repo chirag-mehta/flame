@@ -95,7 +95,11 @@ static void inspectCaret(pid_t pid) {
 static NSString *endings;
 void mac_watch(SLICE(keys)) {
     endings = STR(keys);
-    if (!endings.length || !AXIsProcessTrusted()) {
+    static BOOL lastTrusted;
+    BOOL trusted = AXIsProcessTrusted();
+    if (trusted != lastTrusted && prefs.visible && (prefs.accessPage || prefs.list)) emit(53);
+    lastTrusted = trusted;
+    if (!endings.length || !trusted) {
         if (monitor) [NSEvent removeMonitor:monitor];
         monitor = nil;
     } else if (!monitor) {

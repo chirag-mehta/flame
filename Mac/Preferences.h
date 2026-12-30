@@ -162,6 +162,10 @@ static NSURL *privacyPane(BOOL disk) {
     if (tag == 41 || tag == 42) { saveShortcut(tag-41,defaultBinding(tag-41)); return; }
     if (tag == 44 || tag == 45) {
         self.refreshOnReturn = tag == 44;
+        if (tag == 45 && !AXIsProcessTrusted()) {
+            NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
+            AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
+        }
         if (![NSWorkspace.sharedWorkspace openURL:privacyPane(tag == 44)]) {
             [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"]];
         }

@@ -63,7 +63,7 @@ priv fn access_page() needs { Mac } {
         Mac.widget("body", 0, "Flame can paste clips for you and expand snippets as you type.", 32, 153, 460, 36)
         Mac.widget("button", 45, "Manage…", 520, 136, 128, 34)
     } else {
-        Mac.widget("body", 0, "Turn it on to paste clips and expand snippets as you type. Until then, choosing one only copies it.", 32, 153, 460, 36)
+        Mac.widget("body", 0, "Turn on Flame in System Settings to expand snippets and paste clips. If it’s missing, add Flame from Applications.", 32, 153, 460, 36)
         Mac.widget("primary", 45, "Set Up…", 520, 136, 128, 34)
     }
     Mac.widget("rule", 0, "", 32, 204, 616, 1)
@@ -93,7 +93,7 @@ priv fn snippets_page(snippets: Vec<Snippet>) needs { Mac } {
         Mac.widget("list", 52, std.json.encode(snippets), 32, 96, 616, 334)
     }
     if Mac.count("trusted") == 0 {
-        Mac.widget("body", 0, "Snippets expand as you type once Accessibility is on.", 32, 452, 460, 20)
+        Mac.widget("body", 0, "Auto-expansion is off. Enable Accessibility to use triggers.", 32, 452, 460, 20)
         Mac.widget("button", 38, "Set Up…", 534, 444, 114, 34)
     } else {
         Mac.widget("body", 0, "Triggers work in most apps. Anywhere they don’t, pick the snippet from Flame.", 32, 452, 616, 20)

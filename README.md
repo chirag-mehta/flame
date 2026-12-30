@@ -50,7 +50,7 @@ The home list starts with macOS usage and recency estimates. Flame gives each ob
 
 Allow pasteboard access if macOS asks. Use the menu bar to pause or clear history. Command K lets you copy an item without pasting or remove just that item from history. New copies are captured every 350 ms, so rapid successive copies can be missed. The session keeps up to 80 items, 64 MiB of representations, and roughly 24 hours. Rich formats and images are restored together. The receiving app chooses the format. A preview can show plain text even when the restored item has HTML. Concealed and transient types are skipped. Unmarked sensitive data can still be captured.
 
-Use **Settings → Access → Accessibility** and grant Flame access in System Settings for automatic paste and expansion. Otherwise selecting a clip or snippet copies it for manual paste. Expansion needs a text control that supports macOS Accessibility text ranges and replacement. It avoids secure input and checks the selected text before replacing it. Unsupported editors can use the snippets list.
+In Flame, choose **Settings → Access → Set Up** and enable Flame under **Privacy & Security → Accessibility** in System Settings. If it is missing, add `/Applications/Flame.app` with the + button. Return to Flame and check for **Accessibility is on**. Full Disk Access is separate. Otherwise selecting a clip or snippet copies it for manual paste. Expansion needs a text control that supports macOS Accessibility text ranges and replacement. It avoids secure input and checks the selected text before replacing it. Unsupported editors can use the snippets list.
 
 With snippets configured and permission granted, a global key monitor checks up to 50 preceding characters at the caret when you type the last character of a configured trigger. Flame does not write typed text to a log. Snippets are plain text in ~/Library/Application Support/Flame/snippets.json. Keep secrets out of them.
 
@@ -90,7 +90,7 @@ bin=build/Flame.app/Contents/MacOS/Flame
 
 See [performance measurements](BLOOD.md#speed-and-coverage) for what each benchmark includes. The host checks use a private pasteboard and a real macOS Spotlight index. Use `blood test` for isolated logic tests. The build is ad hoc signed for local use. Quit the running copy before replacing it. Rebuilding can require granting Accessibility again.
 
-For a first installation, copy build/Flame.app to ~/Applications and link its Contents/MacOS/Flame executable as ~/.local/bin/flame. Link skills/flame into ~/.agents/skills for compatible agents. Run `open -g ~/Applications/Flame.app --args --background` to start without opening the panel. With the app running, `flame search Chat` opens a query via a local distributed notification. Do not use that command for private text.
+For a first installation, copy build/Flame.app to /Applications and link its Contents/MacOS/Flame executable as ~/.local/bin/flame. Link skills/flame into ~/.agents/skills for compatible agents. Run `open -g /Applications/Flame.app --args --background` to start without opening the panel. With the app running, `flame search Chat` opens a query via a local distributed notification. Do not use that command for private text.
 
 ## Diagnose a missing result
 

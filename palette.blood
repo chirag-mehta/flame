@@ -156,7 +156,7 @@ priv fn draw_side(s: State) needs { Mac } {
         Mac.inspect(row.value, 336, 142, 368, 310)
         return
     }
-    let about = if Mac.count("trusted") == 1 { "Type ${row.title} in most apps to insert this" } else { "Choose this to copy it" }
+    let about = if Mac.count("trusted") == 1 { "Type ${row.title} in most apps to insert this" } else { "Auto-expansion is off. Return copies this snippet." }
     if find_clip(s.clips, row.clip) is .Some(clip) {
         let size = byte_size(clip.size)
         about = "${clip.kind}  ·  $size"
@@ -273,7 +273,8 @@ priv fn draw_place(s: State, width: u64) needs { Mac } {
     }
     if s.mode != 0 {
         if !s.rows.is_empty() && Mac.count("trusted") == 0 {
-            let _allow = Mac.hint(38, "Turn on automatic paste…", "", 24, 475, "left quiet")
+            let setup = if s.mode == 2 { "Turn on snippet expansion…" } else { "Turn on automatic paste…" }
+            let _allow = Mac.hint(38, setup, "", 24, 475, "left quiet")
         }
         return
     }
