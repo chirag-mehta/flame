@@ -24,6 +24,11 @@ static NSDictionary *projectNames(NSTask *task) {
 }
 
 static NSArray *spotlightPaths, *projectPaths;
+static NSSet<NSString *> *explicitProjectPaths;
+
+static BOOL inProject(NSString *path) {
+    return [explicitProjectPaths containsObject:path];
+}
 static BOOL scanning, refreshRequested;
 
 static void publishIndex(void) {
@@ -50,7 +55,8 @@ static void scanFolders(void) {
             item.hidden = !indexNotice;
             item.title = indexNotice ?: @"Search folders";
             item.toolTip = missingRoot;
-            projectPaths = scan[@"paths"] ?: @[];
+            explicitProjectPaths = [NSSet setWithArray:scan[@"paths"] ?: @[]];
+            projectPaths = [(scan[@"paths"] ?: @[]) arrayByAddingObjectsFromArray:scan[@"discovered"] ?: @[]];
             publishIndex();
             if (refreshRequested) { refreshRequested = NO; scanFolders(); }
         });
@@ -65,7 +71,8 @@ static void warmIndex(void) {
         NSMutableOrderedSet *paths = [NSMutableOrderedSet new];
         for (NSString *p in previous) if (included(p) && [NSFileManager.defaultManager fileExistsAtPath:p]) [paths addObject:p];
         NSUInteger limit = paths.count + 30000;
-        for (NSString *filter in @[@"kMDItemLastUsedDate >= $time.today(-60)", @"kMDItemContentType == 'public.folder'"]) {
+        for (NSString *filter in @[@"kMDItemLastUsedDate >= $time.today(-60)", @"kMDItemContentType == 'public.folder'", @"kMDItemContentTypeTree == 'public.content'"]) {
+            if ([filter containsString:@"public.content"]) limit = paths.count + 5000;
             MDQueryRef q = MDQueryCreate(NULL,(__bridge CFStringRef)filter,NULL,NULL);
             if (!q) continue;
             MDQuerySetSearchScope(q,(__bridge CFArrayRef)@[NSHomeDirectory()],0);
