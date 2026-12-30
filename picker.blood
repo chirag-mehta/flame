@@ -46,23 +46,33 @@ test "the menu offers snippets by the start of their name, then by any part" {
 
 // The name that fits what was typed. If none does, the first name, and the everyday word that brought it here.
 priv fn caption(names: str, words: str, typed: str) -> (str, str) {
+    let terms: Vec<str> = []
+    for term in typed.split("_") {
+        if !term.is_empty() { terms.push(term.clone()) }
+    }
     let title = ""
     let best: u64 = 2
     for name in names.split(" ") {
         if title.is_empty() { title = plain_name(name) }
-        let score = fit(name, "", typed)
+        let score = fit_all(name, "", terms, typed)
         if score > best {
             best = score
             title = plain_name(name)
         }
     }
     if best > 2 { return (title, "") }
-    for term in typed.split("_") {
+    let why = ""
+    let close: u64 = 0
+    for term in terms {
         for word in words.split(" ") {
-            if !term.is_empty() && word.starts_with(term) { return (title, word.clone()) }
+            let score = fit("", word, term)
+            if score > close {
+                close = score
+                why = word.clone()
+            }
         }
     }
-    (title, "")
+    (title, why)
 }
 
 priv fn plain_name(name: str) -> str {
@@ -77,6 +87,8 @@ test "a row shows a plain name, and the word that found it" {
     assert caption("fire_engine", "", "fire_en") == ("Fire engine", "")
     assert caption("laughing satisfied", "haha", "sat") == ("Satisfied", "")
     assert caption("us", "america usa", "ame") == ("US", "america")
+    assert caption("technologist", "coder code", "code") == ("Technologist", "code")
+    assert caption("middle_finger fu", "", "mid_finger") == ("Middle finger", "")
 }
 
 priv fn draw_picker(p: Picker) needs { Mac } {
@@ -93,8 +105,11 @@ priv fn draw_picker(p: Picker) needs { Mac } {
         }
         if row.emoji {
             Mac.label(row.value, 14, y + 5, 36, 23, "center")
-            Mac.label(row.title, 58, y + 10, if row.why.is_empty() { edge - 58 } else { 140 }, 14, "title")
-            if !row.why.is_empty() { Mac.label(row.why, 200, y + 11, edge - 200, 12, "quiet soft right") }
+            // The name matters more, so the word goes when the two would not fit beside the ↵.
+            let why = row.why.len() * 7 + 6
+            let room = !row.why.is_empty() && row.title.len() * 8 + why < 216
+            Mac.label(row.title, 58, y + 10, edge - 58 - (if room { why } else { 0 }), 14, "title")
+            if room { Mac.label(row.why, edge - why, y + 11, why, 12, "quiet soft right") }
         } else {
             Mac.shape("tile$i", 18, y + 6, 28, 28)
             Mac.symbol("text.quote", 18, y + 6, 28, 28, 13, "title")
