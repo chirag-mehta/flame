@@ -234,7 +234,7 @@ uint64_t mac_menu(SLICE(items),uint64_t right,uint64_t y) {
         @"Edit Snippet…":@"e", @"Delete Snippet…":[NSString stringWithFormat:@"%C",(unichar)NSBackspaceCharacter]};
     NSDictionary *symbols = @{@"Open":@"arrow.up.forward.app", @"Browse Folder":@"chevron.right", @"Preview":@"eye", @"Reveal in Finder":@"folder",
         @"Copy Path":@"link", @"Copy File":@"doc.on.doc", @"Copy Only":@"doc.on.doc", @"Use Plain Text":@"textformat",
-        @"Use Clipboard Item":@"arrow.turn.down.left", @"Use Snippet":@"arrow.turn.down.left", @"Remove from History":@"trash",
+        @"Use Clipboard Item":@"arrow.turn.down.left", @"Use Snippet":@"arrow.turn.down.left", @"Use Emoji":@"arrow.turn.down.left", @"Remove from History":@"trash",
         @"Edit Snippet…":@"pencil", @"Delete Snippet…":@"trash"};
     NSInteger index = 0;
     for (NSString *label in [STR(items) componentsSeparatedByString:@"\n"]) {
@@ -276,7 +276,7 @@ static void setup(void) {
     surface = [[Canvas alloc] initWithFrame:frame];
     surface.wantsLayer = YES;
     [body addSubview:surface];
-    input = [[NSTextField alloc] initWithFrame:NSMakeRect(68,24,504,32)];
+    input = [[NSTextField alloc] initWithFrame:NSMakeRect(68,24,466,32)];
     input.drawsBackground = NO; input.bordered = NO; input.focusRingType = NSFocusRingTypeNone;
     input.textColor = cream(); input.usesSingleLineMode = YES;
     input.delegate = (Window *)panel;
@@ -349,7 +349,7 @@ void mac_start(bool background) {
     InstallApplicationEventHandler(hot,1,&spec,NULL,NULL);
     NSMenu *menu = [NSMenu new];
     for (NSArray *entry in @[
-        @[@"Search",@1,@"magnifyingglass",@""], @[@"Clipboard",@2,@"doc.on.clipboard",@""], @[@"Snippets",@3,@"text.quote",@""], @[],
+        @[@"Search",@1,@"magnifyingglass",@""], @[@"Clipboard",@2,@"doc.on.clipboard",@""], @[@"Snippets",@3,@"text.quote",@""], @[@"Emoji",@82,@"face.smiling",@""], @[],
         @[@"Clipboard history",@69,@"exclamationmark.triangle",@""],
         @[paused ? @"Resume Clipboard History" : @"Pause Clipboard History",@16,paused ? @"play" : @"pause",@""], @[@"Clear Clipboard History",@15,@"trash",@""], @[],
         @[@"Search folders",@30,@"exclamationmark.triangle",@""], @[@"Add Search Folder…",@29,@"folder.badge.plus",@""], @[@"Refresh Index",@31,@"arrow.clockwise",@""], @[],
@@ -657,6 +657,7 @@ bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
         [NSUserDefaults.standardUserDefaults setObject:counts forKey:@"launches"];
         return true;
     }
+    if (IS(type,"Emoji")) countUse(value);
     return paste(type,value,index);
 }
 

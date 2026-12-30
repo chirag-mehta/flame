@@ -42,20 +42,21 @@ priv fn draw(s: State) needs { Mac } {
 }
 
 priv fn draw_header(s: State) needs { Mac } {
-    let prompt = match s.mode { 0 => "Search apps, files, or the web", 1 => "Search clipboard", _ => "Find a snippet" }
+    let prompt = match s.mode { 0 => "Search apps, files, or the web", 1 => "Search clipboard", 2 => "Find a snippet", _ => "Find an emoji" }
     let size: u64 = if browsing(s) { 20 } else { 26 }
-    Mac.frame(prompt, 68, 16, 504, 48, size)
+    Mac.frame(prompt, 68, 16, 466, 48, size)
     Mac.mark(22, 22, 36, s.waiting)
     draw_tab(0, s.mode, "magnifyingglass", "Search")
     draw_tab(1, s.mode, "doc.on.clipboard", "Clipboard")
     draw_tab(2, s.mode, "text.quote", "Snippets")
+    draw_tab(3, s.mode, "face.smiling", "Emoji")
 }
 
 priv fn draw_tab(mode: u64, current: u64, symbol: str, name: str) needs { Mac } {
-    let x = 586 + mode * 38
+    let x = 548 + mode * 38
     if mode == current { Mac.shape("chip", x, 24, 36, 32) }
     Mac.symbol(symbol, x, 24, 36, 32, 15, if mode == current { "title" } else { "quiet" })
-    Mac.button(60 + mode, name, x, 24, 36, 32, mode == current)
+    Mac.button(if mode == 3 { 82 } else { 60 + mode }, name, x, 24, 36, 32, mode == current)
 }
 
 priv fn draw_row(s: State, i: u64, edge: u64) needs { Mac } {
@@ -70,6 +71,7 @@ priv fn draw_row(s: State, i: u64, edge: u64) needs { Mac } {
     Mac.row(pos, y, edge, hot, row.kind, row.value, row.clip, row.title, detail)
 
     let left: u64 = if row.kind == "Snippet" { 24 } else { 70 }
+    if row.kind == "Emoji" { Mac.label(row.value, 24, y + 9, 40, 24, "") }
     let right: u64 = if wide { 696 } else { 306 }
     let verbs: u64 = if s.command { 52 } else { 8 }
     let width = right - left - verbs
@@ -90,7 +92,7 @@ priv fn verb(kind: str) -> str needs { Mac } {
     match kind {
         "Window" => "Arrange"
         "Google" => "Search"
-        "Clipboard" | "Snippet" => if Mac.count("canPaste") == 1 { "Paste" } else { "Copy" }
+        "Clipboard" | "Snippet" | "Emoji" => if Mac.count("canPaste") == 1 { "Paste" } else { "Copy" }
         _ => "Open"
     }
 }
@@ -145,6 +147,12 @@ priv fn draw_side(s: State) needs { Mac } {
         Mac.label(row.title, 340, 92, 356, 15, "strong")
         Mac.label(breadcrumb(s.rows, s.cursor), 340, 113, 356, 12, "path quiet")
         Mac.inspect(row.value, 336, 142, 368, 310)
+        return
+    }
+    if row.kind == "Emoji" {
+        let name = row.title.split("  ")[0].clone()
+        Mac.label(row.value, 320, 176, 400, 104, "center")
+        Mac.label("Type $name in any app", 340, 316, 360, 13, "center quiet")
         return
     }
     Mac.preview(row.clip, row.value, 340, 98, 366, 350)
@@ -291,7 +299,7 @@ priv fn draw_place(s: State, width: u64) needs { Mac } {
         if s.rows.is_empty() { return }
         let x: u64 = 24
         if Mac.count("canPaste") == 0 { x += Mac.hint(38, "Enable paste…", "⌘,", x, 475, "left quiet") + 18 }
-        if s.mode == 2 { draw_snippet_changes(x) }
+        if s.rows[s.cursor].kind == "Snippet" { draw_snippet_changes(x) }
         return
     }
     if s.query.is_empty() && Mac.count("searchPending") > 0 {

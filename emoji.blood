@@ -1901,10 +1901,62 @@ priv fn same(list: [u8], start: u64, name: [u8]) -> bool {
     true
 }
 
+// How well one typed word fits: a whole name, the start of one, a later part of one, another word, or anywhere.
+priv fn fit(names: str, words: str, term: str) -> u64 {
+    let best: u64 = 0
+    for name in names.split(" ") {
+        if name == term { return 5 }
+        let score: u64 = if name.starts_with(term) { 4 } else if name.contains("_$term") { 3 } else if name.contains(term) { 1 } else { 0 }
+        best = std.num.max(best, score)
+    }
+    if best < 2 && " $words".contains(" $term") { return 2 }
+    best
+}
+
+priv struct EmojiMatch {
+    row: ResultRow
+    score: u64
+    uses: u64
+}
+
+priv fn emoji_rows(query: str) -> Vec<ResultRow> needs { Mac } {
+    let terms: Vec<str> = []
+    for term in query.replace(":", " ").split(" ") {
+        if !term.is_empty() { terms.push(term.clone()) }
+    }
+    let found: Vec<EmojiMatch> = []
+    for line in EMOJI.split("\n") {
+        let parts = line.split("|")
+        let gap = parts[0].find(" ") ?? continue
+        let symbol = parts[0][..gap]
+        let names = parts[0][gap + 1..].clone()
+        let score: u64 = 5
+        for term in terms { score = std.num.min(score, fit(names, parts[1], term)) }
+        if score == 0 { continue }
+        found.push(EmojiMatch {
+            row: ResultRow { kind: "Emoji", title: ":${names.replace(" ", ":  :")}:", value: symbol.clone() }
+            score: score
+            uses: Mac.count(symbol)
+        })
+    }
+    found.sort_by { a, b => if a.score == b.score { b.uses.cmp(a.uses) } else { b.score.cmp(a.score) } }
+    let rows: Vec<ResultRow> = []
+    for item in found { rows.push(item.row.clone()) }
+    rows
+}
+
 test "emoji are found by exact name only when typed" {
     let list = "🎉 tada|party popper\n👍 thumbsup +1|thumbs up"
     assert find_emoji(list, "tada") is .Some((0, 4))
     assert find_emoji(list, "+1") is .Some((23, 27))
     for name in ["", "tad", "tada2", "party", "🎉", "tada|party", "thumbsup +1"] { assert find_emoji(list, name) is .None }
     assert find_emoji(EMOJI, "saluting_face").is_some()
+}
+
+test "emoji search prefers names over descriptions" {
+    assert fit("tada", "party popper", "tada") == 5
+    assert fit("thumbsup +1", "thumbs up", "thu") == 4
+    assert fit("broken_heart", "", "heart") == 3
+    assert fit("tada", "party popper", "pop") == 2
+    assert fit("tada", "party popper", "fire") == 0
 }

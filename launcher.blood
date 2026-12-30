@@ -245,11 +245,16 @@ priv fn update(mut s: State, preserve: bool) needs { Mac } {
                 s.rows.push(ResultRow { kind: "Clipboard", title: clip.title.clone(), value: "${clip.id}", clip: clip.id })
             }
         }
+    } else if s.mode == 3 {
+        s.rows = emoji_rows(s.query)
     } else {
         for item in s.snippets {
             if s.query.is_empty() || item.key.lower().contains(s.query) || item.text.lower().contains(s.query) {
                 s.rows.push(ResultRow { kind: "Snippet", title: item.key.clone(), value: item.text.clone() })
             }
+        }
+        if s.query.starts_with(":") && s.query.len() > 1 {
+            for row in emoji_rows(s.query) { s.rows.push(row.clone()) }
         }
     }
     if !old.is_empty() {
@@ -527,8 +532,9 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     75 => {
                         if s.mode == 2 { preferences_event(mut s, 48, "$home/Library/Application Support/Flame") }
                     }
-                    10 => show(mut s, (s.mode + 1) % 3)
-                    22 => show(mut s, (s.mode + 2) % 3)
+                    82 => { if !s.visible || s.mode != 3 { show(mut s, 3) } }
+                    10 => show(mut s, (s.mode + 1) % 4)
+                    22 => show(mut s, (s.mode + 3) % 4)
                     19 | 20 | 21 => {
                         if event == 20 { s.catalog = load_index() }
                         if event == 19 { s.catalog.warm_offset = 0 }
