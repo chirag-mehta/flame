@@ -99,7 +99,9 @@ bin=build/Flame.app/Contents/MacOS/Flame
 "$bin" challenge "$bin" tests/holdout.json
 ```
 
-See [performance measurements](BLOOD.md#speed-and-coverage) for what each benchmark includes. The host checks use a private pasteboard and a real macOS Spotlight index. Use `blood test` for isolated logic tests. The build is ad hoc signed for local use. Quit the running copy before replacing it. Rebuilding can require granting Accessibility again.
+See [performance measurements](BLOOD.md#speed-and-coverage) for what each benchmark includes. The host checks use a private pasteboard and a real macOS Spotlight index. Use `blood test` for isolated logic tests. Quit the running copy before replacing it.
+
+By default the build uses an ad hoc signature. Rebuilding can require granting Accessibility again. For repeated installs, set `FLAME_SIGN_IDENTITY` to the name or hash of your existing code-signing identity from `security find-identity -v -p codesigning`. Use the same identity each time. If the selected identity is unavailable the build fails.
 
 For a first installation, copy build/Flame.app to /Applications and link its Contents/MacOS/Flame executable as ~/.local/bin/flame. Link skills/flame into ~/.agents/skills for compatible agents. Run `open -g /Applications/Flame.app --args --background` to start without opening the panel. With the app running, `flame search Chat` opens a query via a local distributed notification. Do not use that command for private text.
 
