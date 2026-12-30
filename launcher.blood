@@ -417,8 +417,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
             provide { Mac } { Mac.summon(args[1]) }
             return 0
         }
-        if args.len() == 1 && (args[0] == "--scan" || args[0] == "index") {
-            scan(std.sys.Env.var("HOME") ?? "", args[0] == "index")?
+        if args.len() == 1 && (args[0] == "--scan" || args[0] == "index" || args[0] == "--background-index") {
+            let picked: Option<str> = .None
+            if args[0] == "--background-index" { picked = .Some(std.sys.Env.var("FLAME_PICKED_ROOTS") ?? "") }
+            scan(std.sys.Env.var("HOME") ?? "", args[0] != "--scan", picked)?
             return 0
         }
         if args.len() == 1 && args[0] == "bench" { benchmark()?; return 0 }

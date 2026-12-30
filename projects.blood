@@ -31,6 +31,37 @@ priv fn saved_folders(home: str) -> Vec<str> needs { std.sys.Fs } {
     text.lines()
 }
 
+priv fn protected_root(home: str, path: str) -> bool {
+    let name = path.lower()
+    let base = home.lower()
+    if name == base { return true }
+    for folder in ["desktop", "documents", "downloads"] {
+        let root = "$base/$folder"
+        if name == root || name.starts_with("$root/") { return true }
+    }
+    false
+}
+
+priv fn background_roots(home: str, saved: Vec<str>, picked: Vec<str>) -> Vec<str> {
+    let allowed = root_paths(picked)
+    let roots: Vec<str> = []
+    let configured = root_paths(saved)
+    for path in configured.items_view() {
+        if !protected_root(home, path) || allowed.contains(path) { roots.push(path.clone()) }
+    }
+    roots
+}
+
+test "automatic scans wait for an explicit choice for each protected folder" {
+    let saved: Vec<str> = ["/me/Desktop", "/me/Documents/Studio", "/me/Downloads/Work", "/me", "/me/code", "/me/Documents-old"]
+    let roots = background_roots("/me", saved, ["/me/Documents/Studio", "/me/Downloads"])
+    assert roots.len() == 3
+    assert roots.contains("/me/Documents/Studio")
+    assert roots.contains("/me/code")
+    assert roots.contains("/me/Documents-old")
+    assert background_roots("/me", ["/me/code/../DOCUMENTS/Foo", "/me/Desktop/"], []).is_empty()
+}
+
 priv fn project_names(roots: Vec<str>, limit: u64) -> ScanReport needs { std.sys.Fs } {
     let configured = root_paths(roots)
     let pending: Vec<str> = []
@@ -116,8 +147,10 @@ priv fn discover_names(home: str, limit: u64, depth: u64) -> ScanReport needs { 
     report
 }
 
-priv fn scan(home: str, details: bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let report = project_names(saved_folders(home), 50000)
+priv fn scan(home: str, details: bool, picked: Option<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let roots = saved_folders(home)
+    if picked is .Some(paths) { roots = background_roots(home, roots, paths.lines()) }
+    let report = project_names(roots, 50000)
     let automatic = discover_names(home, 10000, 5)
     report.discovered = automatic.paths
     report.discovery_limited = automatic.limited

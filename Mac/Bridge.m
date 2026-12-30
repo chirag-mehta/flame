@@ -48,9 +48,11 @@ static void emit(int code) {
 
 #import "Mark.h"
 #import "History.h"
+static BOOL protectedLocation(NSString *path);
 #import "Drawing.h"
 
 static BOOL commandHeld, commandShown;
+static BOOL fullScanRequested;
 static NSUInteger commandPress;
 static void trackCommand(NSEventModifierFlags flags) {
     BOOL held = (flags & NSEventModifierFlagCommand) != 0;
@@ -150,6 +152,7 @@ static BOOL scrollList(NSEvent *e) {
     [super sendEvent:e];
 }
 - (void)action:(NSControl *)sender {
+    if (sender.tag == 31) fullScanRequested = YES;
     if (sender.tag == 16) {
         paused = !paused;
         [NSUserDefaults.standardUserDefaults setBool:paused forKey:@"clipboardPaused"];
@@ -398,6 +401,7 @@ static void cancelSearch(void) {
     lookup = nil;
     if (old) [searchQueue addOperationWithBlock:^{ [old stopQuery]; }];
     files = @[];
+    searchKinds = nil;
 }
 
 static NSPredicate *filenameQuery(NSArray<NSString *> *terms, BOOL prefix) {
@@ -434,6 +438,7 @@ static void scheduleSearch(NSArray<NSString *> *terms, BOOL prefix) {
         queryToken = [NSNotificationCenter.defaultCenter addObserverForName:NSMetadataQueryDidFinishGatheringNotification object:task queue:searchQueue usingBlock:^(NSNotification *n) {
             [task stopQuery];
             NSMutableArray *paths = [NSMutableArray new];
+            NSMutableDictionary *metadata = [NSMutableDictionary new];
             NSUInteger available = MIN(terms.count > 1 ? 20000 : 5000, task.resultCount);
             for (NSUInteger i=0; i<available && paths.count<2000; i++) @autoreleasepool {
                 NSString *p = [[task resultAtIndex:i] valueForAttribute:NSMetadataItemPathKey];
@@ -444,7 +449,9 @@ static void scheduleSearch(NSArray<NSString *> *terms, BOOL prefix) {
                         if (![p localizedStandardContainsString:term]) { relevant = NO; break; }
                     }
                 }
-                if (relevant) [paths addObject:p];
+                if (!relevant) continue;
+                if (protectedLocation(p)) metadata[p] = metadataKind([[task resultAtIndex:i] valueForAttribute:NSMetadataItemContentTypeKey]);
+                [paths addObject:p];
             }
             NSArray *sorted = [paths sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
                 if (a.length != b.length) return a.length < b.length ? NSOrderedAscending : NSOrderedDescending;
@@ -458,6 +465,8 @@ static void scheduleSearch(NSArray<NSString *> *terms, BOOL prefix) {
                 if (!prefix) [combined addObjectsFromArray:files];
                 [combined addObjectsFromArray:sorted];
                 files = combined.array;
+                if (!prefix && searchKinds) [metadata addEntriesFromDictionary:searchKinds];
+                searchKinds = metadata;
                 lookup = nil;
                 if (prefix && (sorted.count < 32 || terms.count > 1 || terms.firstObject.length >= 3)) scheduleSearch(terms, NO);
                 if (!lookup || sorted.count) emit(11);
@@ -504,7 +513,7 @@ uint64_t mac_count(SLICE(f)) {
             kinds = [NSMutableDictionary new];
             kindsUntil = now + 1;
         }
-        NSNumber *known = kinds[path];
+        NSNumber *known = searchKinds[path] ?: warmKinds[path] ?: kinds[path];
         if (known) return known.unsignedLongLongValue;
         if (![NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&folder]) return 0;
         BOOL package = folder && path.pathExtension.length && [NSWorkspace.sharedWorkspace isFilePackageAtPath:path];
@@ -645,6 +654,7 @@ bool mac_prepare(bool personal) {
     icons = [NSCache new];
     setup();
     catalog();
+    fullScanRequested = YES;
     warmIndex();
     double deadline = CACurrentMediaTime()+30;
     double foldersDeadline = CACurrentMediaTime()+5;

@@ -8,12 +8,36 @@ static NSString *indexNotice;
 static NSString *missingRoot;
 static NSUInteger indexGeneration;
 static NSTask *folderTask;
+static NSDictionary<NSString *,NSNumber *> *warmKinds, *searchKinds;
+
+static BOOL protectedLocation(NSString *path) {
+    static NSArray<NSString *> *prefixes;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        NSString *home = NSHomeDirectory();
+        prefixes = @[[home stringByAppendingString:@"/Desktop/"], [home stringByAppendingString:@"/Documents/"],
+                     [home stringByAppendingString:@"/Downloads/"]];
+    });
+    for (NSString *prefix in prefixes) if ([path hasPrefix:prefix]) return YES;
+    return NO;
+}
+
+static NSNumber *metadataKind(NSString *type) {
+    return IS(type,"public.folder") ? @2 : @1;
+}
+
+static void configureScan(NSTask *task, BOOL full, NSArray<NSString *> *picked) {
+    task.arguments = full ? @[@"index"] : @[@"--background-index"];
+    if (full || !picked.count) return;
+    NSMutableDictionary *env = [NSProcessInfo.processInfo.environment mutableCopy];
+    env[@"FLAME_PICKED_ROOTS"] = [picked componentsJoinedByString:@"\n"];
+    task.environment = env;
+}
 
 static NSDictionary *projectNames(NSTask *task) {
     NSURL *binary = NSBundle.mainBundle.executableURL.URLByResolvingSymlinksInPath;
     if (!IS(binary.lastPathComponent,"Flame")) return nil;
     task.executableURL = binary;
-    task.arguments = @[@"index"];
     NSPipe *pipe = [NSPipe pipe];
     task.standardOutput = pipe;
     if (![task launchAndReturnError:nil]) return nil;
@@ -40,6 +64,8 @@ static void scanFolders(void) {
     if (scanning) { refreshRequested = YES; return; }
     scanning = YES;
     NSTask *task = [NSTask new];
+    configureScan(task,fullScanRequested,[NSUserDefaults.standardUserDefaults stringArrayForKey:@"pickedSearchFolders"]);
+    fullScanRequested = NO;
     folderTask = task;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
         NSDictionary *scan = projectNames(task);
@@ -69,22 +95,26 @@ static void warmIndex(void) {
     NSArray *previous = counts.allKeys;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
         NSMutableOrderedSet *paths = [NSMutableOrderedSet new];
-        for (NSString *p in previous) if (included(p) && [NSFileManager.defaultManager fileExistsAtPath:p]) [paths addObject:p];
+        NSMutableDictionary *metadata = [NSMutableDictionary new];
+        for (NSString *p in previous) if (included(p) && !protectedLocation(p)) [paths addObject:p];
         NSUInteger limit = paths.count + 30000;
         for (NSString *filter in @[@"kMDItemLastUsedDate >= $time.today(-60)", @"kMDItemContentType == 'public.folder'", @"kMDItemContentTypeTree == 'public.content'"]) {
             BOOL content = [filter containsString:@"public.content"];
             if (content) limit = paths.count + 5000;
             MDQueryRef q = MDQueryCreate(NULL,(__bridge CFStringRef)filter,NULL,NULL);
             if (!q) continue;
-            NSArray *scope = content ? @[[@"~/Documents" stringByExpandingTildeInPath], [@"~/Desktop" stringByExpandingTildeInPath], [@"~/Downloads" stringByExpandingTildeInPath]] : @[NSHomeDirectory()];
-            MDQuerySetSearchScope(q,(__bridge CFArrayRef)scope,0);
+            MDQuerySetSearchScope(q,(__bridge CFArrayRef)@[NSHomeDirectory()],0);
             if (content) MDQuerySetMaxCount(q, 8000);
             if (MDQueryExecute(q,kMDQuerySynchronous)) {
                 CFIndex n = MDQueryGetResultCount(q);
                 for (CFIndex i=0; i<n && paths.count < limit; i++) @autoreleasepool {
                     MDItemRef item = (MDItemRef)MDQueryGetResultAtIndex(q,i);
                     NSString *path = CFBridgingRelease(MDItemCopyAttribute(item,kMDItemPath));
-                    if (included(path) && ![path containsString:@"/dist/"] && ![path containsString:@"/build/"]) [paths addObject:path];
+                    if (!included(path) || [path containsString:@"/dist/"] || [path containsString:@"/build/"]) continue;
+                    BOOL protected = protectedLocation(path);
+                    if (content && !protected) continue;
+                    if (protected) metadata[path] = metadataKind(CFBridgingRelease(MDItemCopyAttribute(item,kMDItemContentType)));
+                    [paths addObject:path];
                 }
             }
             CFRelease(q);
@@ -95,6 +125,7 @@ static void warmIndex(void) {
         }];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (generation != indexGeneration) return;
+            warmKinds = metadata;
             spotlightPaths = result;
             publishIndex();
         });
@@ -131,6 +162,11 @@ static void addSearchFolder(void) {
             [NSApp presentError:error];
             return;
         }
+    }
+    if (protectedLocation([folder stringByAppendingString:@"/"])) {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        NSArray *picked = [defaults stringArrayForKey:@"pickedSearchFolders"] ?: @[];
+        if (![picked containsObject:folder]) [defaults setObject:[picked arrayByAddingObject:folder] forKey:@"pickedSearchFolders"];
     }
     emit(20);
     scanFolders();
