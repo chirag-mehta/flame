@@ -104,3 +104,14 @@ test "worktrees with two differing ancestors remain distinguishable" {
         assert seen.insert(breadcrumb(rows, i))
     }
 }
+
+test "duplicate paths mark just the distinguishing parent even in the narrow list" {
+    let rows: Vec<ResultRow> = [
+        ResultRow { kind: "Folder", title: "public", value: "/Users/me/Studio/Seoul/web/public" },
+        ResultRow { kind: "Folder", title: "public", value: "/Users/me/Studio/Tokyo/web/public" },
+    ]
+    assert trail(rows, 0, true) == "/Seoul/"
+    assert trail(rows, 1, false) == "Studio  ›  /Tokyo/  ›  web"
+    assert home_path(rows[0].value, "/Users/me") == "~/Studio/Seoul/web/public"
+    assert home_path("/Users/merit/notes", "/Users/me") == "/Users/merit/notes"
+}

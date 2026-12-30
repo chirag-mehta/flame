@@ -295,7 +295,8 @@ static void editorWidget(NSString *style, NSString *text, NSRect rect) {
     NSScrollView *scroll = [NSTextView scrollableTextView];
     scroll.frame = rect;
     scroll.autohidesScrollers = YES;
-    scroll.drawsBackground = NO;
+    scroll.drawsBackground = YES;
+    scroll.backgroundColor = plate();
     NSTextView *editor = (NSTextView *)scroll.documentView;
     editor.richText = NO;
     editor.allowsUndo = YES;
@@ -329,7 +330,8 @@ static void listWidget(NSString *json, NSRect rect) {
     prefs.list = [[NSScrollView alloc] initWithFrame:NSMakeRect(NSMinX(rect),NSMinY(rect)+42,NSWidth(rect),NSHeight(rect)-42)];
     prefs.list.hasVerticalScroller = YES;
     prefs.list.autohidesScrollers = YES;
-    prefs.list.drawsBackground = NO;
+    prefs.list.drawsBackground = YES;
+    prefs.list.backgroundColor = plate();
     rounded(prefs.list,plate(),12);
     prefs.list.layer.masksToBounds = YES;
     [prefs.contentView addSubview:prefs.list];

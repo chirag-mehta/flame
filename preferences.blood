@@ -38,9 +38,9 @@ priv fn key_line(key: str, action: str, x: u64, y: u64) needs { Mac } {
 }
 
 priv fn shortcuts_page() needs { Mac } {
-    shortcut_row(0, "Open Flame", "From whatever you’re doing", 98)
+    shortcut_row(0, "Open Flame", "Click the keys to change this shortcut.", 98)
     Mac.widget("rule", 0, "", 32, 176, 616, 1)
-    shortcut_row(1, "Open clipboard history", "To paste an earlier copy", 177)
+    shortcut_row(1, "Open clipboard history", "Choose a recent copy to paste.", 177)
     Mac.widget("rule", 0, "", 32, 255, 616, 1)
     Mac.widget("message", 0, read("shortcutStatus", 0), 32, 265, 616, 36)
     Mac.widget("caption", 0, "Once Flame is open", 32, 316, 616, 20)
@@ -48,7 +48,7 @@ priv fn shortcuts_page() needs { Mac } {
     key_line("→", "Look inside a folder", 32, 378)
     key_line("tab", "Switch to clipboard or snippets", 32, 410)
     key_line("esc", "Step back, then close", 32, 442)
-    key_line("⌘", "Hold to see every shortcut", 352, 346)
+    key_line("⌘", "Hold to see shortcuts", 352, 346)
     key_line("⌘K", "Show actions", 352, 378)
     key_line("⌘Y", "Preview a file", 352, 410)
     key_line("⌘↵", "Search Google", 352, 442)
@@ -56,7 +56,7 @@ priv fn shortcuts_page() needs { Mac } {
 
 priv fn access_page() needs { Mac } {
     let trusted = Mac.count("trusted") > 0
-    Mac.widget("body", 0, "Flame can search and launch without these. Each one adds something specific.", 32, 90, 616, 20)
+    Mac.widget("body", 0, "You can search and launch apps without granting extra access.", 32, 90, 616, 20)
 
     Mac.widget("title", 0, if trusted { "Accessibility is on" } else { "Accessibility is off" }, 32, 128, 460, 22)
     if trusted {
@@ -69,15 +69,15 @@ priv fn access_page() needs { Mac } {
     Mac.widget("rule", 0, "", 32, 204, 616, 1)
 
     Mac.widget("title", 0, "Search folders", 32, 220, 460, 22)
-    Mac.widget("body", 0, "Start here when a file is missing from results. Flame adds the folder and the names inside it, not file contents.", 32, 245, 460, 36)
+    Mac.widget("body", 0, "Missing a file? Add its folder to search by name, even when Spotlight misses it.", 32, 245, 460, 36)
     Mac.widget("button", 29, "Add Folder…", 520, 228, 128, 34)
     Mac.widget("rule", 0, "", 32, 296, 616, 1)
 
     Mac.widget("title", 0, "Full Disk Access", 32, 312, 460, 22)
-    Mac.widget("body", 0, "Lets Flame read protected places, including Mail and Messages data. It doesn’t add everything on your Mac to search, so try a search folder first.", 32, 337, 616, 36)
-    Mac.widget("body", 0, "In System Settings, turn on Flame. If it isn’t listed, click + and add it. Show Flame in Finder points to the right app.", 32, 381, 616, 36)
-    Mac.widget("button", 44, "Open Full Disk Access", 28, 432, 190, 34)
-    Mac.widget("button", 47, "Show Flame in Finder", 224, 432, 184, 34)
+    Mac.widget("body", 0, "Lets Flame read protected data, including Mail and Messages. The search index still covers only selected locations and has size limits.", 32, 337, 616, 36)
+    Mac.widget("body", 0, "Turn on Flame in System Settings. If it’s missing, use Show Flame in Finder, then drag the app into the list.", 32, 381, 616, 36)
+    Mac.widget("button", 44, "Open Full Disk Access", 32, 432, 190, 34)
+    Mac.widget("button", 47, "Show Flame in Finder", 228, 432, 184, 34)
 }
 
 priv fn snippets_page(snippets: Vec<Snippet>) needs { Mac } {
@@ -105,11 +105,11 @@ priv fn editor_page(original: Snippet) needs { Mac } {
     Mac.widget("heading", 0, if adding { "New snippet" } else { "Edit snippet" }, 74, 43, 400, 30)
     Mac.widget("caption", 0, "When you type", 32, 100, 616, 20)
     Mac.widget("trigger", 0, original.key, 32, 125, 260, 42)
-    Mac.widget("body", 0, "A colon, then letters or numbers. It expands as soon as you finish typing it.", 312, 129, 336, 36)
+    Mac.widget("body", 0, "Start with a colon, then use up to 47 letters, numbers, underscores or hyphens.", 312, 129, 336, 36)
     Mac.widget("caption", 0, "Flame inserts", 32, 186, 616, 20)
     Mac.widget("text", 0, original.text, 32, 211, 616, 178)
     Mac.widget("message", 0, "", 32, 399, 616, 34)
-    if !adding { Mac.widget("delete", 51, "Delete…", 28, 442, 100, 34) }
+    if !adding { Mac.widget("delete", 51, "Delete…", 32, 442, 100, 34) }
     Mac.widget("button", 50, "Cancel", 432, 442, 100, 34)
     Mac.widget("primary", 49, "Save", 540, 442, 108, 34)
 }

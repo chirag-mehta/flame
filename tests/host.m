@@ -21,6 +21,28 @@ static void verifyCopy(void) {
     puts("Private pasteboard: plain, HTML, RTF, PNG, multi-item and concealed checks passed");
 }
 
+static void verifyDrawing(void) {
+    icons = [NSCache new];
+    clips = [NSMutableDictionary new];
+    clips[@1] = @{@"image":flameMark().TIFFRepresentation, @"kind":@"Image"};
+    assert(!thumbnail(1));
+    double start=CACurrentMediaTime();
+    while (![icons objectForKey:thumbKey(1)] && CACurrentMediaTime()-start < 4) {
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
+    }
+    NSImage *icon = [icons objectForKey:thumbKey(1)];
+    assert(icon && icon.size.width <= 32 && icon.size.height <= 32);
+    mac_discard(1);
+    assert(![icons objectForKey:thumbKey(1)]);
+    assert(!clips[@1]);
+    NSString *trail = @"Work  ›  /North/  ›  build";
+    NSAttributedString *shown = inked(trail,@"trail quiet",13);
+    assert([shown.string isEqual:@"Work  ›  North  ›  build"]);
+    NSRange name = [shown.string rangeOfString:@"North"];
+    assert(![[shown attributesAtIndex:0 effectiveRange:nil] isEqual:[shown attributesAtIndex:name.location effectiveRange:nil]]);
+    puts("Drawing: duplicate path emphasis and thumbnail lifetime passed");
+}
+
 static void verifyPreferences(void) {
     assert([bindingName(defaultBinding(0)) isEqual:@"⌃⌥Space"]);
     assert([bindingName(defaultBinding(1)) isEqual:@"⌃⌥V"]);
@@ -48,6 +70,7 @@ int main(void) {
         accent = NSColor.redColor;
         verifyCopy();
         verifyPreferences();
+        verifyDrawing();
         NSDictionary *item = @{NSMetadataItemFSNameKey: @"Assets"};
         assert([filenameQuery(@[@"studio", @"assets"], YES) evaluateWithObject:item]);
         assert([filenameQuery(@[@"assets", @"studio"], YES) evaluateWithObject:item]);

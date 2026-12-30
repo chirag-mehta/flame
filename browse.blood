@@ -172,3 +172,15 @@ test "browsing lists every visible child, never searches the web, and filters th
     place.filter = "."
     assert child_rows(entries, place, ".")[0].title == ".notes"
 }
+
+test "back labels predict the destination when browsing and retracing a search" {
+    let s = State { catalog: Catalog {}, home: "/Users/demo" }
+    s.browser.location.dir = "/Users/demo/Projects/Orchid"
+    assert back_name(s) == "Projects"
+    s.browser.trail.push(Step { raw: "orch", selected: s.browser.location.dir.clone(), offset: 0 })
+    assert back_name(s) == "“orch”"
+    s.browser.trail[0].raw = "~/Projects/"
+    assert back_name(s) == "Projects"
+    s.browser.trail[0].raw = "~"
+    assert back_name(s) == "Home"
+}

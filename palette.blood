@@ -81,9 +81,7 @@ priv fn draw_row(s: State, i: u64, edge: u64) needs { Mac } {
         Mac.label(detail, left, y + 26, width, 12, "$tone$heat")
     }
 
-    if s.command && hot && can_google(s) {
-        let _google = Mac.hint(9, "Google", "⌘↵", right, y + 13, "hot")
-    } else if s.command {
+    if s.command {
         let _number = Mac.hint(100 + pos, "", "⌘${pos + 1}", right, y + 13, heat)
     } else if hot && !wide {
         let _return = Mac.hint(0, "", "↵", right, y + 13, heat)
@@ -119,6 +117,7 @@ priv fn row_detail(s: State, i: u64, wide: bool) -> str needs { Mac } {
         let .Some(clip) = find_clip(s.clips, row.clip) else { return "" }
         let now = Mac.count("time")
         let when = age(now - std.num.min(now, clip.created))
+        if row.title.starts_with("${clip.kind} · ") { return when }
         return "${clip.kind}  ·  $when"
     }
     match row.kind {
@@ -211,7 +210,7 @@ priv fn draw_blank(s: State) needs { Mac } {
         } else {
             symbol = "doc.on.clipboard"
             title = "Nothing copied yet"
-            hint = "Copy text, an image or a file. History is kept in memory, not on disk."
+            hint = "Copy text, an image or a file. History stays in memory until you quit Flame."
         }
     }
     Mac.symbol(symbol, 320, 180, 80, 56, 36, "dim")
@@ -227,7 +226,7 @@ priv fn draw_footer(s: State, split: bool) needs { Mac } {
         let row = s.rows[s.cursor]
         right -= Mac.hint(27, "Actions", "⌘K", right, 475, "") + 18
         if s.command {
-            draw_shortcuts(row.kind, right)
+            draw_shortcuts(row.kind, right, can_google(s))
             return
         }
         if split { right -= Mac.hint(8, verb(row.kind), "↵", right, 475, "") + 18 }
@@ -246,14 +245,15 @@ priv fn draw_footer(s: State, split: bool) needs { Mac } {
     draw_place(s, right - 24)
 }
 
-priv fn draw_shortcuts(kind: str, right: u64) needs { Mac } {
+priv fn draw_shortcuts(kind: str, right: u64, web: bool) needs { Mac } {
     let x = right
     if kind == "File" || kind == "Folder" || kind == "Application" {
         x -= Mac.hint(18, "Reveal", "⌘R", x, 475, "") + 18
         x -= Mac.hint(25, "Copy path", "⇧⌘C", x, 475, "") + 18
     }
     if kind == "File" { x -= Mac.hint(24, "Preview", "⌘Y", x, 475, "") + 18 }
-    let _settings = Mac.hint(35, "Settings", "⌘,", x, 475, "")
+    x -= Mac.hint(35, "Settings", "⌘,", x, 475, "") + 18
+    if web { let _google = Mac.hint(9, "Google", "⌘↵", x, 475, "") }
 }
 
 priv fn draw_place(s: State, width: u64) needs { Mac } {
@@ -296,4 +296,13 @@ priv fn whereabouts(s: State) -> str {
         "Setting" => "Opens in System Settings"
         _ => ""
     }
+}
+
+test "clip times and sizes change units at the expected boundaries" {
+    assert age(59) == "Just now"
+    assert age(60) == "1 min ago"
+    assert age(3600) == "1 hr ago"
+    assert byte_size(123) == "123 bytes"
+    assert byte_size(2000) == "2 KB"
+    assert byte_size(1740000) == "1.7 MB"
 }

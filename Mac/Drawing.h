@@ -177,42 +177,46 @@ static NSString *thumbKey(uint64_t clip) { return [NSString stringWithFormat:@"c
 
 static NSMutableSet<NSNumber *> *pendingThumbnails;
 
-static NSImage *thumbnail(uint64_t clip) {
+static void decodeImage(NSData *data, CGFloat edge, void (^complete)(NSImage *)) {
     static NSOperationQueue *decoders;
     if (!decoders) {
         decoders = [NSOperationQueue new];
         decoders.maxConcurrentOperationCount = 8;
         decoders.qualityOfService = NSQualityOfServiceUserInitiated;
-        pendingThumbnails = [NSMutableSet new];
     }
-    NSImage *ready = [icons objectForKey:thumbKey(clip)];
-    NSData *data = clips[@(clip)][@"image"];
-    if (ready || !data.length || [pendingThumbnails containsObject:@(clip)]) return ready;
-    [pendingThumbnails addObject:@(clip)];
     [decoders addOperationWithBlock:^{
         NSDictionary *options = @{
             (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
             (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform: @YES,
             (__bridge NSString *)kCGImageSourceShouldCacheImmediately: @YES,
-            (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @64
+            (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @(edge*2)
         };
         CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data,NULL);
-        if (!source) return;
-        CGImageRef thumb = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
-        CFRelease(source);
-        if (!thumb) return;
+        CGImageRef thumb = source ? CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options) : NULL;
+        if (source) CFRelease(source);
         dispatch_async(dispatch_get_main_queue(), ^{
-            [pendingThumbnails removeObject:@(clip)];
-            if (clips[@(clip)]) {
-                CGFloat w = CGImageGetWidth(thumb), h = CGImageGetHeight(thumb);
-                CGFloat scale = MIN(1,32/MAX(w,h));
-                NSImage *small = [[NSImage alloc] initWithCGImage:thumb size:NSMakeSize(w*scale,h*scale)];
-                [icons setObject:small forKey:thumbKey(clip)];
-                emit(67);
-            }
+            if (!thumb) { complete(nil); return; }
+            CGFloat w = CGImageGetWidth(thumb), h = CGImageGetHeight(thumb);
+            CGFloat scale = MIN(1,edge/MAX(w,h));
+            complete([[NSImage alloc] initWithCGImage:thumb size:NSMakeSize(w*scale,h*scale)]);
             CGImageRelease(thumb);
         });
     }];
+}
+
+static NSImage *thumbnail(uint64_t clip) {
+    if (!pendingThumbnails) pendingThumbnails = [NSMutableSet new];
+    NSImage *ready = [icons objectForKey:thumbKey(clip)];
+    NSData *data = clips[@(clip)][@"image"];
+    if (ready || !data.length || [pendingThumbnails containsObject:@(clip)]) return ready;
+    [pendingThumbnails addObject:@(clip)];
+    decodeImage(data,32,^(NSImage *small){
+        if (!small) return;
+        [pendingThumbnails removeObject:@(clip)];
+        if (!clips[@(clip)]) return;
+        [icons setObject:small forKey:thumbKey(clip)];
+        emit(67);
+    });
     return nil;
 }
 
@@ -255,7 +259,11 @@ void mac_preview(uint64_t index,SLICE(text),uint64_t x,uint64_t y,uint64_t width
     NSData *image = entry[@"image"];
     if (image.length) {
         NSImageView *view = [[NSImageView alloc] initWithFrame:rect];
-        view.image = [[NSImage alloc] initWithData:image];
+        view.image = [icons objectForKey:thumbKey(index)] ?: glyph(@"photo",28);
+        __weak NSImageView *current = view;
+        decodeImage(image, MAX(width,height), ^(NSImage *result) {
+            if (result) current.image = result;
+        });
         view.imageScaling = NSImageScaleProportionallyDown;
         view.accessibilityLabel = @"Copied image";
         previewView = view;
