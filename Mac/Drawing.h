@@ -104,16 +104,11 @@ static CGFloat capWidth(NSString *cap) {
     CGFloat tail = capWidth(self.cap), width = NSWidth(self.bounds);
     if (self.word.length) [inked(self.word,self.style,13) drawInRect:NSMakeRect(0,3,width-tail-(tail ? 7 : 0),19)];
     if (!tail) return;
-    BOOL key = has(self.style,@"key"), hot = key || has(self.style,@"hot");
+    BOOL hot = has(self.style,@"hot");
     NSRect cap = NSMakeRect(width-tail,1,tail,20);
-    NSBezierPath *edge = [NSBezierPath bezierPathWithRoundedRect:cap xRadius:5.5 yRadius:5.5];
-    if (key) { // Lit from above, like the edge of the menu it sits in.
-        [[[NSGradient alloc] initWithStartingColor:rgb(255,118,112) endingColor:rgb(170,20,42)] drawInBezierPath:edge angle:90];
-        [[[NSGradient alloc] initWithStartingColor:rgb(224,45,64) endingColor:blood()] drawInBezierPath:[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(cap,.5,.5) xRadius:5 yRadius:5] angle:90];
-    } else {
-        [(hot ? [NSColor colorWithWhite:0 alpha:.24] : [cream() colorWithAlphaComponent:.12]) setFill];
-        [edge fill];
-    }
+    NSColor *fill = hot ? [NSColor colorWithWhite:0 alpha:.24] : [cream() colorWithAlphaComponent:.12];
+    [fill setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:cap xRadius:5.5 yRadius:5.5] fill];
     NSMutableParagraphStyle *center = [NSMutableParagraphStyle new];
     center.alignment = NSTextAlignmentCenter;
     [self.cap drawInRect:NSOffsetRect(cap,0,3) withAttributes:@{NSFontAttributeName:capFont(), NSForegroundColorAttributeName:hot ? NSColor.whiteColor : cream(), NSParagraphStyleAttributeName:center}];
@@ -368,16 +363,16 @@ void mac_mark(uint64_t x,uint64_t y,uint64_t size,bool working) {
 }
 
 // A surface that stands a little above the one behind it: lighter at the top, with a thin edge.
-static void lift(CALayer *layer, CGFloat radius) {
-    layer.backgroundColor = [cream() colorWithAlphaComponent:.13].CGColor;
+static void lift(CALayer *layer, CGFloat radius, NSColor *top, NSColor *bottom, NSColor *edge) {
+    layer.backgroundColor = NSColor.clearColor.CGColor;
     layer.cornerRadius = radius;
     layer.cornerCurve = kCACornerCurveContinuous;
     layer.masksToBounds = YES;
     layer.borderWidth = .5;
-    layer.borderColor = [cream() colorWithAlphaComponent:.34].CGColor;
+    layer.borderColor = edge.CGColor;
     CAGradientLayer *light = [CAGradientLayer layer];
     light.frame = layer.bounds;
-    light.colors = @[(id)[cream() colorWithAlphaComponent:.1].CGColor,(id)[cream() colorWithAlphaComponent:.02].CGColor];
+    light.colors = @[(id)top.CGColor,(id)bottom.CGColor];
     light.startPoint = CGPointMake(.5,0);
     light.endPoint = CGPointMake(.5,1);
     [layer addSublayer:light];
@@ -388,7 +383,8 @@ void mac_box(SLICE(style),uint64_t x,uint64_t y,uint64_t width,uint64_t height) 
     Shape *v = control(Shape.class,look,NSMakeRect(x,y,width,height));
     v.wantsLayer = YES;
     if (v.layer.backgroundColor) return;
-    if (IS(look,"pick") || [look hasPrefix:@"tile"]) { lift(v.layer,IS(look,"pick") ? 10 : 8); return; }
+    if (IS(look,"pick")) { lift(v.layer,10,rgb(158,24,44),rgb(108,13,30),[ember() colorWithAlphaComponent:.55]); return; }
+    if ([look hasPrefix:@"tile"]) { lift(v.layer,8,[cream() colorWithAlphaComponent:.24],[cream() colorWithAlphaComponent:.14],[cream() colorWithAlphaComponent:.34]); return; }
     NSColor *fill = IS(look,"hot") ? accent : IS(look,"plate") ? plate() : IS(look,"deep") ? soot() : [cream() colorWithAlphaComponent:IS(look,"thumb") ? .4 : IS(look,"thread") ? .34 : .13];
     v.layer.backgroundColor = fill.CGColor;
     v.layer.cornerRadius = IS(look,"chip") ? 9 : IS(look,"thumb") ? 1.5 : IS(look,"thread") ? 1 : 0;

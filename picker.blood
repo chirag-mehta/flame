@@ -85,7 +85,7 @@ priv fn draw_picker(p: Picker) needs { Mac } {
         let edge: u64 = if chosen { 274 } else { 302 }
         if chosen {
             Mac.shape("pick", 6, y, 308, 40)
-            let _key = Mac.hint(0, "", "↵", 304, y + 9, "key")
+            let _key = Mac.hint(0, "", "↵", 304, y + 9, "hot")
         }
         if row.emoji {
             Mac.label(row.value, 14, y + 5, 36, 23, "center")
