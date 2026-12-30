@@ -10,7 +10,7 @@ Use Blood for a desktop prototype now. Keep the native boundary explicit and the
 
 1. The native field in [Bridge.m](Mac/Bridge.m) signals an edit. The [Blood event loop](launcher.blood) reads the raw text and a case- and accent-folded search key. It starts a cancellable Spotlight lookup and ranks the in-memory catalog immediately.
 2. [engine.blood](engine.blood) borrows packed UTF-8 names and offsets and writes the best indices into a bounded mutable slice. No full sort or inter-language call per candidate. Exact matches, prefixes, word starts, substrings and app initials have different scores. Usage is bounded so unrelated high-frequency apps cannot become matches. A chosen path gets priority for that query.
-3. [palette.blood](palette.blood) describes the selected row, visible range, preview and footer. [paths.blood](paths.blood) compares matching names from the end of their paths to retain distinguishing ancestors. AppKit reuses controls across edits and selection changes while the panel is open. [actions.blood](actions.blood) chooses which actions are available for a result. The host presents the menu and renders file previews with Quick Look.
+3. [palette.blood](palette.blood) describes the selected row, visible range, preview and footer. [paths.blood](paths.blood) compares matching names from the end of their paths to retain distinguishing ancestors. [Drawing.h](Mac/Drawing.h) turns those calls into AppKit views and reuses them across edits and selection changes while the panel is open. [actions.blood](actions.blood) chooses which actions are available for a result. The host presents the menu and renders file previews with Quick Look.
 4. Spotlight merges additional results. The top match follows ranking until the user navigates. A test with a weak app match and a late exact folder showed why blindly preserving the first selection can open the wrong thing.
 
 ## Which language features earned their place
@@ -47,6 +47,17 @@ Both apps were running. After a warmup pair, 20 pairs alternated which app opene
 The table predates the switch to a nonactivating panel and removal of its opening animation. A repeat interrupted during use was discarded.
 
 ### Updating Flame's results
+
+The same offscreen test ran once on each build, with 100 edits and 90 selection changes after warmup. The catalog changed by one entry between runs. Edits stayed near 6.5 ms. Moving selection took about 0.6 ms longer at the median. Small differences can vary between runs.
+
+| Build | Entries | Edit median / p95 | Selection median / p95 |
+| --- | ---: | ---: | ---: |
+| 84aa54c | 42,936 | 6.56 / 9.99 ms | 0.51 / 1.40 ms |
+| Redesigned panel | 42,937 | 6.50 / 8.71 ms | 1.11 / 1.66 ms |
+
+The clipboard preserves the original image data for paste. [Drawing.h](Mac/Drawing.h) uses ImageIO off the main thread to decode small copies for rows and a separate copy sized for the selected preview. A local stress test rendered eight rows with the same 5120 × 2880 PNG. Peak process memory dropped from 541 MiB with full-size images to 129 MiB with 64-pixel thumbnails. This was a single synthetic run during development and measured thumbnails only.
+
+#### Earlier versions
 
 | Offscreen panel | Earlier median / p95 | Prior median / p95 |
 | --- | ---: | ---: |

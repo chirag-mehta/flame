@@ -21,7 +21,10 @@ A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experime
 | Shift Return | Use a clipboard item's plain text when available |
 | Command R | Reveal a file or application in Finder |
 | Command Return | Search Google in the default browser |
+| Hold Command | Show ⌘1 through ⌘8 and shortcuts for this selection |
 | Escape | Close the preview, go back through visited folders, then dismiss |
+
+The red row is what Return will act on. Click an action label or use its keyboard shortcut. Scroll with a wheel or trackpad. The flame pulses while Spotlight is still working, unless Reduce Motion is on.
 
 ### Settings
 
@@ -39,7 +42,7 @@ Right Arrow or **Browse Folder** in Command K opens the selected directory in Fl
 
 ### Search
 
-Search for an app, a filename or one of the 30 [System Settings panes](settings.blood). Try `Displays`. For a common name like `assets`, try `studio assets`, `assets studio` or `studio/assets`. Try word initials or a single typing error in a longer word. At least one term must match the name. The other terms can match anywhere in the path. A direct parent match gets priority. Generated copies rank lower unless requested explicitly, as in `dist assets`. Hover a file for its full location. Quick Look reads the selected file on demand. With the preview open, use the arrow keys to compare results. Search shows up to 32 matches, eight at a time. Return on an unmatched search opens Google after Spotlight finishes. An early Return while the list is empty waits for results.
+Search for an app, a filename or one of the 30 [System Settings panes](settings.blood). Try `Displays`. For a common name like `assets`, try `studio assets`, `assets studio` or `studio/assets`. Try word initials or a single typing error in a longer word. At least one term must match the name. The other terms can match anywhere in the path. A direct parent match gets priority. Generated copies rank lower unless requested explicitly, as in `dist assets`. When several results share a name, the folders that tell them apart are brighter. The footer shows the selection's full location. Quick Look reads the selected file on demand. With the preview open, use the arrow keys to compare results. Search shows up to 32 matches, eight at a time. Return on an unmatched search opens Google after Spotlight finishes. An early Return while the list is empty waits for results.
 
 The home list uses macOS usage and recency estimates, app activations and launches through Flame. Choosing a result teaches Flame to prefer that path for the same query. Successful local choices, including the query and path, and usage counts persist in the app's local preferences. Web searches and clipboard history are not saved there.
 
@@ -63,7 +66,7 @@ The [agent skill](skills/flame/SKILL.md) lets a local AI app call these commands
 
 Use **Command Shift F** or **Add Search Folder** in the menu bar. Each folder becomes a shortcut labeled **Saved folder**. The shortcut uses the path you saved, so it can appear before scanning finishes and can outlive a moved or deleted folder. To remove one, delete its line in `~/Library/Application Support/Flame/roots.txt` and choose **Refresh Index**. There are no preset personal paths in this repository.
 
-- **Local results.** Flame ranks installed apps, settings, saved folders and the available catalog immediately. A background scan reads names under saved folders, skipping hidden entries, symlinks and [common build and dependency folders](projects.blood). The budget is 50,000 entries plus any remaining configured roots. The menu and search footer report a missing root or a scan that hits the limit.
+- **Local results.** Flame ranks installed apps, settings, saved folders and the available catalog immediately. A background scan reads names under saved folders, skipping hidden entries, symlinks and [common build and dependency folders](projects.blood). The budget is 50,000 entries plus any remaining configured roots. The menu reports a missing root or a scan that hits the limit. So does the footer when the search is empty or finds nothing.
 - **Automatic discovery.** A separate breadth-first pass reads up to 10,000 names within five levels of home. It skips hidden items, dependencies, common cloud roots and protected standard folders. A separate Spotlight pass adds up to 5,000 eligible paths from up to 8,000 content metadata hits in Documents, Desktop and Downloads.
 - **Access.** macOS may ask to let Flame read a selected location. If a folder is unavailable, check Files & Folders in System Settings, then select it again in Flame. A pending permission decision can delay the direct scan. Saved shortcuts and the separate Spotlight catalog still work. The catalog refreshes every five minutes.
 - **Live results.** After 25 ms, Spotlight looks for filename prefixes using up to eight terms. The next pass checks substrings after another 55 ms for multiword queries, terms of three or more characters, or fewer than 32 eligible prefix results. Each pass inspects up to 5,000 hits for one term or 20,000 for multiple terms and retains up to 2,000 eligible candidates. The file ranker combines both passes with local matches and keeps up to 32. Very broad queries can still miss items outside the local catalog.
