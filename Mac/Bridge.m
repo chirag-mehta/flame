@@ -571,6 +571,10 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     }
     if (IS(key,"binding")) s = bindingName(bindings[index]);
     else if (IS(key,"shortcutStatus")) s = shortcutStatus();
+    else if (IS(key,"version")) {
+        NSDictionary *about = NSBundle.mainBundle.infoDictionary;
+        s = [NSString stringWithFormat:@"%@ (%@)",about[@"CFBundleShortVersionString"],about[@"CFBundleVersion"]];
+    }
     else if (IS(key,"pickedSnippet")) s = pickedSnippet;
     else if (IS(key,"trigger")) s = prefs.trigger.stringValue;
     else if (IS(key,"replacement")) s = prefs.replacement.string;

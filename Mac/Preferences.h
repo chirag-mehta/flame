@@ -483,6 +483,10 @@ static void textWidget(NSString *style, NSString *text, NSRect rect) {
         label.lineBreakMode = NSLineBreakByWordWrapping;
         label.maximumNumberOfLines = 3;
     }
+    if (IS(style,"aside")) {
+        label.alignment = NSTextAlignmentRight;
+        label.selectable = YES;
+    }
     if (IS(style,"message")) {
         prefs.message = label;
         label.textColor = ember();

@@ -6,6 +6,8 @@ static NSString *checkup(void) {
     void (^line)(NSString *,NSString *) = ^(NSString *name,NSString *value) {
         [lines addObject:[[name stringByPaddingToLength:12 withString:@" " startingAtIndex:0] stringByAppendingString:value]];
     };
+    NSDictionary *about = NSBundle.mainBundle.infoDictionary;
+    line(@"version",[NSString stringWithFormat:@"%@, build %@, commit %@",about[@"CFBundleShortVersionString"],about[@"CFBundleVersion"],about[@"FlameCommit"] ?: @"unknown"]);
     line(@"access",AXIsProcessTrusted() ? @"on" : @"off. Turn on Flame in System Settings, Privacy & Security, Accessibility");
     os_unfair_lock_lock(&typingLock);
     uint64_t seen = keysSeen, pasted = snippetsPasted, skipped = snippetsSkipped;

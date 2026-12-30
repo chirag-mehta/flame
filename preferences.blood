@@ -73,6 +73,7 @@ priv fn login_row(y: u64) needs { Mac } {
 }
 
 priv fn general_page() needs { Mac } {
+    Mac.widget("aside", 0, "Flame ${read("version", 0)}", 448, 50, 200, 20)
     let conflict = Mac.count("spaceConflict") > 0
     let start: u64 = if conflict { 180 } else { 90 }
     if conflict {

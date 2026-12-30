@@ -14,6 +14,14 @@ app=build/Flame.app/Contents
 mkdir -p "$app/MacOS"
 blood build flame.main -o "$app/MacOS/Flame"
 cp Mac/Info.plist "$app/"
+# The version is in package.blood. The build number is how many commits it holds, so it goes up with every one.
+version=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' package.blood)
+plutil -replace CFBundleShortVersionString -string "${version:?}" "$app/Info.plist"
+if commit=$(git rev-parse --short HEAD 2>/dev/null); then
+    if [[ -n "$(git status --porcelain)" ]]; then commit="$commit with uncommitted changes"; fi
+    plutil -replace CFBundleVersion -string "$(git rev-list --count HEAD)" "$app/Info.plist"
+    plutil -insert FlameCommit -string "$commit" "$app/Info.plist"
+fi
 mkdir -p build/Flame.iconset "$app/Resources"
 clang -fobjc-arc -framework Cocoa Mac/Icon.m -o build/icon
 build/icon
