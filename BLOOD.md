@@ -23,7 +23,19 @@ Use Blood for a desktop prototype now. Keep the native boundary explicit and the
 
 ## Speed and coverage
 
-### Opening the launcher
+### Search quality
+
+The [50-query suite](tests/challenge.json) was frozen before tuning. It includes synthetic paths, duplicate names, short fragments, typos, installed apps and Mac settings. The [runner](challenge.blood) creates temporary files under a fresh home directory. With `--saved`, it adds one shared ancestor for the entire fixture. The real Mac app list and Spotlight catalog contribute competing results. Scores vary with the host. Each cell counts queries whose expected result was in the first three after Spotlight settled.
+
+| Suite | Earlier build (7f5eeea) | First evaluation of new ranking | After follow-up tuning |
+| --- | ---: | ---: | ---: |
+| 50 queries, no saved folder | 10 | 47 | 47 |
+| 50 queries, common folder saved | 31 | 50 | 50 |
+| 32 new queries, common folder saved | 22 | 27 | 30 |
+
+The no-setup run reduced misses from 40 to 3. The old build could not discover most temporary files, so this mainly measures discovery. The new build put 43 targets first without setup and 46 first with the common folder saved. Only the first evaluation on the separate [32-query holdout](tests/holdout.json) was blind. Misses fell from 10 to 5. After seeing those results we extended typo matching to later words and normalized accented parent names. Two settings queries still missed. None of these are head-to-head relevance measurements against Alfred.
+
+### Opening the launcher before the panel changes
 
 | Warm open | Median | p95 |
 | --- | ---: | ---: |
@@ -32,14 +44,22 @@ Use Blood for a desktop prototype now. Keep the native boundary explicit and the
 
 Both apps were running. After a warmup pair, 20 pairs alternated which app opened first. A separate local probe posted each global shortcut with Core Graphics and polled the onscreen window list for the app's first nontransparent panel wider than 300 points and taller than 35 points. It dismissed each with the same shortcut. Alfred opened a 79-point-high search field and Flame a 514-point-high panel. Polling adds overhead. The endpoint says nothing about when the compositor showed the frame, when typing was accepted or when the desired result appeared.
 
+The table predates the switch to a nonactivating panel and removal of its opening animation. A repeat interrupted during use was discarded.
+
 ### Updating Flame's results
 
-| Offscreen panel | Earlier median / p95 | Current median / p95 |
+| Offscreen panel | Earlier median / p95 | Prior median / p95 |
 | --- | ---: | ---: |
 | Local search and panel update | 17.95 / 23.14 ms | 6.71 / 10.97 ms |
 | Change selection | 15.20 / 18.20 ms | 0.60 / 0.75 ms |
 
-Run `flame bench ui` with a local build. The [benchmark](bench.blood) warms the real catalog, starts with empty query preferences, then rotates through ten inputs including `chat`, `assets football` and `displays`. After ten warmups, the current run measured 100 edits and 80 moves from the first to the second result across 30,750 catalog entries. Times start at programmatic input or selection change and include Blood ranking for edits, AppKit layout and a Core Animation flush. They exclude physical key delivery, onscreen presentation and asynchronous Spotlight results. Reusing controls and moving Spotlight work off the main thread reduced the cost. These numbers cannot be compared directly to launcher opening time.
+Run `flame bench ui` with a local build. The [benchmark](bench.blood) warms the real catalog, starts with empty query preferences, then rotates through ten inputs including `chat`, `assets football` and `displays`. After ten warmups, the prior run measured 100 edits and 80 moves from the first to the second result across 30,750 catalog entries. Times start at programmatic input or selection change and include Blood ranking for edits, AppKit layout and a Core Animation flush. They exclude physical key delivery, onscreen presentation and asynchronous Spotlight results. Reusing controls and moving Spotlight work off the main thread reduced the cost. These numbers cannot be compared directly to launcher opening time.
+
+The revised search with 42,934 entries took 7.09 ms median and 11.04 ms p95 over 100 edits, and 0.60 ms median and 1.48 ms p95 over 90 selection moves. This was measured before adding the Settings entry. A larger catalog held roughly the same update time. Live Spotlight searches can still take hundreds of milliseconds.
+
+### Settings and native controls
+
+[preferences.blood](preferences.blood) owns the pages, layout, editor state and save flow. The same [snippet store](snippets.blood) handles CLI and UI edits under a lock. Tests provide an in-memory filesystem to reproduce a stale edit without touching real snippets. [AppKit](Mac/Preferences.h) supplies standard controls, text editing, focus and permission links. [Carbon](Mac/Hotkeys.h) tries a replacement registration before releasing the prior shortcut. The native boundary is still substantial, especially for keyboard recording and window behavior.
 
 ### Search and indexing
 

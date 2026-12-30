@@ -6,8 +6,11 @@ A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experime
 
 | Shortcut | Action |
 | --- | --- |
-| Control Option Space | Show or hide search |
-| Control Option V | Show clipboard history |
+| Control Option Space | Show or hide search (default) |
+| Control Option V | Show clipboard history (default) |
+| Command , | Open Flame Settings |
+| Right Arrow | Browse the selected folder when the caret is at the end |
+| Left Arrow or Backspace | Go back at a trailing slash |
 | Tab / Shift Tab | Cycle through search, clipboard and snippets |
 | Up / Down | Change selection |
 | Return / Command 1 through 8 | Open or paste a visible result |
@@ -18,11 +21,25 @@ A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experime
 | Shift Return | Use a clipboard item's plain text when available |
 | Command R | Reveal a file or application in Finder |
 | Command Return | Search Google in the default browser |
-| Escape | Close the preview, then dismiss the panel |
+| Escape | Close the preview, go back through visited folders, then dismiss |
 
-The menu bar flame lists registered shortcuts. A missing shortcut label indicates that registration failed. Use the menu if another launcher owns a shortcut. Run the application after login to start it.
+### Settings
 
-Search for an app, a filename or one of the 30 [System Settings panes](settings.blood). Try `Displays`. For a common name like `assets`, try `studio assets`, `assets studio` or `studio/assets`. At least one term must match the name. The other terms can match anywhere in the path. A direct parent match gets priority. Generated copies rank lower unless requested explicitly, as in `dist assets`. Hover a file for its full location. Quick Look reads the selected file on demand. With the preview open, use the arrow keys to compare results. Search shows up to 32 matches, eight at a time. Return on an unmatched search opens Google after Spotlight finishes. An early Return while the list is empty waits for results.
+Press Command-comma inside Flame, search for `Flame Settings`, or choose **Settings** from the menu bar flame.
+
+- **Shortcuts** lets you record a new key combination for search or clipboard history. Include Control, Option or Command with a letter, number or Space. Escape cancels recording. Reset restores the default. If macOS rejects a shortcut, Flame keeps the previous one. System shortcuts may intercept keys before Flame sees them.
+- **Snippets** lets you find, add, rename, edit and delete replacements. Command N starts a snippet. Command S saves it. The editor and CLI use the same local file. Reopen the entry if another app changed it while you were editing.
+- **Access** opens the macOS controls for Full Disk Access and Accessibility. Each grant is optional. For a single project, try **Add Folder** first. Full Disk Access can expose protected data including mail and messages. To grant it, choose **Open Full Disk Access**, then enable Flame in System Settings. If Flame is missing, use + to add the app shown by **Show Flame in Finder**. Relaunch if macOS asks. macOS owns that switch. Flame refreshes the index when you return. Granting access does not expand the scan limits.
+
+### Browse files
+
+Type `~` or `~/` for home and `/` for the filesystem root. Paste an absolute path or type a fragment such as `~/Documents/Trip/tick`. Flame reads the directory directly, including entries outside the search index. Type a leading dot in the last component to see dotfiles. A missing path stays local. Path mode never falls back to Google.
+
+Right Arrow or **Browse Folder** in Command K opens the selected directory in Flame. Return opens the selection in its default app. Escape retraces navigation and restores the selection. Left Arrow at a trailing slash moves back or up.
+
+### Search
+
+Search for an app, a filename or one of the 30 [System Settings panes](settings.blood). Try `Displays`. For a common name like `assets`, try `studio assets`, `assets studio` or `studio/assets`. Try word initials or a single typing error in a longer word. At least one term must match the name. The other terms can match anywhere in the path. A direct parent match gets priority. Generated copies rank lower unless requested explicitly, as in `dist assets`. Hover a file for its full location. Quick Look reads the selected file on demand. With the preview open, use the arrow keys to compare results. Search shows up to 32 matches, eight at a time. Return on an unmatched search opens Google after Spotlight finishes. An early Return while the list is empty waits for results.
 
 The home list uses macOS usage and recency estimates, app activations and launches through Flame. Choosing a result teaches Flame to prefer that path for the same query. Successful local choices, including the query and path, and usage counts persist in the app's local preferences. Web searches and clipboard history are not saved there.
 
@@ -30,7 +47,7 @@ The home list uses macOS usage and recency estimates, app activations and launch
 
 Allow pasteboard access if macOS asks. Use the menu bar to pause or clear history. Command K lets you copy an item without pasting or remove just that item from history. New copies are captured every 350 ms, so rapid successive copies can be missed. The session keeps up to 80 items, 64 MiB of representations, and roughly 24 hours. Rich formats and images are restored together. The receiving app chooses the format. A preview can show plain text even when the restored item has HTML. Concealed and transient types are skipped. Unmarked sensitive data can still be captured.
 
-Select **Enable Accessibility** in the menu and grant Flame access in System Settings for automatic paste and expansion. Otherwise selecting a clip or snippet copies it for manual paste. Expansion needs a text control that supports macOS Accessibility text ranges and replacement. It avoids secure input and checks the selected text before replacing it. Unsupported editors can use the snippets list.
+Use **Settings → Access → Accessibility** and grant Flame access in System Settings for automatic paste and expansion. Otherwise selecting a clip or snippet copies it for manual paste. Expansion needs a text control that supports macOS Accessibility text ranges and replacement. It avoids secure input and checks the selected text before replacing it. Unsupported editors can use the snippets list.
 
 With snippets configured and permission granted, a global key monitor checks up to 50 preceding characters at the caret when you type the last character of a configured trigger. Flame does not write typed text to a log. Snippets are plain text in ~/Library/Application Support/Flame/snippets.json. Keep secrets out of them.
 
@@ -47,8 +64,9 @@ The [agent skill](skills/flame/SKILL.md) lets a local AI app call these commands
 Use **Command Shift F** or **Add Search Folder** in the menu bar. Each folder becomes a shortcut labeled **Saved folder**. The shortcut uses the path you saved, so it can appear before scanning finishes and can outlive a moved or deleted folder. To remove one, delete its line in `~/Library/Application Support/Flame/roots.txt` and choose **Refresh Index**. There are no preset personal paths in this repository.
 
 - **Local results.** Flame ranks installed apps, settings, saved folders and the available catalog immediately. A background scan reads names under saved folders, skipping hidden entries, symlinks and [common build and dependency folders](projects.blood). The budget is 50,000 entries plus any remaining configured roots. The menu and search footer report a missing root or a scan that hits the limit.
+- **Automatic discovery.** A separate breadth-first pass reads up to 10,000 names within five levels of home. It skips hidden items, dependencies, common cloud roots and protected standard folders. A separate Spotlight pass adds up to 5,000 eligible paths from up to 8,000 content metadata hits in Documents, Desktop and Downloads.
 - **Access.** macOS may ask to let Flame read a selected location. If a folder is unavailable, check Files & Folders in System Settings, then select it again in Flame. A pending permission decision can delay the direct scan. Saved shortcuts and the separate Spotlight catalog still work. The catalog refreshes every five minutes.
-- **Live results.** After 25 ms, Spotlight looks for filename prefixes using up to eight terms. The next pass checks substrings after another 55 ms for multiword queries, terms of three or more characters, or fewer than 32 eligible prefix results. Each pass considers up to 2,000 candidates. The file ranker combines both passes with local matches and keeps up to 32. Very broad queries can still miss items outside the local catalog.
+- **Live results.** After 25 ms, Spotlight looks for filename prefixes using up to eight terms. The next pass checks substrings after another 55 ms for multiword queries, terms of three or more characters, or fewer than 32 eligible prefix results. Each pass inspects up to 5,000 hits for one term or 20,000 for multiple terms and retains up to 2,000 eligible candidates. The file ranker combines both passes with local matches and keeps up to 32. Very broad queries can still miss items outside the local catalog.
 
 ## Build
 
@@ -61,11 +79,14 @@ tests/search.sh
 open build/Flame.app
 build/Flame.app/Contents/MacOS/Flame bench
 build/Flame.app/Contents/MacOS/Flame bench ui
+bin=build/Flame.app/Contents/MacOS/Flame
+"$bin" challenge "$bin" tests/challenge.json --saved
+"$bin" challenge "$bin" tests/holdout.json
 ```
 
 See [performance measurements](BLOOD.md#speed-and-coverage) for what each benchmark includes. The host checks use a private pasteboard and a real macOS Spotlight index. Use `blood test` for isolated logic tests. The build is ad hoc signed for local use. Quit the running copy before replacing it. Rebuilding can require granting Accessibility again.
 
-For a first installation, copy build/Flame.app to ~/Applications and link its Contents/MacOS/Flame executable as ~/.local/bin/flame. Link skills/flame into ~/.agents/skills for compatible agents. With the app running, `flame search Chat` opens a query via a local distributed notification. Do not use that command for private text.
+For a first installation, copy build/Flame.app to ~/Applications and link its Contents/MacOS/Flame executable as ~/.local/bin/flame. Link skills/flame into ~/.agents/skills for compatible agents. Run `open -g ~/Applications/Flame.app --args --background` to start without opening the panel. With the app running, `flame search Chat` opens a query via a local distributed notification. Do not use that command for private text.
 
 ## Diagnose a missing result
 
