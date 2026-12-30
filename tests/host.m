@@ -21,12 +21,33 @@ static void verifyCopy(void) {
     puts("Private pasteboard: plain, HTML, RTF, PNG, multi-item and concealed checks passed");
 }
 
+static void verifyPreferences(void) {
+    assert([bindingName(defaultBinding(0)) isEqual:@"⌃⌥Space"]);
+    assert([bindingName(defaultBinding(1)) isEqual:@"⌃⌥V"]);
+    for (int i=0;i<2;i++) assert([NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:privacyPane(i)]);
+    setup();
+    NSEvent *comma = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:panel.windowNumber context:nil characters:@"," charactersIgnoringModifiers:@"," isARepeat:NO keyCode:kVK_ANSI_Comma];
+    [panel sendEvent:comma];
+    assert([events.lastObject intValue] == 35);
+    [events removeAllObjects];
+    mac_preferences(37,true);
+    NSString *sample = [@"sample🌻" stringByPaddingToLength:16000 withString:@"x" startingAtIndex:0];
+    mac_widget((uint8_t *)"text",4,0,(uint8_t *)sample.UTF8String,strlen(sample.UTF8String),0,0,460,130);
+    size_t n = mac_count((uint8_t *)"replacement",11);
+    assert(n == strlen(sample.UTF8String));
+    NSMutableData *data = [NSMutableData dataWithLength:n];
+    assert(mac_read((uint8_t *)"replacement",11,0,data.mutableBytes,n)==n);
+    assert(!memcmp(data.bytes,sample.UTF8String,n));
+    puts("Preferences: default shortcuts, Command-comma, privacy URL handlers and long Unicode text passed");
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         events = [NSMutableArray new];
         accent = NSColor.redColor;
         verifyCopy();
+        verifyPreferences();
         NSDictionary *item = @{NSMetadataItemFSNameKey: @"Assets"};
         assert([filenameQuery(@[@"studio", @"assets"], YES) evaluateWithObject:item]);
         assert([filenameQuery(@[@"assets", @"studio"], YES) evaluateWithObject:item]);

@@ -80,6 +80,7 @@ static void emit(int code) {
         if (cmd) {
             NSText *editor = input.currentEditor;
             switch (e.keyCode) {
+                case kVK_ANSI_Comma: emit(35); return;
                 case kVK_ANSI_F: if (e.modifierFlags & NSEventModifierFlagShift) { emit(29); return; } break;
                 case kVK_ANSI_K: emit(27); return;
                 case kVK_ANSI_Y: emit(24); return;
@@ -98,17 +99,18 @@ static void emit(int code) {
         paused = !paused;
         [(NSMenuItem *)sender setTitle:paused ? @"Resume History" : @"Pause History"];
     }
-    if (sender.tag == 17) {
-        AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge NSString *)kAXTrustedCheckOptionPrompt:@YES});
-        return;
-    }
     emit((int)sender.tag);
 }
 @end
 
+#import "Hotkeys.h"
+
 static OSStatus hot(EventHandlerCallRef ref, EventRef e, void *data) {
     EventHotKeyID key;
-    if (!GetEventParameter(e, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof key, NULL, &key)) emit(key.id);
+    if (!GetEventParameter(e, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof key, NULL, &key)) {
+        if (recording < 0) emit(key.id);
+        else finishRecording(recording + 1 == key.id ? @"" : @"That shortcut already belongs to Flame.");
+    }
     return noErr;
 }
 
@@ -292,6 +294,7 @@ void mac_row(uint64_t index,uint64_t y,uint64_t width,bool selected,SLICE(kind),
         }
     }
     else if (IS(type,"Folder")) icon = [NSImage imageNamed:NSImageNameFolder];
+    else if (IS(type,"Preferences")) icon = logo;
     else if (IS(type,"Setting")) icon = [NSWorkspace.sharedWorkspace iconForFile:@"/System/Applications/System Settings.app"];
     else icon = [NSImage imageWithSystemSymbolName:clip ? @"doc.on.clipboard" : IS(type,"Google") ? @"globe" : @"text.quote" accessibilityDescription:type];
     imageAt(icon, NSMakeRect(26,y+7,30,30));
@@ -395,7 +398,7 @@ static void loadPreferences(void) {
     choices = [[NSUserDefaults.standardUserDefaults dictionaryForKey:@"choices"] mutableCopy] ?: [NSMutableDictionary new];
 }
 
-void mac_start(void) {
+void mac_start(bool background) {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     events = [NSMutableArray new];
@@ -414,15 +417,12 @@ void mac_start(void) {
     setup();
     EventTypeSpec spec = {kEventClassKeyboard,kEventHotKeyPressed};
     InstallApplicationEventHandler(hot,1,&spec,NULL,NULL);
-    EventHotKeyRef ref;
     NSMenu *menu = [NSMenu new];
-    NSArray *titles = @[@"Search", @"Clipboard", @"Snippets", @"Pause History", @"Clear History", @"Enable Accessibility…", @"Search folders", @"Add Search Folder…", @"Refresh Index", @"Quit Flame"];
-    int tags[] = {1,2,3,16,15,17,30,29,31,0};
+    NSArray *titles = @[@"Search", @"Clipboard", @"Snippets", @"Pause History", @"Clear History", @"Search folders", @"Add Search Folder…", @"Refresh Index", @"Settings…", @"Quit Flame"];
+    int tags[] = {1,2,3,16,15,30,29,31,35,0};
     for(NSUInteger i=0;i<titles.count;i++) {
         NSString *title = titles[i];
-        if (i<2 && !RegisterEventHotKey(i ? kVK_ANSI_V : kVK_Space,controlKey|optionKey,(EventHotKeyID){'Flme',i+1},GetApplicationEventTarget(),0,&ref))
-            title = [title stringByAppendingString:i ? @"     ⌃⌥V" : @"     ⌃⌥Space"];
-        if (i==3 || i==6 || i==9) [menu addItem:NSMenuItem.separatorItem];
+        if (i==3 || i==5 || i==8) [menu addItem:NSMenuItem.separatorItem];
         NSMenuItem *item = [menu addItemWithTitle:title action:@selector(action:) keyEquivalent:@""];
         item.target = panel; item.tag = tags[i];
     }
@@ -431,6 +431,7 @@ void mac_start(void) {
     status.button.image = symbol;
     status.button.toolTip = @"Flame";
     status.menu = menu;
+    startShortcuts();
     [NSDistributedNotificationCenter.defaultCenter addObserverForName:@"local.chirag.Flame.Show" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
         if (![n.object isKindOfClass:NSString.class]) return;
         requestedQuery = n.object;
@@ -442,7 +443,8 @@ void mac_start(void) {
     [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer){ clipboardTick(); }];
     [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *timer){ emit(13); }];
     [NSTimer scheduledTimerWithTimeInterval:300 repeats:YES block:^(NSTimer *timer){ catalog(); warmIndex(); }];
-    emit(13); emit(1);
+    emit(13);
+    if (!background) emit(1);
 }
 
 extern void *objc_autoreleasePoolPush(void);
@@ -553,8 +555,12 @@ bool mac_query(SLICE(q)) {
     return true;
 }
 
+#import "Preferences.h"
+
 uint64_t mac_count(SLICE(f)) {
     NSString *key = STR(f);
+    if (IS(key,"preferencesOpen")) return prefs.visible;
+    if (IS(key,"replacement")) return [prefs.replacement.string lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     if ([key hasPrefix:@"project "]) return inProject([key substringFromIndex:8]);
     if (IS(key,"listing")) return directoryData.length;
     if (IS(key,"listingPending")) return directoryPending;
@@ -595,7 +601,12 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
         [directoryData getBytes:out length:directoryData.length];
         return directoryData.length;
     }
-    if ([key hasPrefix:@"fold "]) s = fold([key substringFromIndex:5]);
+    if (IS(key,"binding")) s = bindingName(bindings[index]);
+    else if (IS(key,"shortcutStatus")) s = shortcutStatus();
+    else if (IS(key,"selectedTrigger")) s = prefs.selectedTrigger;
+    else if (IS(key,"trigger")) s = prefs.trigger.stringValue;
+    else if (IS(key,"replacement")) s = prefs.replacement.string;
+    else if ([key hasPrefix:@"fold "]) s = fold([key substringFromIndex:5]);
     else if (IS(key,"folderError")) s = directoryError;
     else if (IS(key,"query") || IS(key,"raw")) {
         s = [input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -624,6 +635,9 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
 
 bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
     NSString *type = STR(k), *value = STR(v);
+    if (IS(type,"Settings")) { emit(35); return true; }
+    if (IS(type,"Show Settings")) { [NSApp activateIgnoringOtherApps:YES]; [prefs makeKeyAndOrderFront:nil]; return true; }
+    if (IS(type,"Editor Error")) { prefs.message.stringValue = value; return true; }
     if (IS(type,"Add Folder")) { addSearchFolder(); return true; }
     if (IS(type,"Refresh")) { catalog(); warmIndex(); return true; }
     if (IS(type,"Copy Path") || IS(type,"Copy File") || IS(type,"Copy Only")) {

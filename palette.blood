@@ -54,7 +54,7 @@ priv fn draw(s: State) needs { Mac } {
             else if s.mode == 1 { if s.paused { "Clipboard history is paused" } else { "Your next copy will appear here" } }
             else if s.mode == 2 { "No snippets yet" } else { "Indexing applications…" }
         Mac.label(message, 26, 104, width - 24, 14, "muted")
-        if s.mode == 2 { Mac.preview(0, "Add a snippet from an AI app or Terminal.\n\nflame snippet set :hello 'Hello there!'") }
+        if s.mode == 2 { Mac.preview(0, "Press ⌘, and choose Snippets to add one.") }
     } else if inspect {
         let row = s.rows[s.cursor]
         Mac.label(row.title, 321, 96, 336, 16, "selected")

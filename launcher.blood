@@ -1,6 +1,8 @@
 namespace flame
 
 extern service Mac {
+    fn preferences(page: u64, editing: bool) = "mac_preferences"
+    fn widget(style: [u8], tag: u64, text: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_widget"
     fn menu(items: [u8]) -> u64 = "mac_menu"
     fn inspect(path: [u8]) = "mac_inspect"
     fn prepare(personal: bool) -> bool = "mac_prepare"
@@ -9,7 +11,7 @@ extern service Mac {
     fn fill(query: [u8]) = "mac_fill"
     fn flush() = "mac_flush"
     fn summon(query: [u8]) = "mac_summon"
-    fn start() = "mac_start"
+    fn start(background: bool) = "mac_start"
     fn more() = "mac_more"
     fn event() -> u64 = "mac_event"
     fn read(field: [u8], index: u64, mut data: [u8]) -> u64 = "mac_read"
@@ -119,6 +121,7 @@ priv fn index_chunk(mut catalog: Catalog) -> bool needs { Mac } {
 }
 
 priv struct State {
+    prefs: Preferences = Preferences {}
     browser: Browser = Browser {}
     home: str = ""
     mode: u64 = 0
@@ -179,6 +182,9 @@ priv fn search(mut s: State) needs { Mac } {
         if count < limit || s.rows.len() >= std.num.min(8, count) { break }
     }
     for index in missing { s.catalog.hints[index].unavailable = false }
+    if s.query.len() >= 4 && ("flame settings".starts_with(s.query) || s.query == "flame preferences") {
+        s.rows.insert(0, ResultRow { kind: "Preferences", title: "Flame Settings", value: "preferences" }) ?? return
+    }
     if google(s.query, s.rows.len(), s.waiting) {
         s.rows.push(ResultRow { kind: "Google", title: "Search Google for “${s.raw}”", value: s.raw.clone() })
     }
@@ -278,6 +284,11 @@ priv fn choose(mut s: State, web: bool) needs { Mac } {
         if Mac.run("Google", s.raw, 0) { hide(mut s) }
     } else if s.cursor < s.rows.len() {
         let row = s.rows[s.cursor]
+        if row.kind == "Preferences" {
+            hide(mut s)
+            let _requested = Mac.run("Settings", "", 0)
+            return
+        }
         if Mac.run(row.kind, row.value, row.clip) {
             if row.kind == "Application" || row.kind == "File" || row.kind == "Setting" || row.kind == "Folder" {
                 for i in 0..s.catalog.paths.len() {
@@ -343,11 +354,12 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
             return 0
         }
         if args.len() == 1 && args[0] == "bench" { benchmark()?; return 0 }
-        if args.len() > 0 && !args[0].starts_with("-psn") { return cli(args)? }
+        let background = args.len() == 1 && args[0] == "--background"
+        if !background && args.len() > 0 && !args[0].starts_with("-psn") { return cli(args)? }
         let home = std.sys.Env.var("HOME") ?? ""
         let path = "$home/Library/Application Support/Flame/snippets.json"
         provide { Mac } {
-            Mac.start()
+            Mac.start(background)
             let s = State { catalog: load_index(), home: home.clone() }
             loop {
                 let event = Mac.event()
@@ -356,6 +368,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     1 | 2 | 3 => {
                         if s.visible && s.mode + 1 == event { hide(mut s) } else { show(mut s, event - 1) }
                     }
+                    35 | 36 | 37 | 38 | 48 | 49 | 50 | 51 | 52 | 53 | 54 => preferences_event(mut s, event, "$home/Library/Application Support/Flame")
                     23 => show(mut s, 0)
                     4 => hide(mut s)
                     24 => run_action(mut s, "Preview")
@@ -415,7 +428,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     }
                     12 => remember(mut s)
                     13 => {
-                        s.snippets = read_snippets(path) ?? []
+                        let items = read_snippets(path) ?? []
+                        let refresh = s.prefs.page == 37 && !s.prefs.editing && Mac.count("preferencesOpen") > 0 && std.json.encode(s.snippets) != std.json.encode(items)
+                        s.snippets = items
+                        if refresh { preference_page(s.prefs, s.snippets) }
                         Mac.watch(endings(s.snippets))
                         if s.visible && s.mode == 2 { update(mut s, true) }
                     }

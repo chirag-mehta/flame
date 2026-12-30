@@ -1,0 +1,126 @@
+namespace flame
+
+priv struct Preferences {
+    page: u64 = 36
+    original: Snippet = Snippet { key: "", text: "" }
+    editing: bool = false
+}
+
+priv fn shortcut_row(slot: u64, title: str, symbol: str, y: u64) needs { Mac } {
+    Mac.widget("card", 0, "", 204, y, 460, 76)
+    Mac.widget("icon", 0, symbol, 222, y + 26, 24, 24)
+    Mac.widget("title", 0, title, 259, y + 27, 140, 22)
+    Mac.widget("shortcut", 39 + slot, read("binding", slot), 413, y + 19, 146, 38)
+    Mac.widget("button", 41 + slot, "Reset", 571, y + 22, 78, 32)
+}
+
+priv fn preference_page(p: Preferences, snippets: Vec<Snippet>) needs { Mac } {
+    Mac.preferences(p.page, p.editing)
+    if p.page == 36 {
+        Mac.widget("heading", 0, "Shortcuts", 204, 39, 440, 34)
+        Mac.widget("body", 0, "Click a shortcut, then press the keys you want to use.", 205, 78, 456, 26)
+        shortcut_row(0, "Open Flame", "magnifyingglass", 127)
+        shortcut_row(1, "Clipboard", "doc.on.clipboard", 213)
+        Mac.widget("message", 0, read("shortcutStatus", 0), 205, 302, 458, 40)
+        Mac.widget("caption", 0, "Inside Flame", 205, 353, 440, 20)
+        Mac.widget("body", 0, "Tab   Switch views          ⌘K   Actions          ⌘,   Settings", 205, 380, 455, 30)
+    } else if p.page == 38 {
+        Mac.widget("heading", 0, "Access", 204, 39, 450, 34)
+        Mac.widget("body", 0, "Choose what Flame can do on this Mac.", 205, 78, 454, 24)
+        Mac.widget("card", 0, "", 204, 116, 460, 126)
+        Mac.widget("title", 0, "Full Disk Access", 222, 131, 252, 24)
+        Mac.widget("body", 0, "Lets Flame read protected data, including Mail and Messages.\nTurn on Flame in System Settings. If missing, click + to add it.", 222, 159, 425, 42)
+        Mac.widget("primary", 44, "Open Full Disk Access", 218, 198, 182, 33)
+        Mac.widget("button", 47, "Show Flame in Finder", 406, 198, 173, 33)
+        Mac.widget("card", 0, "", 204, 252, 460, 79)
+        Mac.widget("title", 0, "Search folders", 222, 265, 260, 23)
+        Mac.widget("body", 0, "Include a folder even if Spotlight misses it.", 222, 291, 298, 33)
+        Mac.widget("button", 29, "Add Folder…", 525, 275, 123, 33)
+        Mac.widget("card", 0, "", 204, 341, 460, 81)
+        let trusted = Mac.count("trusted") > 0
+        Mac.widget("title", 0, if trusted { "Accessibility  ·  Allowed" } else { "Accessibility" }, 222, 354, 265, 22)
+        Mac.widget("body", 0, "Paste clips and expand snippets as you type.", 222, 380, 301, 35)
+        Mac.widget("button", 45, if trusted { "Manage…" } else { "Set Up…" }, 525, 365, 123, 33)
+    } else if p.editing {
+        let adding = p.original.key.is_empty()
+        Mac.widget("heading", 0, if adding { "New snippet" } else { "Edit snippet" }, 204, 39, 455, 34)
+        Mac.widget("caption", 0, "Trigger", 205, 96, 450, 22)
+        Mac.widget("trigger", 0, p.original.key, 204, 120, 460, 34)
+        Mac.widget("caption", 0, "Replacement", 205, 171, 450, 22)
+        Mac.widget("text", 0, p.original.text, 204, 195, 460, 137)
+        Mac.widget("message", 0, "", 205, 340, 460, 35)
+        if !adding { Mac.widget("delete", 51, "Delete…", 200, 383, 96, 35) }
+        Mac.widget("button", 50, "Cancel", 460, 383, 96, 35)
+        Mac.widget("primary", 49, "Save", 563, 383, 105, 35)
+    } else {
+        Mac.widget("heading", 0, "Snippets", 204, 39, 247, 34)
+        Mac.widget("primary", 48, "New Snippet", 535, 40, 132, 34)
+        Mac.widget("body", 0, "Type a short trigger to insert longer text.", 205, 78, 452, 24)
+        if snippets.is_empty() {
+            Mac.widget("card", 0, "", 204, 122, 460, 221)
+            Mac.widget("icon", 0, "text.quote", 411, 160, 46, 40)
+            Mac.widget("center", 0, "Your first snippet", 210, 213, 448, 25)
+            Mac.widget("hint", 0, "Try :email for an address you type often.", 210, 244, 448, 26)
+        } else {
+            Mac.widget("list", 52, std.json.encode(snippets), 204, 114, 460, 232)
+        }
+        if Mac.count("trusted") == 0 {
+            Mac.widget("body", 0, "Allow Accessibility to expand as you type.", 205, 378, 320, 31)
+            Mac.widget("button", 38, "Set Up…", 553, 371, 114, 35)
+        } else {
+            Mac.widget("body", 0, "Also available from the Snippets view in Flame.", 205, 377, 455, 31)
+        }
+    }
+    Mac.widget("ready", 0, "", 0, 0, 0, 0)
+}
+
+priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.sys.Fs } {
+    if event == 35 {
+        if s.visible { hide(mut s) }
+        if Mac.count("preferencesOpen") > 0 {
+            let _shown = Mac.run("Show Settings", "", 0)
+            return
+        }
+    } else if event == 54 {
+        s.prefs.editing = false
+        s.prefs.original = Snippet { key: "", text: "" }
+        return
+    } else if event == 53 {
+        if s.prefs.editing || s.prefs.page == 36 || Mac.count("preferencesOpen") == 0 { return }
+    } else if event >= 36 && event <= 38 {
+        s.prefs.page = event
+    } else if event == 48 || event == 52 {
+        s.prefs.page = 37
+        s.prefs.original = Snippet { key: "", text: "" }
+        if event == 52 {
+            let key = read("selectedTrigger", 0)
+            for item in s.snippets {
+                if item.key == key { s.prefs.original = item.clone(); break }
+            }
+            if s.prefs.original.key.is_empty() { return }
+        }
+        s.prefs.editing = true
+    } else if event == 49 || event == 51 {
+        if !s.prefs.editing { return }
+        let key = if event == 51 { s.prefs.original.key.clone() } else { read("trigger", 0) }
+        let text: Option<str> = .None
+        if event == 49 {
+            let n = Mac.count("replacement")
+            let buf = Vec.filled<u8>(n, 0)
+            let written = Mac.read("replacement", 0, mut buf.items.slice_mut(0, n))
+            text = .Some(std.bytes.to_str(buf.view_of()[0..written]) ?? "")
+        }
+        let error = save_editor(dir, s.prefs.original, key, text) ?? "Couldn’t save. Check the snippets file and try again."
+        if !error.is_empty() {
+            let _reported = Mac.run("Editor Error", error, 0)
+            return
+        }
+        s.snippets = read_snippets("$dir/snippets.json") ?? []
+        Mac.watch(endings(s.snippets))
+    }
+    if event == 50 || event == 49 || event == 51 || (event >= 36 && event <= 38) {
+        s.prefs.editing = false
+        s.prefs.original = Snippet { key: "", text: "" }
+    }
+    preference_page(s.prefs, s.snippets)
+}
