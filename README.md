@@ -101,7 +101,9 @@ bin=build/Flame.app/Contents/MacOS/Flame
 
 See [performance measurements](BLOOD.md#speed-and-coverage) for what each benchmark includes. The host checks use a private pasteboard and a real macOS Spotlight index. Use `blood test` for isolated logic tests. Quit the running copy before replacing it.
 
-By default the build uses an ad hoc signature. Rebuilding can require granting Accessibility again. For repeated installs, set `FLAME_SIGN_IDENTITY` to the name or hash of your existing code-signing identity from `security find-identity -v -p codesigning`. Use the same identity each time. If the selected identity is unavailable the build fails.
+For repeated local installs, save the 40-character certificate fingerprint from `security find-identity -p codesigning` in `~/Library/Application Support/Flame/signing-identity`. The private key stays in Keychain. Set `FLAME_SIGN_IDENTITY` to override the file for a single build. If the configured identity is unavailable, signing fails.
+
+Without either setting, builds use ad hoc signing. A changed binary can then trigger fresh Accessibility and Keychain prompts. Expect a possible one-time prompt when switching to a stable identity. Check two builds with `codesign -dr - /path/to/Flame.app` and compare the designated requirements. Local development certificates are for your own Mac. Use Developer ID and notarization for direct distribution.
 
 For a first installation, copy build/Flame.app to /Applications and link its Contents/MacOS/Flame executable as ~/.local/bin/flame. Link skills/flame into ~/.agents/skills for compatible agents. Run `open -g /Applications/Flame.app --args --background` to start without opening the panel. With the app running, `flame search Chat` opens a query via a local distributed notification. Do not use that command for private text.
 
