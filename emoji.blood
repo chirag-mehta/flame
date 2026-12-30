@@ -39,7 +39,7 @@ const EMOJI: str = """
 💡 bulb|electric light
 ⚠️ warning|
 ❌ x|cross mark
-🐛 bu bug|
+🐛 bug|
 😀 grinning|face
 😁 grin|grinning face smiling eyes
 😃 smiley|smiling face open mouth
@@ -326,7 +326,7 @@ const EMOJI: str = """
 🎥 movie_camera|
 🎦 cinema|
 🎧 headphones|headphone
-🎨 ar art|artist palette
+🎨 art|artist palette
 🎩 tophat|top hat
 🎪 circus_tent|
 🎫 ticket|
@@ -777,7 +777,7 @@ const EMOJI: str = """
 🔊 loud_sound|speaker three waves
 🔋 battery|
 🔌 electric_plug|
-🔍 ma mag|left pointing magnifying glass
+🔍 mag|left pointing magnifying glass
 🔎 mag_right|pointing magnifying glass
 🔏 lock_with_ink_pen|
 🔐 closed_lock_with_key|
@@ -1082,7 +1082,7 @@ const EMOJI: str = """
 🥗 green_salad|
 🥘 shallow_pan_of_food|
 🥙 stuffed_flatbread|
-🥚 eg egg|
+🥚 egg|
 🥛 milk_glass|
 🥜 peanuts|
 🥝 kiwi_fruit|kiwifruit
@@ -1486,7 +1486,6 @@ const EMOJI: str = """
 ♻️ recycle|universal recycling
 ♾️ infinity|permanent paper
 ♿ wheelchair|
-♿️ wheelchai|wheelchair
 ⚒️ hammer_and_pick|
 ⚓ anchor|
 ⚔️ crossed_swords|
@@ -1497,7 +1496,6 @@ const EMOJI: str = """
 ⚛️ atom_symbol|
 ⚜️ fleur_de_lis|
 ⚡ zap|high voltage
-⚡️ za|high voltage
 ⚪ white_circle|medium
 ⚫ black_circle|medium
 ⚰️ coffin|
