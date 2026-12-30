@@ -170,9 +170,19 @@ priv struct State {
     snippets: Vec<Snippet> = []
 }
 
+// A line that starts with > is for the terminal, so nothing else should turn up under it.
+priv fn typed_command(raw: str) -> str {
+    if raw.starts_with(">") { raw[1..].trim().clone() } else { "" }
+}
+
 priv fn search(mut s: State) needs { Mac, std.sys.Fs } {
     if browsing(s) {
         s.rows = child_rows(s.browser.entries, s.browser.location, s.query)
+        return
+    }
+    if s.raw.starts_with(">") {
+        let command = typed_command(s.raw)
+        if !command.is_empty() { s.rows.push(ResultRow { kind: "Command", title: command.clone(), value: command, note: "Run in ${read("terminal", 0)}" }) }
         return
     }
     let limit: u64 = if s.query.is_empty() { 8 } else { 32 }
@@ -333,7 +343,7 @@ priv fn edit(mut s: State, typed: bool = true) needs { Mac, std.sys.Fs } {
         s.browser.location = place
     } else {
         s.browser = Browser {}
-        s.waiting = Mac.query(if s.mode == 0 { std.text.join(search_terms(s.raw), " ") } else { "" })
+        s.waiting = Mac.query(if s.mode == 0 && !s.raw.starts_with(">") { std.text.join(search_terms(s.raw), " ") } else { "" })
     }
 
     update(mut s, false)
@@ -386,8 +396,8 @@ priv fn choose(mut s: State) needs { Mac } {
             else { s.failure = "This window can’t move or resize."; draw(s) }
             return
         }
-        if is_answer(row.kind) {
-            if Mac.run("Copy Only", row.value, 0) { hide(mut s) }
+        if is_answer(row.kind) || row.kind == "Command" {
+            if Mac.run(if row.kind == "Command" { "Command" } else { "Copy Only" }, row.value, 0) { hide(mut s) }
             return
         }
         if row.kind == "Preferences" {

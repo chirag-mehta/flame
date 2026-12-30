@@ -31,6 +31,7 @@ priv fn actions(kind: str, running: u64 = 0) -> str {
         "Snippet" => "Use Snippet\nCopy Only\n\nEdit Snippet…\nDelete Snippet…"
         "Emoji" => "Use Emoji\nCopy Only"
         "Sum" | "Temperature" | "Time" | "Colour" => "Copy"
+        "Command" => "Run Command\nCopy Only"
         _ => "Open"
     }
 }
@@ -45,6 +46,7 @@ priv fn action(name: str, group: u64) -> Action {
         "Copy Path" => ("link", "⇧ ⌘ C")
         "Copy File" => ("doc.on.doc", "")
         "Copy" | "Copy Only" => ("doc.on.doc", "⌘ C")
+        "Run Command" => ("terminal", "↵")
         "Use Plain Text" => ("textformat", "⇧ ↵")
         "Remove from History" => ("trash", "")
         "Edit Snippet…" => ("pencil", "⌘ E")
@@ -105,7 +107,7 @@ priv fn run_action(mut s: State, action: str) needs { Mac, std.sys.Fs } {
             s.clips = kept
             update(mut s, false)
         }
-        "Open" | "Use Clipboard Item" | "Use Snippet" | "Use Emoji" | "Copy" => choose(mut s)
+        "Open" | "Use Clipboard Item" | "Use Snippet" | "Use Emoji" | "Copy" | "Run Command" => choose(mut s)
         "Edit Snippet…" | "Delete Snippet…" => { let _opening = Mac.run(action, row.title, 0) }
         "Hide" | "Restart" | "Quit" | "Force Quit" => {
             if Mac.run(action, row.value, 0) { hide(mut s); return }
@@ -236,7 +238,7 @@ test "Finder and copy-only actions apply to the right selections" {
 test "only a running app can be quit, and no two actions share a key" {
     assert !actions("Application").contains("Quit")
     assert actions("Application", 1).contains("Hide") && !actions("Application", 2).contains("Hide")
-    for kind in ["File", "Folder", "Application", "Clipboard", "Snippet", "Emoji", "Sum"] {
+    for kind in ["File", "Folder", "Application", "Clipboard", "Snippet", "Emoji", "Sum", "Command"] {
         let list = listed(actions(kind, 1))
         for i in 0..list.len() {
             assert list[i].symbol != "circle"

@@ -24,6 +24,7 @@ A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experime
 | Option Return | Search Google from search, even with a local match |
 | Command C | Copy selected text, or copy a clip, snippet or emoji without pasting |
 | : | Find a snippet by its trigger or an emoji by its name |
+| > | Run a command in Ghostty, or in Terminal without it |
 | Command N | Create a snippet from the snippets tab |
 | Hold Command | Show ⌘1 through ⌘8 and shortcuts for this selection |
 | Escape | Close the preview, go back through visited folders, then dismiss |
@@ -62,6 +63,10 @@ Type a question and the answer is the first result. Return copies it.
 - **Times:** `3pm PST in EST`, `9am London to SF`, `time in Tokyo`. PST means whatever the clocks say on the Pacific coast that day, in summer too. The line under the answer names the city Flame used.
 
 [answers.blood](answers.blood) works all of this out in Blood. It reads the time zone files that macOS keeps up to date.
+
+### Commands
+
+Type `>` and a command, such as `> git status`. Nothing runs until you press Return. Flame then opens a tab in Ghostty, or a window if none is open, and types the command into your usual shell. The tab stays open. macOS asks once whether Flame may control Ghostty.
 
 ## Windows
 

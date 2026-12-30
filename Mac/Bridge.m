@@ -88,6 +88,7 @@ static BOOL scrollList(NSEvent *e) {
 
 #import "Windows.h"
 #import "Actions.h"
+#import "Terminal.h"
 
 @interface Window : NSPanel <NSTextFieldDelegate>
 @end
@@ -553,6 +554,7 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     }
     else if (IS(key,"typing")) s = pickerName();
     else if (IS(key,"pressed")) s = pressedKeys;
+    else if (IS(key,"terminal")) s = terminalName();
     else if (IS(key,"filter")) s = fold(actionsFilter.stringValue);
     else if (IS(key,"pickedSnippet")) s = pickedSnippet;
     else if (IS(key,"trigger")) s = prefs.trigger.stringValue;
@@ -617,6 +619,7 @@ bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
         [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:value]]];
         return true;
     }
+    if (IS(type,"Command")) { target = nil; return runCommand(value); }
     if (IS(type,"Google")) {
         NSURLComponents *url = [NSURLComponents componentsWithString:@"https://www.google.com/search"];
         url.queryItems = @[[NSURLQueryItem queryItemWithName:@"q" value:value]];
