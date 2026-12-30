@@ -90,6 +90,7 @@ void mac_history_clear(void) {
 }
 
 void mac_discard(uint64_t index) {
+    [removedIDs addObject:@(index)];
     queueErase("DELETE FROM clips WHERE id=?",index);
     [payloads removeObjectForKey:@(index)];
     [fetching removeObject:@(index)];

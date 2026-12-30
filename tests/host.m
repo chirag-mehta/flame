@@ -29,27 +29,41 @@ static void captureInput(pid_t pid, CGEventRef event) {
 }
 
 #import <Security/Security.h>
-static BOOL requiresApproval, persistApproval;
-static int interactiveRequests;
-static CFDataRef testDecrypt(SecKeyRef key, SecKeyAlgorithm algorithm, CFDataRef data, CFErrorRef *error) {
-    Boolean interactive = false;
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    assert(SecKeychainGetUserInteractionAllowed(&interactive)==errSecSuccess);
-#pragma clang diagnostic pop
-    if (interactive) interactiveRequests++;
-    if (requiresApproval && !interactive) {
-        *error = CFErrorCreate(NULL,kCFErrorDomainOSStatus,errSecInteractionNotAllowed,NULL);
-        return NULL;
-    }
-    if (interactive && persistApproval) requiresApproval = NO;
-    return SecKeyCreateDecryptedData(key,algorithm,data,error);
+static SecKeyRef keychainKey; // Stands in for the one early builds left in the login Keychain.
+static BOOL approves;
+static int keychainLookups, keychainPrompts;
+static OSStatus testLookup(CFDictionaryRef query, CFTypeRef *result) {
+    keychainLookups++;
+    if (!keychainKey) return errSecItemNotFound;
+    BOOL wantsKey = [((__bridge NSDictionary *)query)[(__bridge id)kSecReturnRef] boolValue];
+    *result = wantsKey ? CFRetain(keychainKey) : CFBridgingRetain(@{});
+    return errSecSuccess;
 }
-#define SecKeyCreateDecryptedData testDecrypt
+static CFDataRef testExport(SecKeyRef key, CFErrorRef *error) {
+    if (key == keychainKey) {
+        keychainPrompts++;
+        if (!approves) return NULL;
+    }
+    return SecKeyCopyExternalRepresentation(key,error);
+}
+#define SecItemCopyMatching testLookup
+#define SecKeyCopyExternalRepresentation testExport
+// Tests never touch the real clipboard.
+@interface NSPasteboard (Flame)
+@property (class,readonly) NSPasteboard *testPasteboard;
+@end
+@implementation NSPasteboard (Flame)
++ (NSPasteboard *)testPasteboard {
+    static NSPasteboard *board;
+    return board ?: (board = [NSPasteboard pasteboardWithUniqueName]);
+}
+@end
+#define generalPasteboard testPasteboard
 #define CGEventPostToPid captureInput
 #import "../Mac/Bridge.m"
 #undef CGEventPostToPid
-#undef SecKeyCreateDecryptedData
+#undef SecItemCopyMatching
+#undef SecKeyCopyExternalRepresentation
 
 #import "history.m"
 
