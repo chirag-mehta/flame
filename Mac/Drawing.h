@@ -55,7 +55,19 @@ static NSAttributedString *inked(NSString *text, NSString *style, CGFloat size) 
 - (NSString *)accessibilityRole { return NSAccessibilityStaticTextRole; }
 - (NSString *)accessibilityValue { return has(self.style,@"trail") ? [self.text stringByReplacingOccurrencesOfString:@"/" withString:@""] : self.text; }
 - (NSView *)hitTest:(NSPoint)point { return nil; }
-- (void)drawRect:(NSRect)dirtyRect { [inked(self.text,self.style,self.size) drawInRect:self.bounds]; }
+- (void)drawRect:(NSRect)dirtyRect {
+    // Apple draws these emoji in one dark grey, for light backgrounds. On Flame's they would vanish.
+    static NSSet *grey;
+    if (!grey) grey = [NSSet setWithArray:[@"➕ ➖ ➗ 🟰 ✖️ ✔️ ➰ ➿ 〰️ ©️ ®️ ™️ 🔙 🔚 🔛 🔜 🔝 💱 💲 🐾 👣" componentsSeparatedByString:@" "]];
+    BOOL lighten = [grey containsObject:self.text];
+    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+    if (lighten) CGContextBeginTransparencyLayer(context,NULL);
+    [inked(self.text,self.style,self.size) drawInRect:self.bounds];
+    if (!lighten) return;
+    [cream() setFill];
+    NSRectFillUsingOperation(self.bounds,NSCompositingOperationSourceAtop);
+    CGContextEndTransparencyLayer(context);
+}
 @end
 
 @interface Shape : NSView
