@@ -150,12 +150,31 @@ priv fn draw_side(s: State) needs { Mac } {
         return
     }
     if row.kind == "Emoji" {
-        let name = row.title.split("  ")[0].clone()
         Mac.label(row.value, 320, 176, 400, 104, "center")
-        Mac.label("Type $name in any app", 340, 316, 360, 13, "center quiet")
+        Mac.label(emoji_hint(row.title, s.snippets), 340, 316, 360, 13, "center quiet")
         return
     }
     Mac.preview(row.clip, row.value, 340, 98, 366, 350)
+}
+
+// A snippet fires on its last character, so :cal gets in before :calendar: is finished.
+priv fn emoji_hint(names: str, snippets: Vec<Snippet>) -> str {
+    let taken = ""
+    for name in names.split("  ") {
+        let first = for item in snippets {
+            if name.starts_with(item.key) { break item.key.clone() }
+        } else { "" }
+        if first.is_empty() { return "Type $name in any app" }
+        taken = first
+    }
+    "$taken is your snippet, so paste this one with ↵"
+}
+
+test "the emoji tab only suggests names that a snippet leaves free" {
+    let snippets: Vec<Snippet> = [Snippet { key: ":cal", text: "Demo" }]
+    assert emoji_hint(":tada:", snippets) == "Type :tada: in any app"
+    assert emoji_hint(":calling:  :phone_in:", snippets) == "Type :phone_in: in any app"
+    assert emoji_hint(":calendar:", snippets) == ":cal is your snippet, so paste this one with ↵"
 }
 
 priv fn draw_blank(s: State) needs { Mac } {
