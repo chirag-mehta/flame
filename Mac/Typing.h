@@ -101,6 +101,11 @@ static void settle(uint64_t ticket) {
 
 static void expand(NSString *text, uint64_t ticket);
 
+static void countUse(NSString *emoji) { // Your most used emoji come first in the list.
+    counts[emoji] = @([counts[emoji] integerValue]+1);
+    [NSUserDefaults.standardUserDefaults setObject:counts forKey:@"launches"];
+}
+
 // A key on its way to the app. Returns NO if it stays here, because it completes a trigger or waits behind one.
 static BOOL take(CGEventRef event) {
     if (held) { hold(event); return NO; }
@@ -114,14 +119,16 @@ static BOOL take(CGEventRef event) {
     NSData *chars = [[NSString stringWithCharacters:buffer length:MIN(count,32)] dataUsingEncoding:NSUTF8StringEncoding];
     uint64_t slot = flame_typed(&typingLine,CGEventGetIntegerValueField(event,kCGKeyboardEventKeycode),
         CGEventGetFlags(event),chars.bytes,chars.length,triggers.bytes,triggers.length);
-    if (!slot || slot > replacements.count) return YES;
+    BOOL emoji = slot == 0xFFFFFFFF; // EMOJI_SLOT in typing.blood.
+    if (!slot || (!emoji && slot > replacements.count)) return YES;
+    NSString *text = emoji ? [[NSString alloc] initWithBytes:typingLine.text length:typingLine.len encoding:NSUTF8StringEncoding] : replacements[slot-1];
+    typingLine.len = 0;
     held = [NSMutableArray new];
     heldSince = CACurrentMediaTime();
     heldErase = typingLine.erase;
     hold(event);
-    NSString *text = replacements[slot-1];
     uint64_t ticket = ++expansion;
-    dispatch_async(dispatch_get_main_queue(),^{ expand(text,ticket); });
+    dispatch_async(dispatch_get_main_queue(),^{ if (emoji) countUse(text); expand(text,ticket); });
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^{ settle(ticket); });
     return NO;
 }
@@ -330,7 +337,7 @@ void mac_watch(SLICE(snippets)) {
     if (trusted != lastTrusted && prefs.visible && (prefs.accessPage || prefs.list)) emit(53);
     lastTrusted = trusted;
     setSnippets(STR(snippets));
-    if (!trusted || !replacements.count) stopTap();
+    if (!trusted) stopTap();
     else if (!tapLoop) startTap();
     else if (!CGEventTapIsEnabled(tap)) CGEventTapEnable(tap,true);
 }

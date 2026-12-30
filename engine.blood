@@ -83,14 +83,18 @@ priv fn gap(text: [u8], end: u64) -> bool {
     ((first == 226 || first == 227) && middle == 128) || (first == 239 && middle == 187 && last == 191) || (first == 239 && middle == 191 && last == 188)
 }
 
+// A trigger only counts at the start or after a gap, so "http://" and "10:30" are left alone.
+priv fn fresh(text: [u8], offset: u64) -> bool {
+    if offset == 0 { return true }
+    let before = text[offset - 1]
+    if word(before) || before == 58 || before == 47 { return false }
+    before < 128 || gap(text, offset)
+}
+
 pub fn matches(prefix: [u8], key: [u8]) -> bool {
     if !valid_trigger(key) || prefix.len() < key.len() { return false }
     let offset = prefix.len() - key.len()
-    if offset > 0 {
-        let before = prefix[offset - 1]
-        if word(before) || before == 58 || before == 47 { return false }
-        if before >= 128 && !gap(prefix, offset) { return false }
-    }
+    if !fresh(prefix, offset) { return false }
     for i in 0..key.len() {
         if prefix[offset + i] != key[i] { return false }
     }

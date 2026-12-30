@@ -20,7 +20,10 @@ pub fn typed(mut line: Typing, key: u64, flags: u64, chars: [u8], triggers: [u8]
     press(mut line, key, flags, chars, triggers)
 }
 
-// Returns which trigger was just completed, counting from 1, or 0. The key that completes it hasn't reached the app yet,
+const EMOJI_SLOT: u64 = 0xFFFFFFFF // Mac/Typing.h knows it too.
+
+// Returns which trigger was just completed, counting from 1, or 0. For an emoji such as :tada: it returns EMOJI_SLOT and
+// leaves the emoji in `text`. The key that completes it hasn't reached the app yet,
 // so `erase` is how many characters before it have to go.
 priv fn press(mut line: Typing, key: u64, flags: u64, chars: [u8], triggers: [u8]) -> u64 {
     let option = flags & 0x80000 != 0
@@ -54,7 +57,19 @@ priv fn press(mut line: Typing, key: u64, flags: u64, chars: [u8], triggers: [u8
         start = i + 1
         slot += 1
     }
-    0
+    if chars[0] == 58 && finish_emoji(mut line) { EMOJI_SLOT } else { 0 }
+}
+
+priv fn finish_emoji(mut line: Typing) -> bool {
+    let end = line.len - 1
+    let start = end
+    while start > 0 && line.text[start - 1] != 58 { start -= 1 }
+    if start == 0 || !fresh(line.text[0..line.len], start - 1) { return false }
+    let .Some((from, to)) = find_emoji(EMOJI, line.text[start..end]) else { return false }
+    line.erase = line.len - start
+    line.len = to - from
+    for i in from..to { line.text[i - from] = EMOJI.byte(i) }
+    true
 }
 
 priv fn type_out(mut line: Typing, text: str) -> u64 {
@@ -75,6 +90,22 @@ test "a trigger expands as soon as its last key is pressed" {
     assert line.len == 0 && line.erase == 8
     assert type_out(mut line, "See :sig_2 and :br") == 31
     assert type_out(mut line, "host:br http://a:br ::br") == 0
+}
+
+test "a name between colons becomes its emoji" {
+    let line = blank()
+    assert type_out(mut line, "Shipped :tada") == 0
+    assert press(mut line, 0, 0, ":", "") == EMOJI_SLOT
+    assert line.erase == 5 && std.bytes.to_str(line.text[0..line.len])? == "🎉"
+    line.len = 0
+    assert type_out(mut line, ":+1") == 0
+    assert press(mut line, 0, 0, ":", "") == EMOJI_SLOT
+    assert line.erase == 3
+    for text in [":nothing_like_it", "at 10:30", "host:tada", ":", "::tada", "tada"] {
+        line.len = 0
+        assert type_out(mut line, text) == 0
+        assert press(mut line, 0, 0, ":", "") == 0
+    }
 }
 
 test "corrections count, and anything that moves the caret starts over" {
