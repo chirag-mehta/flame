@@ -56,11 +56,12 @@ With snippets configured and permission granted, a global key monitor checks up 
 
 ```sh
 flame snippet set :linkedin 'https://www.linkedin.com/in/your-handle/'
+flame snippet set-stdin :signature < signature.txt
 flame snippet list
 flame snippet remove :linkedin
 ```
 
-The [agent skill](skills/flame/SKILL.md) lets a local AI app call these commands. Keys are case sensitive, trigger immediately, and cannot be prefixes of other keys. List prints only keys.
+The [agent skill](skills/flame/SKILL.md) lets a local AI app call these commands. Keys are case sensitive, trigger immediately, and cannot be prefixes of other keys. List prints only keys. Use `set-stdin` for exact file contents, including trailing newlines, without putting the replacement in command arguments.
 
 ## Indexing
 

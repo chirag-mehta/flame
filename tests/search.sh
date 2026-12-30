@@ -12,6 +12,14 @@ for i in {1..40}; do mkdir -p "$fixture/repo/$i/Orchid/Assets"; done
 touch "$studio/Assets/catalog-fixture-79223.sql"
 printf '%s\n' "$fixture/repo" "$studio/Assets" "$fixture/missing" > "$config/roots.txt"
 export HOME="$fixture"
+printf 'First line, café\nSecond line\n' > "$fixture/replacement"
+"$fixture/flame" snippet set-stdin :greeting < "$fixture/replacement"
+test "$("$fixture/flame" snippet list)" = :greeting
+plutil -extract 0.text raw -n "$config/snippets.json" | cmp - "$fixture/replacement"
+if "$fixture/flame" snippet set-stdin :greeting < /dev/null 2>/dev/null; then exit 1; fi
+plutil -extract 0.text raw -n "$config/snippets.json" | cmp - "$fixture/replacement"
+echo "Passed exact stdin snippet import and empty input rejection"
+
 "$fixture/flame" index > "$fixture/scan.json"
 test "$(plutil -extract unavailable.0 raw "$fixture/scan.json")" = "$fixture/missing"
 queries=('orchid assets' 'assets orchid' 'Orchid/Assets' 'orch  ass' 'orchid catalog-fixture-79223.sql')
