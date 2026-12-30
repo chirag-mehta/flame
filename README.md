@@ -73,7 +73,7 @@ Type a trigger at the start of a field or after a space. Flame replaces it as yo
 
 Type `:` and two letters, and a menu opens beside the caret with the snippets and emoji that fit. You don’t need to know a name: `:laugh`, `:thanks` and `:ship` all find something. Use the arrow keys to choose, Return or Tab to insert and Escape to dismiss. The emoji you use most come first. While the menu is open, those keys don’t reach the app. When nothing fits, there is no menu and Return works as usual.
 
-To place the menu, Flame asks the app where its caret is. Some apps don’t say, so the menu opens by the text field or low in the window instead. Terminals don’t get a menu, because `:wq` is a command there. Slack, Discord, Notion and Linear already open their own. Snippets still expand in all of them, and so do full emoji names such as `:tada:`, which becomes 🎉 at the second colon.
+To place the menu, Flame asks the app where its caret is. Browsers and Electron apps such as Cursor only say where the text box is, so the menu opens there. If an app says nothing, it opens low in the window. Asking wakes the light kind of accessibility in those apps, not the kind that tells them a screen reader is running. Terminals don’t get a menu, because `:wq` is a command there. Slack, Discord, Notion and Linear already open their own. Snippets still expand in all of them, and so do full emoji names such as `:tada:`, which becomes 🎉 at the second colon.
 
 The emoji tab in Flame, one Shift Tab from search, finds them the same way. A snippet expands on its last character, so with a `:cal` snippet you can’t type `:calendar`. Try `:schedule` or use the tab.
 

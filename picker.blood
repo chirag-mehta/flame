@@ -18,7 +18,7 @@ priv fn picker_rows(typed: str, snippets: Vec<Snippet>) -> Vec<ResultRow> needs 
     for item in snippets {
         if suggests(item.key, name) { rows.push(ResultRow { kind: "Snippet", title: item.key.clone(), value: item.text.clone() }) }
     }
-    for row in emoji_rows(name.replace("_", " "), 3) {
+    for row in emoji_rows(name, 3) {
         if rows.len() == 32 { break }
         rows.push(row.clone())
     }

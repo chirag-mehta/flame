@@ -60,21 +60,22 @@ static BOOL believable(CGRect rect, CGRect window) { // Some apps answer with ze
     return rect.size.height >= 6 && rect.size.height <= 90 && (CGRectIsNull(window) || CGRectIntersectsRect(CGRectInset(rect,-1,0),window));
 }
 
-// Asks the app where the caret is, never what the text says. Not on the main thread, because a busy app answers late.
-static Spot findCaret(pid_t app) {
-    CGRect window = windowOf(app), rect = CGRectZero;
-    __block Spot spot = {window,2};
-    AXUIElementRef owner = AXUIElementCreateApplication(app);
-    AXUIElementSetMessagingTimeout(owner,.15);
-    CFTypeRef role = NULL, field = NULL, range = NULL;
-    AXUIElementCopyAttributeValue(owner,kAXRoleAttribute,&role); // Chromium starts describing its pages once this is asked.
-    if (role) CFRelease(role);
-    if (AXUIElementCopyAttributeValue(owner,kAXFocusedUIElementAttribute,&field) || !field) { focusRole = nil; CFRelease(owner); return spot; }
-    AXUIElementRef element = (AXUIElementRef)field;
-    role = NULL;
+static NSString *roleOf(AXUIElementRef element) {
+    CFTypeRef role = NULL;
     AXUIElementCopyAttributeValue(element,kAXRoleAttribute,&role);
-    focusRole = CFBridgingRelease(role);
+    return CFBridgingRelease(role);
+}
+
+// Asks the app where the caret is, never what the text says.
+static Spot measure(AXUIElementRef owner, CGRect window) {
+    CGRect rect = CGRectZero;
+    Spot spot = {window,2};
+    CFTypeRef field = NULL, range = NULL;
+    focusRole = nil;
+    if (AXUIElementCopyAttributeValue(owner,kAXFocusedUIElementAttribute,&field) || !field) return spot;
+    AXUIElementRef element = (AXUIElementRef)field;
     AXUIElementSetMessagingTimeout(element,.15);
+    focusRole = roleOf(element);
     CFRange selected = {0,0};
     if (!AXUIElementCopyAttributeValue(element,kAXSelectedTextRangeAttribute,&range) && range && AXValueGetValue(range,kAXValueTypeCFRange,&selected)) {
         if (boundsOf(element,range,kAXBoundsForRangeParameterizedAttribute,&rect) && believable(rect,window)) spot = (Spot){rect,0};
@@ -86,11 +87,10 @@ static Spot findCaret(pid_t app) {
             CFRelease(before);
         }
     }
-    if (range) CFRelease(range);
-    range = NULL;
-    if (spot.kind && !AXUIElementCopyAttributeValue(element,CFSTR("AXSelectedTextMarkerRange"),&range) && range &&
-        boundsOf(element,range,CFSTR("AXBoundsForTextMarkerRange"),&rect) && believable(rect,window)) spot = (Spot){rect,0};
-    if (range) CFRelease(range);
+    CFTypeRef marked = NULL;
+    if (spot.kind && !AXUIElementCopyAttributeValue(element,CFSTR("AXSelectedTextMarkerRange"),&marked) && marked &&
+        boundsOf(element,marked,CFSTR("AXBoundsForTextMarkerRange"),&rect) && believable(rect,window)) spot = (Spot){rect,0};
+    if (marked) CFRelease(marked);
     if (spot.kind) {
         CFTypeRef origin = NULL, extent = NULL;
         CGRect frame = CGRectZero;
@@ -98,10 +98,40 @@ static Spot findCaret(pid_t app) {
         AXUIElementCopyAttributeValue(element,kAXSizeAttribute,&extent);
         if (origin) { AXValueGetValue(origin,kAXValueTypeCGPoint,&frame.origin); CFRelease(origin); }
         if (extent) { AXValueGetValue(extent,kAXValueTypeCGSize,&frame.size); CFRelease(extent); }
-        if (believable(frame,window)) spot = (Spot){frame,1};
-        else if (frame.size.width > pickerWidth && frame.size.height > pickerTallest && CGRectContainsRect(CGRectInset(window,-2,-2),frame)) spot.line = frame;
+        // Chromium gives a text box but no caret. On a single line, the number of characters says roughly how far along it is.
+        if (range && frame.size.height >= 6 && frame.size.height <= 260 && CGRectIntersectsRect(CGRectInset(frame,-1,0),window)) {
+            CGFloat along = frame.size.height < 48 ? selected.location*7.5 : 0;
+            if (along < frame.size.width) { frame.origin.x += along; frame.size.width -= along; }
+            spot = (Spot){frame,1};
+        } else if (frame.size.width > pickerWidth && frame.size.height > pickerTallest && CGRectContainsRect(CGRectInset(window,-2,-2),frame)) spot.line = frame;
     }
+    if (range) CFRelease(range);
     CFRelease(field);
+    return spot;
+}
+
+// Chromium only describes a page after someone points at it and asks what it is. Voice Control wakes it the same way.
+// This is the light kind of accessibility. The full kind would tell an editor that a screen reader is running.
+static BOOL wakePage(AXUIElementRef owner, CGRect area) {
+    if (CGRectIsNull(area)) return NO;
+    AXUIElementRef page = NULL;
+    if (AXUIElementCopyElementAtPosition(owner,CGRectGetMidX(area),CGRectGetMidY(area),&page) || !page) return NO;
+    BOOL asleep = [roleOf(page) isEqual:@"AXScrollArea"];
+    CFRelease(page);
+    return asleep;
+}
+
+// Only on its own queue. A busy app answers late, and typing must not wait for it.
+static Spot findCaret(pid_t app) {
+    CGRect window = windowOf(app);
+    AXUIElementRef owner = AXUIElementCreateApplication(app);
+    AXUIElementSetMessagingTimeout(owner,.15);
+    roleOf(owner);
+    Spot spot = measure(owner,window);
+    if (spot.kind == 2 && wakePage(owner,spot.line)) for (int turn=0; turn<5 && spot.kind == 2; turn++) {
+        usleep(60000);
+        spot = measure(owner,window);
+    }
     CFRelease(owner);
     return spot;
 }
@@ -111,25 +141,30 @@ static void placePicker(Spot spot) {
     NSRect line = NSMakeRect(spot.line.origin.x,top-CGRectGetMaxY(spot.line),spot.line.size.width,spot.line.size.height);
     if (CGRectIsNull(spot.line)) line = NSScreen.mainScreen.visibleFrame;
     NSRect area = NSScreen.mainScreen.visibleFrame;
-    for (NSScreen *screen in NSScreen.screens) if (NSPointInRect(NSMakePoint(NSMinX(line)+1,NSMidY(line)),screen.frame)) area = screen.visibleFrame;
-    CGFloat x = spot.kind == 2 ? NSMidX(line)-pickerWidth/2 : spot.kind == 1 || NSWidth(line) > 60 ? NSMinX(line) : NSMinX(line)-32;
+    NSPoint middle = NSMakePoint(spot.kind == 2 ? NSMidX(line) : NSMinX(line)+1,NSMidY(line));
+    for (NSScreen *screen in NSScreen.screens) if (NSPointInRect(middle,screen.frame)) area = screen.visibleFrame;
+    CGFloat x = spot.kind == 2 ? NSMidX(line)-pickerWidth/2 : NSMinX(line)-(spot.kind == 1 && NSWidth(line) > 60 ? 0 : 32);
     pickerAbove = spot.kind == 2 || NSMinY(line)-6-pickerTallest < NSMinY(area);
     CGFloat y = spot.kind == 2 ? NSMinY(line)+MIN(140,NSHeight(line)/4) : pickerAbove ? NSMaxY(line)+6 : NSMinY(line)-6;
     if (pickerAbove) y = MIN(y,NSMaxY(area)-pickerTallest);
     pickerCorner = NSMakePoint(round(MAX(NSMinX(area)+8,MIN(x,NSMaxX(area)-pickerWidth-8))),round(y));
 }
 
+static dispatch_queue_t finder(void) {
+    static dispatch_queue_t queue;
+    if (!queue) queue = dispatch_queue_create("Flame.caret",dispatch_queue_attr_make_with_qos_class(NULL,QOS_CLASS_USER_INTERACTIVE,0));
+    return queue;
+}
+
 // The keyboard thread reports each change to the :name being typed. An empty name means there is none any more.
 static void nameChanged(NSString *name, pid_t app) {
-    static dispatch_queue_t finder;
-    if (!finder) finder = dispatch_queue_create("Flame.caret",dispatch_queue_attr_make_with_qos_class(NULL,QOS_CLASS_USER_INTERACTIVE,0));
     BOOL began = name.length && !typedName.length;
     typedName = name;
     if (!began) { if (pickerPlaced) emit(83); if (!name.length) { pickerPlaced = NO; pickerVisit++; } return; }
     NSUInteger visit = ++pickerVisit;
     pickerPlaced = NO;
     if (leftToApp(app)) { pickerSpot = 3; return; }
-    dispatch_async(finder,^{
+    dispatch_async(finder(),^{
         Spot spot = findCaret(app);
         dispatch_async(dispatch_get_main_queue(),^{
             if (visit != pickerVisit || !typedName.length) return;
@@ -200,7 +235,9 @@ void mac_picker_end(uint64_t height) {
 bool mac_picker_click(void) {
     CGEventRef stand = CGEventCreateKeyboardEvent(NULL,0xFF,true);
     os_unfair_lock_lock(&typingLock);
-    BOOL ready = !held && typingLine.shown && typingLine.open && frontApp() == typingApp;
+    // A key typed since the click would make this the wrong row, and the wrong length to delete.
+    BOOL current = [openName isEqual:typedName] && ![events containsObject:@83];
+    BOOL ready = !held && typingLine.shown && typingLine.open && current && frontApp() == typingApp;
     if (ready) pickTicket = holdPick(stand);
     os_unfair_lock_unlock(&typingLock);
     CFRelease(stand);

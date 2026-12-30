@@ -562,11 +562,13 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     }
                     13 => {
                         let items = read_snippets(path) ?? []
-                        let refresh = s.prefs.page == 37 && !s.prefs.editing && Mac.count("preferencesOpen") > 0 && std.json.encode(s.snippets) != std.json.encode(items)
+                        let changed = std.json.encode(s.snippets) != std.json.encode(items)
+                        let refresh = changed && s.prefs.page == 37 && !s.prefs.editing && Mac.count("preferencesOpen") > 0
                         s.snippets = items
                         if refresh { preference_page(s.prefs, s.snippets) }
                         Mac.watch(std.json.encode(s.snippets))
                         if s.visible && s.mode == 2 { update(mut s, true) }
+                        if changed && !s.picker.rows.is_empty() { picker_event(mut s, 83) }
                     }
                     15 => {
                         Mac.history_clear()
