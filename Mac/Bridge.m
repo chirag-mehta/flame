@@ -611,7 +611,7 @@ bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
     if (IS(type,"Unlock History")) { unlockHistory(); return true; }
     if (IS(type,"Access")) { emit(38); return true; }
     if (IS(type,"Settings")) { emit(35); return true; }
-    if (IS(type,"Show Settings")) { [NSApp activateIgnoringOtherApps:YES]; [prefs makeKeyAndOrderFront:nil]; return true; }
+    if (IS(type,"Show Settings")) { [NSApp activateIgnoringOtherApps:YES]; [prefs deminiaturize:nil]; [prefs makeKeyAndOrderFront:nil]; return true; }
     if (IS(type,"Edit Snippet…") || IS(type,"Delete Snippet…")) {
         pickedSnippet = value;
         emit(IS(type,"Edit Snippet…") ? 52 : 51);

@@ -252,8 +252,9 @@ static NSURL *privacyPane(BOOL disk) {
                 case kVK_ANSI_W: [self performClose:nil]; return;
                 case kVK_ANSI_N: if (!self.trigger) emit(48); return;
                 case kVK_Delete:
-                    if (!self.filter) break;
-                    if (self.matches.count) { pickedSnippet = self.matches[self.cursor].identifier; emit(51); }
+                    if (!self.filter || !self.matches.count) break; // With nothing to delete, it clears the search.
+                    pickedSnippet = self.matches[self.cursor].identifier;
+                    emit(51);
                     return;
                 case kVK_Return: case kVK_ANSI_S: if (self.trigger) emit(49); return;
                 case kVK_ANSI_A: [NSApp sendAction:@selector(selectAll:) to:nil from:self]; return;

@@ -200,7 +200,11 @@ static void key(NSWindow *window, unsigned short code, NSEventModifierFlags flag
 
 // Answers the "Delete …?" question with one key. Settings stays off screen and invisible.
 static bool confirmWith(unichar key, unsigned short code) {
-    [NSRunLoop.currentRunLoop addTimer:[NSTimer timerWithTimeInterval:.2 repeats:NO block:^(NSTimer *timer) {
+    double started = CACurrentMediaTime();
+    [NSRunLoop.currentRunLoop addTimer:[NSTimer timerWithTimeInterval:.2 repeats:YES block:^(NSTimer *timer) {
+        assert(CACurrentMediaTime()-started < 5); // Fail instead of waiting forever for an answer.
+        if (!prefs.attachedSheet) return;
+        if (key != '\r' || prefs.attachedSheet.defaultButtonCell) [timer invalidate];
         NSString *text = [NSString stringWithCharacters:&key length:1];
         [prefs.attachedSheet sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0
             windowNumber:prefs.attachedSheet.windowNumber context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:code]];

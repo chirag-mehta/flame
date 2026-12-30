@@ -221,8 +221,20 @@ priv fn search(mut s: State) needs { Mac } {
     }
 }
 
+// Two snippets can insert the same text, so only the trigger tells them apart.
+priv fn identity(row: ResultRow) -> str {
+    if row.kind == "Snippet" { row.title.clone() } else { row.value.clone() }
+}
+
+test "snippets with the same text keep their own place in the list" {
+    let one = ResultRow { kind: "Snippet", title: ":one", value: "Same" }
+    let two = ResultRow { kind: "Snippet", title: ":two", value: "Same" }
+    assert identity(one) != identity(two)
+    assert identity(ResultRow { kind: "File", title: "a", value: "/a" }) == "/a"
+}
+
 priv fn update(mut s: State, preserve: bool) needs { Mac } {
-    let old = if preserve && (s.navigated || s.mode != 0) && s.cursor < s.rows.len() { s.rows[s.cursor].value.clone() } else { "" }
+    let old = if preserve && (s.navigated || s.mode != 0) && s.cursor < s.rows.len() { identity(s.rows[s.cursor]) } else { "" }
     s.rows.clear()
     s.cursor = 0
     if s.mode == 0 {
@@ -242,7 +254,7 @@ priv fn update(mut s: State, preserve: bool) needs { Mac } {
     }
     if !old.is_empty() {
         for i in 0..s.rows.len() {
-            if s.rows[i].value == old { s.cursor = i; break }
+            if identity(s.rows[i]) == old { s.cursor = i; break }
         }
     }
     s.offset = scroll(s.cursor, s.offset, s.rows.len())
