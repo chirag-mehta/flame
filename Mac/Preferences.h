@@ -6,6 +6,8 @@
 @property NSArray<NSDictionary *> *items;
 @property NSScrollView *list;
 @property NSSearchField *filter;
+@property NSMutableArray<NSButton *> *matches;
+@property NSInteger cursor;
 @property NSString *savedTrigger;
 @property NSString *savedReplacement;
 @property BOOL accessPage;
@@ -150,6 +152,7 @@ static NSURL *privacyPane(BOOL disk) {
     self.replacement = nil;
     self.items = nil;
     self.filter = nil;
+    self.matches = nil;
     self.list = nil;
     self.contentView = [Canvas new];
     emit(54);
@@ -211,6 +214,14 @@ static NSURL *privacyPane(BOOL disk) {
     if (tag == 52) self.selectedTrigger = sender.identifier;
     emit((int)tag);
 }
+- (void)selectMatch:(NSInteger)index {
+    if (!self.matches.count) return;
+    self.matches[self.cursor].layer.backgroundColor = nil;
+    self.cursor = (index + self.matches.count) % self.matches.count;
+    NSButton *current = self.matches[self.cursor];
+    current.layer.backgroundColor = [accent colorWithAlphaComponent:.23].CGColor;
+    [current scrollRectToVisible:current.bounds];
+}
 - (void)sendEvent:(NSEvent *)event {
     if (event.type == NSEventTypeLeftMouseDown && recording >= 0) finishRecording(@"");
     if (event.type == NSEventTypeFlagsChanged && recording >= 0) {
@@ -218,12 +229,37 @@ static NSURL *privacyPane(BOOL disk) {
     }
     if (event.type == NSEventTypeKeyDown && !self.attachedSheet) {
         if (recording >= 0) { recordShortcut(event); return; }
+        if ([self.firstResponder isKindOfClass:NSTextView.class] && [(NSTextView *)self.firstResponder hasMarkedText]) { [super sendEvent:event]; return; }
+        BOOL enter = event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter;
+        BOOL plain = !(event.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption|NSEventModifierFlagShift));
+        if (plain && self.filter && self.firstResponder == self.filter.currentEditor) {
+            if (event.keyCode == kVK_DownArrow || event.keyCode == kVK_UpArrow) {
+                [self selectMatch:self.cursor + (event.keyCode == kVK_DownArrow ? 1 : -1)];
+                return;
+            }
+            if (enter) {
+                if (self.matches.count) [self handle:self.matches[self.cursor]];
+                return;
+            }
+        }
+        if (plain && enter && self.intro) {
+            NSButton *action = [self.contentView viewWithTag:43] ?: [self.contentView viewWithTag:36] ?: [self.contentView viewWithTag:73];
+            [action performClick:nil];
+            return;
+        }
+        if (plain && enter && self.accessPage && !AXIsProcessTrusted() && ![self.firstResponder isKindOfClass:NSButton.class]) {
+            [(NSButton *)[self.contentView viewWithTag:45] performClick:nil];
+            return;
+        }
         if (event.keyCode == kVK_Escape) {
             if (self.trigger) { if ([self canDiscard]) emit(50); } else [self performClose:nil];
             return;
         }
         if (event.modifierFlags & NSEventModifierFlagCommand) {
             switch (event.keyCode) {
+                case kVK_ANSI_1: case kVK_ANSI_2: case kVK_ANSI_3:
+                    if (!self.trigger && !self.intro) emit(event.keyCode == kVK_ANSI_1 ? 36 : event.keyCode == kVK_ANSI_2 ? 37 : 38);
+                    return;
                 case kVK_ANSI_W: [self performClose:nil]; return;
                 case kVK_ANSI_N: if (!self.trigger) emit(48); return;
                 case kVK_Return: case kVK_ANSI_S: if (self.trigger) emit(49); return;
@@ -238,6 +274,8 @@ static NSURL *privacyPane(BOOL disk) {
     [super sendEvent:event];
 }
 - (void)filterList:(id)sender {
+    self.matches = [NSMutableArray new];
+    self.cursor = 0;
     NSString *query = self.filter.stringValue;
     CGFloat width = self.list.contentSize.width, y = 0;
     Canvas *rows = [[Canvas alloc] initWithFrame:self.list.contentView.bounds];
@@ -256,6 +294,8 @@ static NSURL *privacyPane(BOOL disk) {
         NSButton *button = prefButton(rows,@"",NSMakeRect(0,y,width,48),52);
         button.bordered = NO;
         button.identifier = key;
+        button.wantsLayer = YES;
+        [self.matches addObject:button];
         button.accessibilityLabel = [@"Edit " stringByAppendingString:key];
         button.toolTip = key;
         y += 48;
@@ -263,6 +303,7 @@ static NSURL *privacyPane(BOOL disk) {
     if (!y) prefLabel(rows,@"No snippets match",NSMakeRect(16,14,380,24),14,NSFontWeightRegular,ash());
     rows.frame = NSMakeRect(0,0,width,MAX(y,self.list.contentSize.height));
     self.list.documentView = rows;
+    [self selectMatch:0];
 }
 @end
 
@@ -297,6 +338,7 @@ void mac_preferences(uint64_t page, bool editing) {
     prefs.items = nil;
     prefs.list = nil;
     prefs.filter = nil;
+    prefs.matches = nil;
     prefs.accessPage = page == 38;
     prefs.contentView = [[Canvas alloc] initWithFrame:frame];
 }
@@ -440,6 +482,7 @@ void mac_widget(SLICE(role),uint64_t tag,SLICE(t),uint64_t x,uint64_t y,uint64_t
             [NSApp activateIgnoringOtherApps:YES];
             [prefs makeKeyAndOrderFront:nil];
         }
+        if (prefs.filter) [prefs makeFirstResponder:prefs.filter];
         if (prefs.trigger && prefs.savedTrigger.length) {
             [prefs makeFirstResponder:prefs.replacement];
             prefs.replacement.selectedRange = NSMakeRange(prefs.replacement.string.length,0);

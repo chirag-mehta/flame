@@ -1,5 +1,20 @@
-#import "../Mac/Bridge.m"
+#import <Cocoa/Cocoa.h>
+#import <Carbon/Carbon.h>
 #include <assert.h>
+
+static int pasteEvents;
+static pid_t pastePID;
+static void capturePaste(pid_t pid, CGEventRef event) {
+    assert(pid == pastePID);
+    assert(CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode) == kVK_ANSI_V);
+    assert(CGEventGetFlags(event) == kCGEventFlagMaskCommand);
+    assert(CGEventGetType(event) == (pasteEvents ? kCGEventKeyUp : kCGEventKeyDown));
+    pasteEvents++;
+}
+
+#define CGEventPostToPid capturePaste
+#import "../Mac/Bridge.m"
+#undef CGEventPostToPid
 
 #import "history.m"
 
@@ -46,6 +61,58 @@ static void verifyDrawing(void) {
     puts("Drawing: duplicate path emphasis and thumbnail lifetime passed");
 }
 
+static void key(NSWindow *window, unsigned short code, NSEventModifierFlags flags) {
+    [window sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags
+        timestamp:0 windowNumber:window.windowNumber context:nil characters:@"\r" charactersIgnoringModifiers:@"\r"
+        isARepeat:NO keyCode:code]];
+}
+
+static void verifyKeyboard(void) {
+    for (NSNumber *code in @[@(kVK_Return), @(kVK_ANSI_KeypadEnter)]) {
+        key(panel, code.intValue, 0);
+        key(panel, code.intValue, NSEventModifierFlagCommand);
+        key(panel, code.intValue, NSEventModifierFlagOption);
+        key(panel, code.intValue, NSEventModifierFlagShift);
+    }
+    key(panel, kVK_ANSI_C, NSEventModifierFlagCommand);
+    key(panel, kVK_Escape, 0);
+    assert(([events isEqual:@[@8,@18,@9,@26,@8,@18,@9,@26,@74,@28]]));
+    [events removeAllObjects];
+    mac_preferences(37,false);
+    listWidget(@"[{\"key\":\":one\",\"text\":\"First\"},{\"key\":\":two\",\"text\":\"Second\"}]",NSMakeRect(32,96,616,334));
+    assert(prefs.matches.count == 2 && prefs.cursor == 0);
+    [prefs selectMatch:-1];
+    assert(prefs.cursor == 1);
+    [prefs handle:prefs.matches[prefs.cursor]];
+    assert([prefs.selectedTrigger isEqual:@":two"] && [events.lastObject intValue] == 52);
+    prefs.filter.stringValue = @"First";
+    [prefs filterList:nil];
+    assert(prefs.matches.count == 1 && prefs.cursor == 0);
+    [events removeAllObjects];
+    key(prefs,kVK_ANSI_3,NSEventModifierFlagCommand);
+    assert([events.lastObject intValue] == 38);
+    [events removeAllObjects];
+    puts("Keyboard: Return and keypad, Finder, web, plain text, copy, Escape and snippet navigation passed");
+}
+
+static void verifyPaste(void) {
+    NSPasteboard *pb = [NSPasteboard pasteboardWithUniqueName];
+    [pb setString:@"Sample" forType:NSPasteboardTypeString];
+    NSRunningApplication *destination = NSWorkspace.sharedWorkspace.frontmostApplication;
+    pastePID = destination.processIdentifier;
+    assert(destination.active);
+    pasteWhenReady(destination,pb,pb.changeCount,1);
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.06]];
+    assert(pasteEvents == 2);
+    pasteWhenReady(destination,pb,pb.changeCount,1);
+    [pb clearContents];
+    pasteWhenReady(NSRunningApplication.currentApplication,pb,pb.changeCount,1);
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.06]];
+    assert(pasteEvents == 2);
+    [pb releaseGlobally];
+    puts("Paste: captured Command-V for original app only, cancelled after focus or clipboard change");
+}
+
 static void verifyPreferences(void) {
     assert([bindingName(defaultBinding(0)) isEqual:@"⌘Space"]);
     assert([bindingName(defaultBinding(1)) isEqual:@"⌥⌘C"]);
@@ -66,6 +133,8 @@ static void verifyPreferences(void) {
     [panel sendEvent:comma];
     assert([events.lastObject intValue] == 35);
     [events removeAllObjects];
+    verifyKeyboard();
+    verifyPaste();
     mac_preferences(37,true);
     NSString *sample = [@"sample🌻" stringByPaddingToLength:16000 withString:@"x" startingAtIndex:0];
     mac_widget((uint8_t *)"text",4,0,(uint8_t *)sample.UTF8String,strlen(sample.UTF8String),0,0,460,130);

@@ -37,12 +37,12 @@ priv fn draw(s: State) needs { Mac } {
         Mac.label("Expecting a file? Flame can search a folder you choose.", 70, 148, 460, 13, "quiet")
         let _add = Mac.hint(29, "Add folder", "⇧⌘F", 696, 146, "")
     }
-    draw_footer(s, split)
+    draw_footer(s)
     Mac.finish()
 }
 
 priv fn draw_header(s: State) needs { Mac } {
-    let prompt = match s.mode { 0 => "Search apps, files, or the web", 1 => "Find something you copied", _ => "Find a snippet" }
+    let prompt = match s.mode { 0 => "Search apps, files, or the web", 1 => "Search clipboard", _ => "Find a snippet" }
     let size: u64 = if browsing(s) { 20 } else { 26 }
     Mac.frame(prompt, 68, 16, 504, 48, size)
     Mac.mark(22, 22, 36, s.waiting)
@@ -71,7 +71,7 @@ priv fn draw_row(s: State, i: u64, edge: u64) needs { Mac } {
 
     let left: u64 = if row.kind == "Snippet" { 24 } else { 70 }
     let right: u64 = if wide { 696 } else { 306 }
-    let verbs: u64 = if !wide { 36 } else if row.kind == "Folder" { 172 } else { 104 }
+    let verbs: u64 = if s.command { 52 } else { 8 }
     let width = right - left - verbs
     if detail.is_empty() {
         Mac.label(row.title, left, y + 14, width, 16, "title$heat")
@@ -83,20 +83,13 @@ priv fn draw_row(s: State, i: u64, edge: u64) needs { Mac } {
 
     if s.command {
         let _number = Mac.hint(100 + pos, "", "⌘${pos + 1}", right, y + 13, heat)
-    } else if hot && !wide {
-        let _return = Mac.hint(0, "", "↵", right, y + 13, heat)
-    } else if hot {
-        let used = Mac.hint(8, verb(row.kind), "↵", right, y + 13, heat)
-        if row.kind == "Folder" { let _browse = Mac.hint(32, "Browse", "→", right - used - 14, y + 13, heat) }
-    } else {
-        Mac.label("${pos + 1}", right - 20, y + 15, 20, 12, "dim right")
     }
 }
 
 priv fn verb(kind: str) -> str needs { Mac } {
     match kind {
         "Google" => "Search"
-        "Clipboard" | "Snippet" => if Mac.count("trusted") == 1 { "Paste" } else { "Copy" }
+        "Clipboard" | "Snippet" => if Mac.count("canPaste") == 1 { "Paste" } else { "Copy" }
         _ => "Open"
     }
 }
@@ -144,12 +137,6 @@ priv fn age(seconds: u64) -> str {
     "${seconds / 86400} days ago"
 }
 
-priv fn byte_size(bytes: u64) -> str {
-    if bytes < 1000 { return "$bytes bytes" }
-    if bytes < 1000000 { return "${bytes / 1000} KB" }
-    "${bytes / 1000000}.${bytes / 100000 % 10} MB"
-}
-
 priv fn draw_side(s: State) needs { Mac } {
     let row = s.rows[s.cursor]
     if inspecting(s) {
@@ -158,13 +145,7 @@ priv fn draw_side(s: State) needs { Mac } {
         Mac.inspect(row.value, 336, 142, 368, 310)
         return
     }
-    let about = if Mac.count("trusted") == 1 { "Type ${row.title} in most apps to insert this" } else { "Auto-expansion is off. Return copies this snippet." }
-    if find_clip(s.clips, row.clip) is .Some(clip) {
-        let size = byte_size(clip.size)
-        about = "${clip.kind}  ·  $size"
-    }
-    Mac.label(about, 340, 92, 356, 12, "quiet")
-    Mac.preview(row.clip, row.value, 340, 118, 366, 334)
+    Mac.preview(row.clip, row.value, 340, 98, 366, 350)
 }
 
 priv fn draw_blank(s: State) needs { Mac } {
@@ -218,10 +199,10 @@ priv fn draw_blank(s: State) needs { Mac } {
     Mac.symbol(symbol, 320, 180, 80, 56, 36, "dim")
     Mac.label(title, 60, 246, 600, 17, "center strong")
     Mac.label(hint, 60, 274, 600, 13, "center quiet")
-    if s.mode == 2 { let _new = Mac.hint(48, "", "New Snippet", 360, 308, "center") }
+    if s.mode == 2 { let _new = Mac.hint(48, "New snippet", "⌘N", 360, 308, "center") }
 }
 
-priv fn draw_footer(s: State, split: bool) needs { Mac } {
+priv fn draw_footer(s: State) needs { Mac } {
     Mac.shape("deep", 0, 464, 720, 44)
     let right: u64 = 696
     if s.cursor < s.rows.len() {
@@ -231,7 +212,8 @@ priv fn draw_footer(s: State, split: bool) needs { Mac } {
             draw_shortcuts(row.kind, right, can_google(s))
             return
         }
-        if split { right -= Mac.hint(8, verb(row.kind), "↵", right, 475, "") + 18 }
+        right -= Mac.hint(8, verb(row.kind), "↵", right, 475, "") + 18
+        if row.kind == "Folder" { right -= Mac.hint(32, "Browse", "→", right, 475, "") + 18 }
         if find_clip(s.clips, row.clip) is .Some(clip) {
             if clip.kind == "Rich text" { right -= Mac.hint(26, "Plain text", "⇧↵", right, 475, "") + 18 }
         }
@@ -242,20 +224,25 @@ priv fn draw_footer(s: State, split: bool) needs { Mac } {
             right -= 108
         }
     } else if s.waiting && can_google(s) {
-        right -= Mac.hint(9, "Search Google now", "⌘↵", right, 475, "") + 18
+        right -= Mac.hint(9, "Search Google now", "⌥↵", right, 475, "") + 18
     }
     draw_place(s, right - 24)
 }
 
 priv fn draw_shortcuts(kind: str, right: u64, web: bool) needs { Mac } {
     let x = right
-    if kind == "File" || kind == "Folder" || kind == "Application" {
-        x -= Mac.hint(18, "Reveal", "⌘R", x, 475, "") + 18
+    let finder = actions(kind).contains("Reveal in Finder")
+    if finder {
+        x -= Mac.hint(18, "Show in Finder", "⌘↵", x, 475, "") + 18
         x -= Mac.hint(25, "Copy path", "⇧⌘C", x, 475, "") + 18
     }
     if kind == "File" { x -= Mac.hint(24, "Preview", "⌘Y", x, 475, "") + 18 }
     x -= Mac.hint(35, "Settings", "⌘,", x, 475, "") + 18
-    if web { let _google = Mac.hint(9, "Google", "⌘↵", x, 475, "") }
+    if kind == "Clipboard" || kind == "Snippet" {
+        x -= Mac.hint(74, "Copy only", "⌘C", x, 475, "") + 18
+    }
+    if kind == "Snippet" { x -= Mac.hint(75, "New snippet", "⌘N", x, 475, "") + 18 }
+    if web && !finder { let _google = Mac.hint(9, "Google", "⌥↵", x, 475, "") }
 }
 
 priv fn draw_place(s: State, width: u64) needs { Mac } {
@@ -281,10 +268,17 @@ priv fn draw_place(s: State, width: u64) needs { Mac } {
                 return
             }
         }
-        if !s.rows.is_empty() && Mac.count("trusted") == 0 {
-            let setup = if s.mode == 2 { "Turn on snippet expansion…" } else { "Turn on automatic paste…" }
-            let _allow = Mac.hint(38, setup, "", 24, 475, "left quiet")
+        if !s.rows.is_empty() && Mac.count("canPaste") == 0 {
+            let _allow = Mac.hint(38, "Enable paste…", "⌘,", 24, 475, "left quiet")
         }
+        return
+    }
+    if s.query.is_empty() && Mac.count("searchPending") > 0 {
+        let _setup = Mac.hint(36, "Set up ⌘Space", "", 24, 475, "left")
+        return
+    }
+    if s.query.is_empty() && Mac.count("teachSearch") > 0 {
+        let _keys = Mac.hint(36, "Next time, press", read("binding", 0), 24, 475, "left quiet")
         return
     }
     let answered = !s.query.is_empty() && s.cursor < s.rows.len() && s.rows[s.cursor].kind != "Google"
@@ -297,7 +291,7 @@ priv fn draw_place(s: State, width: u64) needs { Mac } {
 }
 
 priv fn whereabouts(s: State) -> str {
-    if s.query.is_empty() { return "Type ~ to browse your files" }
+    if s.query.is_empty() { return "" }
     if s.cursor >= s.rows.len() { return "" }
     let row = s.rows[s.cursor]
     match row.kind {
@@ -308,13 +302,10 @@ priv fn whereabouts(s: State) -> str {
     }
 }
 
-test "clip times and sizes change units at the expected boundaries" {
+test "clip times change units at the expected boundaries" {
     assert age(59) == "Just now"
     assert age(60) == "1 min ago"
     assert age(3600) == "1 hr ago"
     assert age(86400) == "1 day ago"
     assert age(2591999) == "29 days ago"
-    assert byte_size(123) == "123 bytes"
-    assert byte_size(2000) == "2 KB"
-    assert byte_size(1740000) == "1.7 MB"
 }

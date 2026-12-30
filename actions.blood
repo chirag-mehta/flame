@@ -1,7 +1,7 @@
 namespace flame
 
-priv fn actions(row: ResultRow) -> str {
-    match row.kind {
+priv fn actions(kind: str) -> str {
+    match kind {
         "File" => "Open\nPreview\nReveal in Finder\n\nCopy Path\nCopy File"
         "Folder" => "Browse Folder\nOpen\nReveal in Finder\n\nCopy Path"
         "Application" => "Open\nReveal in Finder\n\nCopy Path"
@@ -14,7 +14,7 @@ priv fn actions(row: ResultRow) -> str {
 priv fn run_action(mut s: State, action: str) needs { Mac } {
     if s.cursor >= s.rows.len() { return }
     let row = s.rows[s.cursor].clone()
-    if !actions(row).split("\n").contains(action) { return }
+    if !actions(row.kind).split("\n").contains(action) { return }
     match action {
         "Browse Folder" => enter_folder(mut s)
         "Preview" => {
@@ -31,7 +31,7 @@ priv fn run_action(mut s: State, action: str) needs { Mac } {
             s.clips = kept
             update(mut s, false)
         }
-        "Open" | "Use Clipboard Item" | "Use Snippet" => choose(mut s, false)
+        "Open" | "Use Clipboard Item" | "Use Snippet" => choose(mut s)
         _ => {
             if Mac.run(action, row.value, row.clip) { hide(mut s) }
         }
@@ -40,7 +40,7 @@ priv fn run_action(mut s: State, action: str) needs { Mac } {
 
 priv fn menu(mut s: State) needs { Mac } {
     if s.cursor >= s.rows.len() { return }
-    let items = actions(s.rows[s.cursor])
+    let items = actions(s.rows[s.cursor].kind)
     let options = items.split("\n")
     let pos = s.cursor - std.num.min(s.cursor, s.offset)
     let right: u64 = if split_view(s) { 306 } else { 696 }
@@ -49,10 +49,23 @@ priv fn menu(mut s: State) needs { Mac } {
 }
 
 test "file and clipboard actions stay separate" {
-    let file = ResultRow { kind: "File", title: "notes", value: "/tmp/notes" }
-    let clip = ResultRow { kind: "Clipboard", title: "text", value: "1", clip: 1 }
-    assert actions(file).contains("Preview")
-    assert !actions(clip).contains("Copy Path")
-    assert actions(clip).contains("Remove from History")
-    assert !actions(file).contains("Remove from History")
+    assert actions("File").contains("Preview")
+    assert !actions("Clipboard").contains("Copy Path")
+    assert actions("Clipboard").contains("Remove from History")
+    assert !actions("File").contains("Remove from History")
+}
+
+
+test "Finder and copy-only actions apply to the right selections" {
+    for kind in ["File", "Folder", "Application"] {
+        assert actions(kind).contains("Reveal in Finder")
+        assert !actions(kind).contains("Copy Only")
+    }
+    for kind in ["Clipboard", "Snippet"] {
+        assert !actions(kind).contains("Reveal in Finder")
+        assert actions(kind).contains("Copy Only")
+    }
+    for kind in ["Google", "Setting", "Preferences"] {
+        assert !actions(kind).contains("Reveal in Finder")
+    }
 }

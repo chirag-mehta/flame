@@ -37,7 +37,6 @@ extern service Mac {
     fn history_next() -> u64 = "mac_history_next"
     fn history_clear() = "mac_history_clear"
     fn history_finish() = "mac_history_finish"
-    fn clip_size(index: u64) -> u64 = "mac_clip_size"
     fn discard(index: u64) = "mac_discard"
 }
 
@@ -58,7 +57,6 @@ priv struct ResultRow {
 
 priv struct Clip {
     id: u64
-    size: u64
     created: u64
     title: str
     kind: str
@@ -137,6 +135,7 @@ priv struct State {
     browser: Browser = Browser {}
     home: str = ""
     mode: u64 = 0
+    trigger_search: bool = false
     visible: bool = false
     waiting: bool = false
     paused: bool = false
@@ -243,6 +242,28 @@ priv fn merge_files(mut s: State) needs { Mac } {
     s.waiting = Mac.count("waiting") > 0
 }
 
+priv fn follow_trigger(mut s: State) {
+    if s.mode == 0 && s.raw.starts_with(":") {
+        s.trigger_search = true
+        s.mode = 2
+    } else if s.trigger_search && !s.raw.starts_with(":") {
+        s.trigger_search = false
+        s.mode = 0
+    }
+}
+
+test "a colon opens snippets locally until removed" {
+    let s = State { catalog: Catalog {}, raw: ":link" }
+    follow_trigger(mut s)
+    assert s.mode == 2 && !can_google(s)
+    s.raw = ""
+    follow_trigger(mut s)
+    assert s.mode == 0
+    s.mode = 2
+    follow_trigger(mut s)
+    assert s.mode == 2
+}
+
 priv fn edit(mut s: State) needs { Mac } {
     s.preview = false
     s.navigated = false
@@ -251,6 +272,7 @@ priv fn edit(mut s: State) needs { Mac } {
     s.failure = ""
     s.query = read("query", 0)
     s.raw = read("raw", 0)
+    follow_trigger(mut s)
     if s.query == "wi-fi" { s.query = "wifi" }
     let place = if s.mode == 0 { location(s.raw, s.home) } else { Location {} }
     if !place.dir.is_empty() {
@@ -275,6 +297,7 @@ priv fn show(mut s: State, mode: u64) needs { Mac } {
     s.preview = false
     s.visible = true
     s.mode = mode
+    s.trigger_search = false
     s.cursor = 0
     if mode == 0 {
         for i in 0..s.catalog.installed {
@@ -294,17 +317,14 @@ priv fn hide(mut s: State) needs { Mac } {
     Mac.hide()
 }
 
-priv fn choose(mut s: State, web: bool) needs { Mac } {
-    if browsing(s) && web { return }
-    if s.mode == 0 && s.waiting && s.rows.is_empty() && !web {
+priv fn choose(mut s: State) needs { Mac } {
+    if s.mode == 0 && s.waiting && s.rows.is_empty() {
         s.awaiting_enter = true
         draw(s)
         return
     }
     s.awaiting_enter = false
-    if web && s.mode == 0 && !s.raw.is_empty() {
-        if Mac.run("Google", s.raw, 0) { hide(mut s) }
-    } else if s.cursor < s.rows.len() {
+    if s.cursor < s.rows.len() {
         let row = s.rows[s.cursor]
         if row.kind == "Preferences" {
             hide(mut s)
@@ -341,7 +361,7 @@ priv fn wheel(mut s: State, down: bool) needs { Mac } {
 }
 
 priv fn clipboard_entry(id: u64) -> Clip needs { Mac } {
-    Clip { id: id, size: Mac.clip_size(id), created: id / 1000000, title: read("clip", id), kind: read("clipKind", id) }
+    Clip { id: id, created: id / 1000000, title: read("clip", id), kind: read("clipKind", id) }
 }
 
 priv fn remember(mut s: State, restoring: bool) needs { Mac } {
@@ -414,7 +434,11 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     1 | 2 | 3 => {
                         if s.visible && s.mode + 1 == event { hide(mut s) } else { show(mut s, event - 1) }
                     }
-                    35 | 36 | 37 | 38 | 48 | 49 | 50 | 51 | 52 | 53 | 54 => preferences_event(mut s, event, "$home/Library/Application Support/Flame")
+                    35 => {
+                        let access = s.visible && s.mode != 0 && Mac.count("canPaste") == 0
+                        preferences_event(mut s, if access { 38 } else { 35 }, "$home/Library/Application Support/Flame")
+                    }
+                    36 | 37 | 38 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 72 => preferences_event(mut s, event, "$home/Library/Application Support/Flame")
                     23 => show(mut s, 0)
                     4 => hide(mut s)
                     24 => run_action(mut s, "Preview")
@@ -436,7 +460,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                                 let selected = s.browser.restore.clone()
                                 restore_selection(mut s, selected)
                             }
-                            if s.awaiting_enter && !s.waiting { choose(mut s, false) }
+                            if s.awaiting_enter && !s.waiting { choose(mut s) }
                         }
                     }
                     28 => {
@@ -456,7 +480,15 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                             draw(s)
                         }
                     }
-                    8 | 9 => choose(mut s, event == 9)
+                    8 => choose(mut s)
+                    9 => {
+                        s.awaiting_enter = false
+                        if can_google(s) && Mac.run("Google", s.raw, 0) { hide(mut s) }
+                    }
+                    74 => run_action(mut s, "Copy Only")
+                    75 => {
+                        if s.mode == 2 { preferences_event(mut s, 48, "$home/Library/Application Support/Flame") }
+                    }
                     10 => show(mut s, (s.mode + 1) % 3)
                     22 => show(mut s, (s.mode + 2) % 3)
                     19 | 20 | 21 => {
@@ -470,7 +502,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         if !s.visible || s.mode != 0 || browsing(s) { continue }
                         merge_files(mut s)
                         update(mut s, true)
-                        if s.awaiting_enter && !s.waiting { choose(mut s, false) }
+                        if s.awaiting_enter && !s.waiting { choose(mut s) }
                     }
                     12 | 68 => remember(mut s, event == 68)
                     13 => {
@@ -487,7 +519,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         s.clips.clear()
                         if s.visible && s.mode == 1 { update(mut s, false) }
                     }
-                    18 => run_action(mut s, "Reveal in Finder")
+                    18 => {
+                        s.awaiting_enter = false
+                        run_action(mut s, "Reveal in Finder")
+                    }
                     16 => s.paused = !s.paused
                     60 | 61 | 62 => {
                         if s.visible && s.mode + 60 != event { show(mut s, event - 60) }
@@ -497,13 +532,14 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         if s.visible { draw(s) }
                     }
                     65 | 66 => wheel(mut s, event == 66)
+                    71 => { if s.visible { draw(s) } }
                     67 => {
                         if s.visible && s.mode == 1 { draw(s) }
                     }
                     _ => {
                         if event >= 100 && event < 108 {
                             let target = s.offset + event - 100
-                            if target < s.rows.len() { s.cursor = target; choose(mut s, false) }
+                            if target < s.rows.len() { s.cursor = target; choose(mut s) }
                         }
                     }
                 }

@@ -179,6 +179,24 @@ void mac_replace(SLICE(key),SLICE(text)) {
     field = NULL;
 }
 
+static void pasteWhenReady(NSRunningApplication *destination, NSPasteboard *pb, NSInteger version, int attempts) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (panel.visible || destination.terminated || pb.changeCount != version) return;
+        NSRunningApplication *active = NSWorkspace.sharedWorkspace.frontmostApplication;
+        if (active.processIdentifier != destination.processIdentifier || !destination.active) {
+            if (attempts > 1 && active.processIdentifier == NSRunningApplication.currentApplication.processIdentifier)
+                pasteWhenReady(destination, pb, version, attempts - 1);
+            return;
+        }
+        for (int i=0; i<2; i++) {
+            CGEventRef event = CGEventCreateKeyboardEvent(NULL, kVK_ANSI_V, !i);
+            CGEventSetFlags(event, kCGEventFlagMaskCommand);
+            CGEventPostToPid(destination.processIdentifier, event);
+            CFRelease(event);
+        }
+    });
+}
+
 static bool paste(NSString *type, NSString *value, uint64_t index) {
     if (IS(type,"Use Plain Text")) {
         value = clipEntry(index,YES)[@"text"];
@@ -189,18 +207,10 @@ static bool paste(NSString *type, NSString *value, uint64_t index) {
         if (!restore(board(),clipEntry(index,YES))) return false;
     } else {
         [board() clearContents];
-        [board() setString:value forType:NSPasteboardTypeString];
+        if (![board() setString:value forType:NSPasteboardTypeString]) return false;
     }
-    NSInteger version = boardVersion = board().changeCount;
-    NSRunningApplication *previous = target;
-    if (AXIsProcessTrusted()) dispatch_after(dispatch_time(DISPATCH_TIME_NOW,150000000),dispatch_get_main_queue(),^{
-        if (!previous.active || version != board().changeCount) return;
-        for (int i=0;i<2;i++) {
-            CGEventRef event = CGEventCreateKeyboardEvent(NULL,kVK_ANSI_V,!i);
-            CGEventSetFlags(event,kCGEventFlagMaskCommand);
-            CGEventPost(kCGHIDEventTap,event);
-            CFRelease(event);
-        }
-    });
+    boardVersion = board().changeCount;
+    if (target && !target.terminated && CGPreflightPostEventAccess())
+        pasteWhenReady(target, board(), boardVersion, 10);
     return true;
 }

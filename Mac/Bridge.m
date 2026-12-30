@@ -118,7 +118,12 @@ static BOOL scrollList(NSEvent *e) {
             case kVK_Escape: emit(28); return;
             case kVK_UpArrow: emit(6); return;
             case kVK_DownArrow: emit(7); return;
-            case kVK_Return: case kVK_ANSI_KeypadEnter: emit(cmd ? 9 : (e.modifierFlags & NSEventModifierFlagShift) ? 26 : 8); return;
+            case kVK_Return: case kVK_ANSI_KeypadEnter:
+                if (cmd) emit(18);
+                else if (e.modifierFlags & NSEventModifierFlagOption) emit(9);
+                else if (e.modifierFlags & NSEventModifierFlagShift) emit(26);
+                else emit(8);
+                return;
             case kVK_Tab: emit((e.modifierFlags & NSEventModifierFlagShift) ? 22 : 10); return;
         }
         if (cmd) {
@@ -127,10 +132,15 @@ static BOOL scrollList(NSEvent *e) {
                 case kVK_ANSI_Comma: emit(35); return;
                 case kVK_ANSI_F: if (e.modifierFlags & NSEventModifierFlagShift) { emit(29); return; } break;
                 case kVK_ANSI_K: emit(27); return;
+                case kVK_ANSI_N: emit(75); return;
                 case kVK_ANSI_Y: emit(24); return;
                 case kVK_ANSI_R: emit(18); return;
                 case kVK_ANSI_A: [editor selectAll:nil]; return;
-                case kVK_ANSI_C: if (e.modifierFlags & NSEventModifierFlagShift) emit(25); else [editor copy:nil]; return;
+                case kVK_ANSI_C:
+                    if (e.modifierFlags & NSEventModifierFlagShift) emit(25);
+                    else if (editor.selectedRange.length) [editor copy:nil];
+                    else emit(74);
+                    return;
                 case kVK_ANSI_X: [editor cut:nil]; return;
                 case kVK_ANSI_V: [editor paste:nil]; return;
             }
@@ -210,7 +220,7 @@ uint64_t mac_menu(SLICE(items),uint64_t right,uint64_t y) {
     NSMenu *menu = [NSMenu new];
     ActionMenu *handler = [ActionMenu new];
     handler.selected = -1;
-    NSDictionary *shortcuts = @{@"Preview":@"y", @"Reveal in Finder":@"r", @"Copy Path":@"C", @"Use Plain Text":@"\r"};
+    NSDictionary *shortcuts = @{@"Preview":@"y", @"Reveal in Finder":@"\r", @"Copy Only":@"c", @"Copy Path":@"C", @"Use Plain Text":@"\r"};
     NSDictionary *symbols = @{@"Open":@"arrow.up.forward.app", @"Browse Folder":@"chevron.right", @"Preview":@"eye", @"Reveal in Finder":@"folder",
         @"Copy Path":@"link", @"Copy File":@"doc.on.doc", @"Copy Only":@"doc.on.doc", @"Use Plain Text":@"textformat",
         @"Use Clipboard Item":@"arrow.turn.down.left", @"Use Snippet":@"arrow.turn.down.left", @"Remove from History":@"trash"};
@@ -505,6 +515,7 @@ uint64_t mac_count(SLICE(f)) {
     if (IS(key,"files")) return files.count;
     if (IS(key,"waiting")) return lookup != nil;
     if (IS(key,"time")) return NSDate.date.timeIntervalSince1970;
+    if (IS(key,"canPaste")) return CGPreflightPostEventAccess();
     if (IS(key,"trusted")) return AXIsProcessTrusted();
     if (IS(key,"paused")) return paused;
     if (IS(key,"clip")) {
