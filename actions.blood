@@ -30,6 +30,7 @@ priv fn actions(kind: str, running: u64 = 0) -> str {
         "Clipboard" => "Use Clipboard Item\nUse Plain Text\nCopy Only\n\nRemove from History"
         "Snippet" => "Use Snippet\nCopy Only\n\nEdit Snippet…\nDelete Snippet…"
         "Emoji" => "Use Emoji\nCopy Only"
+        "Sum" | "Temperature" | "Time" | "Colour" => "Copy"
         _ => "Open"
     }
 }
@@ -43,7 +44,7 @@ priv fn action(name: str, group: u64) -> Action {
         "Reveal in Finder" => ("folder", "⌘ ↵")
         "Copy Path" => ("link", "⇧ ⌘ C")
         "Copy File" => ("doc.on.doc", "")
-        "Copy Only" => ("doc.on.doc", "⌘ C")
+        "Copy" | "Copy Only" => ("doc.on.doc", "⌘ C")
         "Use Plain Text" => ("textformat", "⇧ ↵")
         "Remove from History" => ("trash", "")
         "Edit Snippet…" => ("pencil", "⌘ E")
@@ -84,7 +85,7 @@ priv fn running(row: ResultRow) -> u64 needs { Mac } {
     if row.kind == "Application" { Mac.count("running ${row.value}") } else { 0 }
 }
 
-priv fn run_action(mut s: State, action: str) needs { Mac } {
+priv fn run_action(mut s: State, action: str) needs { Mac, std.sys.Fs } {
     if s.cursor >= s.rows.len() { return }
     let row = s.rows[s.cursor].clone()
     if !actions(row.kind, running(row)).split("\n").contains(action) { return }
@@ -104,7 +105,7 @@ priv fn run_action(mut s: State, action: str) needs { Mac } {
             s.clips = kept
             update(mut s, false)
         }
-        "Open" | "Use Clipboard Item" | "Use Snippet" | "Use Emoji" => choose(mut s)
+        "Open" | "Use Clipboard Item" | "Use Snippet" | "Use Emoji" | "Copy" => choose(mut s)
         "Edit Snippet…" | "Delete Snippet…" => { let _opening = Mac.run(action, row.title, 0) }
         "Hide" | "Restart" | "Quit" | "Force Quit" => {
             if Mac.run(action, row.value, 0) { hide(mut s); return }
@@ -140,14 +141,14 @@ priv fn close_panel(mut s: State) needs { Mac } {
     Mac.panel_end(0)
 }
 
-priv fn finish_panel(mut s: State, name: str) needs { Mac } {
+priv fn finish_panel(mut s: State, name: str) needs { Mac, std.sys.Fs } {
     let same = s.panel.target == panel_target(s)
     close_panel(mut s)
     if same { run_action(mut s, name) }
 }
 
 // Returns false for an event that the launcher should handle as usual.
-priv fn panel_event(mut s: State, event: u64) -> bool needs { Mac } {
+priv fn panel_event(mut s: State, event: u64) -> bool needs { Mac, std.sys.Fs } {
     let count = s.panel.shown.len()
     if event == 6 || event == 7 {
         if count == 0 { return true }
@@ -235,7 +236,7 @@ test "Finder and copy-only actions apply to the right selections" {
 test "only a running app can be quit, and no two actions share a key" {
     assert !actions("Application").contains("Quit")
     assert actions("Application", 1).contains("Hide") && !actions("Application", 2).contains("Hide")
-    for kind in ["File", "Folder", "Application", "Clipboard", "Snippet", "Emoji"] {
+    for kind in ["File", "Folder", "Application", "Clipboard", "Snippet", "Emoji", "Sum"] {
         let list = listed(actions(kind, 1))
         for i in 0..list.len() {
             assert list[i].symbol != "circle"

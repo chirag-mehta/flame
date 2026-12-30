@@ -87,7 +87,7 @@ priv fn read_folder(mut s: State) needs { Mac } {
     s.browser.entries = std.json.decode<Vec<Child>>(data) ?? []
 }
 
-priv fn enter_folder(mut s: State) needs { Mac } {
+priv fn enter_folder(mut s: State) needs { Mac, std.sys.Fs } {
     if s.mode != 0 || s.cursor >= s.rows.len() || s.rows[s.cursor].kind != "Folder" { return }
     let path = s.rows[s.cursor].value.clone()
     s.browser.trail.push(Step { raw: s.raw.clone(), selected: path.clone(), offset: s.offset })
@@ -95,7 +95,7 @@ priv fn enter_folder(mut s: State) needs { Mac } {
     edit(mut s)
 }
 
-priv fn go_back(mut s: State) needs { Mac } {
+priv fn go_back(mut s: State) needs { Mac, std.sys.Fs } {
     if !browsing(s) { return }
     if !s.browser.trail.is_empty() {
         let step = s.browser.trail.pop() ?? return

@@ -452,6 +452,19 @@ void mac_box(SLICE(style),uint64_t x,uint64_t y,uint64_t width,uint64_t height) 
     v.layer.cornerRadius = IS(look,"chip") ? 9 : IS(look,"thumb") ? 1.5 : IS(look,"thread") ? 1 : 0;
 }
 
+// Red, green, blue and opacity, one byte each.
+void mac_paint(uint64_t colour,uint64_t x,uint64_t y,uint64_t width,uint64_t height,uint64_t round) {
+    NSRect rect = NSMakeRect(x,y,width,height);
+    Shape *v = control(Shape.class,[@"tile paint " stringByAppendingString:at(rect)],rect);
+    v.wantsLayer = YES;
+    // Mixed with the launcher's own black, or a see-through colour would change with the row behind it.
+    v.layer.backgroundColor = [coal() blendedColorWithFraction:(colour & 255)/255.0 ofColor:rgb(colour >> 24 & 255,colour >> 16 & 255,colour >> 8 & 255)].CGColor;
+    v.layer.cornerRadius = round;
+    v.layer.cornerCurve = kCACornerCurveContinuous;
+    v.layer.borderWidth = 1;
+    v.layer.borderColor = [cream() colorWithAlphaComponent:.3].CGColor;
+}
+
 void mac_symbol(SLICE(name),uint64_t x,uint64_t y,uint64_t width,uint64_t height,uint64_t size,SLICE(style)) {
     picture(glyph(STR(name),size),NSMakeRect(x,y,width,height),NSImageScaleNone,ink(STR(style)));
 }

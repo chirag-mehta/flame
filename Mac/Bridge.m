@@ -515,6 +515,7 @@ uint64_t mac_count(SLICE(f)) {
     if (IS(key,"files")) return files.count;
     if (IS(key,"waiting")) return lookup != nil;
     if (IS(key,"time")) return NSDate.date.timeIntervalSince1970;
+    if (IS(key,"clock24")) return ![[NSDateFormatter dateFormatFromTemplate:@"j" options:0 locale:NSLocale.currentLocale] containsString:@"a"];
     if (IS(key,"screenW")) return snapArea.size.width;
     if (IS(key,"screenH")) return snapArea.size.height;
     if (IS(key,"windowW")) return snapFrame.size.width;

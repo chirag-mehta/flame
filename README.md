@@ -52,6 +52,17 @@ Search for an app, a filename or one of the 30 [System Settings panes](settings.
 
 The home list starts with macOS usage and recency estimates. Flame gives each observed app switch 32 points and each successful open through Flame 128 points. The macOS estimate contributes at most 112 points, so four switches or one intentional launch can outrank an app seen only by macOS. Typed searches use their own scoring. Choosing a result teaches Flame to prefer that path for the same query. Successful local choices, including the query and path, and usage counts persist in the app's local preferences. Web searches and clipboard history are not saved there.
 
+### Answers
+
+Type a question and the answer is the first result. Return copies it.
+
+- **Sums:** `20% off 150`, `150 + 10%`, `2(3 + 4)^2`, `sqrt 2`, `150k * 4%`. A date like `2026-08-13` or a phone number stays a search. Put spaces around the minus to subtract.
+- **Temperatures:** `72 F to C`, `20 °C`, `300 K in C`.
+- **Colors:** `#ff6b35`, `rgb(255, 107, 53)`, `hsl(16, 100%, 60%)` or `oklch(55% 0.186 23)` shows the color and the other ways to write it.
+- **Times:** `3pm PST in EST`, `9am London to SF`, `time in Tokyo`. PST means whatever the clocks say on the Pacific coast that day, in summer too. The line under the answer names the city Flame used.
+
+[answers.blood](answers.blood) works all of this out in Blood. It reads the time zone files that macOS keeps up to date.
+
 ## Windows
 
 Type `snap left` or `snap` in Flame, or choose Window in the menu bar. Allow Accessibility to move windows. Drag a window by its title bar to the side for a half, a corner for a quarter, the top to maximize or the bottom for the lower half. Hold Option to skip snapping.

@@ -33,6 +33,7 @@ extern service Mac {
     fn shape(style: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_box"
     fn symbol(name: [u8], x: u64, y: u64, width: u64, height: u64, size: u64, style: [u8]) = "mac_symbol"
     fn button(tag: u64, name: [u8], x: u64, y: u64, width: u64, height: u64, selected: bool) = "mac_button"
+    fn paint(colour: u64, x: u64, y: u64, width: u64, height: u64, round: u64) = "mac_paint"
     fn label(text: [u8], x: u64, y: u64, width: u64, size: u64, style: [u8]) = "mac_label"
     fn hint(tag: u64, word: [u8], key: [u8], anchor: u64, y: u64, style: [u8]) -> u64 = "mac_hint"
     fn row(index: u64, y: u64, width: u64, selected: bool, kind: [u8], path: [u8], clip: u64, title: [u8], detail: [u8]) = "mac_row"
@@ -65,6 +66,7 @@ priv struct ResultRow {
     clip: u64 = 0
     saved: bool = false
     slot: u64 = 0
+    note: str = ""
 }
 
 priv struct Clip {
@@ -168,7 +170,7 @@ priv struct State {
     snippets: Vec<Snippet> = []
 }
 
-priv fn search(mut s: State) needs { Mac } {
+priv fn search(mut s: State) needs { Mac, std.sys.Fs } {
     if browsing(s) {
         s.rows = child_rows(s.browser.entries, s.browser.location, s.query)
         return
@@ -223,6 +225,12 @@ priv fn search(mut s: State) needs { Mac } {
             s.rows.insert(0, windows[i].clone()) ?? break
         }
     }
+    let found = answers(s.query)
+    let next = found.len()
+    while next > 0 {
+        next -= 1
+        s.rows.insert(0, found[next].clone()) ?? break
+    }
     if google(s.query, s.rows.len(), s.waiting) {
         s.rows.push(ResultRow { kind: "Google", title: "Search Google for “${s.raw}”", value: s.raw.clone() })
     }
@@ -240,7 +248,7 @@ test "snippets with the same text keep their own place in the list" {
     assert identity(ResultRow { kind: "File", title: "a", value: "/a" }) == "/a"
 }
 
-priv fn update(mut s: State, preserve: bool) needs { Mac } {
+priv fn update(mut s: State, preserve: bool) needs { Mac, std.sys.Fs } {
     let old = if preserve && (s.navigated || s.mode != 0) && s.cursor < s.rows.len() { identity(s.rows[s.cursor]) } else { "" }
     s.rows.clear()
     s.cursor = 0
@@ -303,7 +311,7 @@ test "a colon opens snippets locally until removed" {
     assert s.mode == 2
 }
 
-priv fn edit(mut s: State, typed: bool = true) needs { Mac } {
+priv fn edit(mut s: State, typed: bool = true) needs { Mac, std.sys.Fs } {
     s.preview = false
     s.navigated = false
     s.awaiting_enter = false
@@ -331,7 +339,7 @@ priv fn edit(mut s: State, typed: bool = true) needs { Mac } {
     update(mut s, false)
 }
 
-priv fn show(mut s: State, mode: u64) needs { Mac } {
+priv fn show(mut s: State, mode: u64) needs { Mac, std.sys.Fs } {
     close_panel(mut s)
     s.browser = Browser {}
     s.preview = false
@@ -378,6 +386,10 @@ priv fn choose(mut s: State) needs { Mac } {
             else { s.failure = "This window can’t move or resize."; draw(s) }
             return
         }
+        if is_answer(row.kind) {
+            if Mac.run("Copy Only", row.value, 0) { hide(mut s) }
+            return
+        }
         if row.kind == "Preferences" {
             hide(mut s)
             let _requested = Mac.run("Settings", "", 0)
@@ -416,7 +428,7 @@ priv fn clipboard_entry(id: u64) -> Clip needs { Mac } {
     Clip { id: id, created: id / 1000000, title: read("clip", id), kind: read("clipKind", id) }
 }
 
-priv fn remember(mut s: State, restoring: bool) needs { Mac } {
+priv fn remember(mut s: State, restoring: bool) needs { Mac, std.sys.Fs } {
     let changed = false
     if restoring {
         loop {
@@ -537,7 +549,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         s.awaiting_enter = false
                         if can_google(s) && Mac.run("Google", s.raw, 0) { hide(mut s) }
                     }
-                    74 => run_action(mut s, "Copy Only")
+                    74 => {
+                        let answer = s.cursor < s.rows.len() && is_answer(s.rows[s.cursor].kind)
+                        run_action(mut s, if answer { "Copy" } else { "Copy Only" })
+                    }
                     80 => run_action(mut s, "Edit Snippet…")
                     81 => run_action(mut s, "Delete Snippet…")
                     75 => {
