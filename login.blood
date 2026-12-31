@@ -31,8 +31,8 @@ priv fn installed(bundle: str, home: str) -> bool {
     folder == "/Applications" || folder == "$home/Applications"
 }
 
-priv fn login_settled(home: str) -> bool needs { Mac } {
-    !installed(said(.Some(Mac.bundle_path(Mac.main_bundle(Mac.bundles())))), home) || Mac.flag(Mac.standard(Mac.defaults()), ns(DECIDED))
+priv fn login_settled() -> bool needs { Mac } {
+    !installed(said(.Some(Mac.bundle_path(Mac.main_bundle(Mac.bundles())))), said(.Some(Mac.home()))) || Mac.flag(Mac.standard(Mac.defaults()), ns(DECIDED))
 }
 
 test "only an installed Flame signs itself up to open at login" {

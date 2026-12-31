@@ -106,11 +106,14 @@ extern service Mac {
 
     fn room(size: u64) -> u64 = "malloc"
     fn put(to: u64, @ptr from: [u64], size: u64) -> u64 = "memcpy"
+    fn let_go(block: u64) = "_Block_release"
     fn address(library: i64, name: std.ffi.CStr) -> u64 = "dlsym"
     @objc_class("NSArray") fn arrays() -> Thing
     @objc("arrayWithObjects:count:") fn array(class: Thing, @ptr things: [Thing], count: u64) -> Thing
     @objc_class("NSDictionary") fn dictionaries() -> Thing
     @objc("release") fn drop(o: Thing)
+    @objc("dictionary") fn dictionary(class: Thing) -> Thing
+    fn home() -> Thing = "NSHomeDirectory"
 
     fn queue(kind: i64, flags: u64) -> u64 = "dispatch_get_global_queue"
     fn start_work(queue: u64, value: u64, work: std.ffi.CFn<fn(u64) -> ()>) = "dispatch_async_f"
@@ -150,7 +153,7 @@ extern service Mac {
     @objc_class("NSImage") fn images() -> Thing
     @objc("imageWithSize:flipped:drawingHandler:") fn drawn_image(class: Thing, move size: Point, flipped: bool, block: u64) -> Thing
     @objc("drawInRect:") fn draw_image(image: Thing, move rect: Rect)
-    @c_symbol("flame_draw_mark") fn mark_drawer() -> std.ffi.CFn<fn(u64) -> bool>
+    @c_symbol("flame_draw_mark") fn mark_drawer() -> std.ffi.CFn<fn(u64, move Rect) -> bool>
     @objc_class("NSBitmapImageRep") fn bitmaps() -> Thing
     @objc("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:")
     fn bitmap(empty: Thing, planes: u64, wide: i64, high: i64, bits: i64, samples: i64, alpha: bool, planar: bool, space: Thing, row: i64, pixel: i64) -> Option<Thing>
@@ -202,9 +205,10 @@ priv fn summon(query: str) needs { Mac } {
 priv fn list(things: Vec<Thing>) -> Thing needs { Mac } { Mac.array(Mac.arrays(), things, things.len()) }
 
 // Some calls want a block, the form Apple gives a function that remembers things. Ours remember nothing, so they hold only
-// what every block starts with: its class, that it lasts forever, the code to run and its own size.
+// what every block starts with: its class, that it is ours to let go of, the code to run and its own size.
+// Whoever keeps one takes its own hold, so let go of it after the call.
 priv fn block(code: u64) -> u64 needs { Mac } {
     let made = Mac.room(48)
-    let _ = Mac.put(made, [Mac.address(-2, c"_NSConcreteGlobalBlock"), 1 << 28, code, made + 32, 0, 32], 48)
+    let _ = Mac.put(made, [Mac.address(-2, c"_NSConcreteMallocBlock"), 1 << 24 | 2, code, made + 32, 0, 32], 48)
     made
 }

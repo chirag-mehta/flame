@@ -458,7 +458,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
             Mac.history_start(oldest_clip(seconds()))
             defer Mac.history_finish()
             defer Mac.unwatch()
-            if !login_settled(home) { let _signed_up = open_at_login(true) }
+            if !login_settled() { let _signed_up = open_at_login(true) }
             let s = State { catalog: load_index(), home: home.clone(), paused: Mac.count("paused") > 0 }
             loop {
                 let event = Mac.event()
