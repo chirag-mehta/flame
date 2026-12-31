@@ -797,8 +797,12 @@ priv fn pairs(all: Vec<(Thing, Thing)>) -> Thing needs { Mac } {
 
 // Apple keeps the names of its settings in variables. This reads one of them.
 priv fn constant(name: std.ffi.CStr) -> Thing needs { Mac } {
+    // Finding one takes macOS a while, and drawing needs many. They never change, so each is kept under its name.
+    let known = Mac.selector(name)
+    if Mac.attached(Mac.strings(), known) is .Some(value) { return value }
     let value: u64 = 0
     let _ = Mac.take(mut value, Mac.address(-2, name), 8)
+    Mac.attach(Mac.strings(), known, .Some(Thing { raw: value }), 1)
     Thing { raw: value }
 }
 
