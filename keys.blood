@@ -97,13 +97,19 @@ priv fn key_took(mut s: State, face: Face, e: Thing) -> bool needs { Mac } {
         125 => 7
         36 | 76 => if command { 18 } else if flags & OPTION != 0 { 9 } else if shift { 26 } else { 8 }
         48 => if shift { 22 } else { 10 } // Tab
-        _ => if command { command_event(code, shift, face, editor) ?? return false } else { return false }
+        _ => if command { command_event(code, shift, face, text_in_use(face.window)) ?? return false } else { return false }
     }
     if event != 0 { deliver(event, 0) }
     true
 }
 
-// 0 if the field took care of it.
+// The search field, or the preview if you selected something there.
+priv fn text_in_use(window: Thing) -> Option<Thing> needs { Mac } {
+    let view = Mac.focused(window) ?? return .None
+    if Mac.is_a(view, Mac.text_views()) { .Some(view) } else { .None }
+}
+
+// 0 if the text took care of it.
 priv fn command_event(code: u16, shift: bool, face: Face, editor: Option<Thing>) -> Option<u64> needs { Mac } {
     let marked = if editor is .Some(view) { Mac.selection(view).size > 0 } else { false }
     let event: u64 = match code {
