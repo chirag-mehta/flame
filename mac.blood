@@ -17,12 +17,22 @@ priv struct Rect { x: f64, y: f64, w: f64, h: f64 }
 @repr(C) @derive(Copy)
 priv struct KeyName { owner: u32, id: u32 }
 
+@repr(C) @derive(Copy)
+priv struct Span { start: u64, size: u64 }
+
 priv const UTF8: u64 = 4
 
 extern service Mac {
     fn menu() -> Option<Thing> = "mac_menu"
     fn launcher() -> Thing = "mac_launcher"
     fn target() -> Option<Thing> = "mac_target"
+    fn forget_target() = "mac_forget_target"
+    fn uses() -> Thing = "mac_uses"
+    fn choices() -> Thing = "mac_choices"
+    fn board_seen() -> i64 = "mac_board_seen"
+    fn saw_board(version: i64) = "mac_saw_board"
+    fn insert_now() = "mac_insert_now"
+    fn clips_note(text: [u8]) = "mac_clips_note"
     fn windows_note(text: [u8]) = "mac_windows_note"
     fn shortcut(slot: u64, keys: [u8], standard: bool, works: bool) = "mac_shortcut"
     fn shortcut_note(text: [u8]) = "mac_shortcut_note"
@@ -49,7 +59,7 @@ extern service Mac {
     fn show() = "mac_show"
     fn hide() = "mac_hide"
     fn query(q: [u8]) -> bool = "mac_query"
-    fn run(kind: [u8], value: [u8], index: u64) -> bool = "mac_run"
+    fn run(kind: [u8], value: [u8]) -> bool = "mac_run"
     fn finish() = "mac_finish"
     fn frame(prompt: [u8], x: u64, y: u64, width: u64, height: u64, size: u64) = "mac_frame"
     fn mark(x: u64, y: u64, size: u64, working: bool) = "mac_mark"
@@ -59,8 +69,9 @@ extern service Mac {
     fn paint(colour: u64, x: u64, y: u64, width: u64, height: u64, round: u64) = "mac_paint"
     fn label(text: [u8], x: u64, y: u64, width: u64, size: u64, style: [u8]) = "mac_label"
     fn hint(tag: u64, word: [u8], key: [u8], anchor: u64, y: u64, style: [u8]) -> u64 = "mac_hint"
-    fn row(index: u64, y: u64, width: u64, selected: bool, kind: [u8], path: [u8], clip: u64, title: [u8], detail: [u8]) = "mac_row"
-    fn preview(index: u64, text: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_preview"
+    fn row(index: u64, y: u64, width: u64, selected: bool, kind: [u8], path: [u8], title: [u8], detail: [u8]) = "mac_row"
+    fn preview(key: [u8], text: Thing, rich: Option<Thing>, image: Option<Thing>, x: u64, y: u64, width: u64, height: u64) = "mac_preview"
+    fn picture(image: Thing, x: u64, y: u64, width: u64, height: u64) = "mac_picture"
     fn picker_begin() = "mac_picker_begin"
     fn picker_end(height: u64) = "mac_picker_end"
     fn picker_click() -> bool = "mac_picker_click"
@@ -68,11 +79,6 @@ extern service Mac {
     fn watch(snippets: [u8]) = "mac_watch"
     fn unwatch() = "mac_unwatch"
     fn doctor() -> bool = "mac_doctor"
-    fn history_start(cutoff: u64) = "mac_history_start"
-    fn history_next() -> u64 = "mac_history_next"
-    fn history_clear() = "mac_history_clear"
-    fn history_finish() = "mac_history_finish"
-    fn discard(index: u64) = "mac_discard"
 
     // Everything below is macOS itself, with nothing of ours in between.
     fn now(place: u64) -> i64 = "time"
@@ -203,7 +209,6 @@ extern service Mac {
     fn write_attribute(el: Thing, name: Thing, value: Thing) -> i32 = "AXUIElementSetAttributeValue"
     fn can_write(el: Thing, name: Thing, mut yes: bool) -> i32 = "AXUIElementIsAttributeSettable"
     fn patience(el: Thing, seconds: f32) -> i32 = "AXUIElementSetMessagingTimeout"
-    @c_symbol("flame_fit_again") fn fit_again() -> std.ffi.CFn<fn(u64) -> ()>
 
     @objc_class("NSScreen") fn screen_class() -> Thing
     @objc("screens") fn screens(class: Thing) -> Thing
@@ -262,6 +267,147 @@ extern service Mac {
     @objc("CGEvent") fn core_event(event: Thing) -> Option<Thing>
     fn place_of(event: Thing) -> Point = "CGEventGetLocation"
     @c_symbol("flame_mouse") fn mouse_watcher() -> std.ffi.CFn<fn(u64, Thing) -> ()>
+
+    // What leaves these with "new", "create" or "copy" in its name is ours to drop.
+    fn take(mut to: u64, from: u64, size: u64) -> u64 = "memcpy"
+    @objc("numberWithBool:") fn a_flag(class: Thing, on: bool) -> Thing
+    @objc("isKindOfClass:") fn is_a(o: Thing, class: Thing) -> bool
+    @objc("setObject:forKey:") fn set_entry(dictionary: Thing, value: Thing, key: Thing)
+    @objc("allKeys") fn names(dictionary: Thing) -> Thing
+    @objc("substringToIndex:") fn up_to(text: Thing, end: u64) -> Thing
+    @objc_class("NSProcessInfo") fn processes() -> Thing
+    @objc("processInfo") fn process(class: Thing) -> Thing
+    @objc("physicalMemory") fn memory(process: Thing) -> u64
+    @objc_class("NSDate") fn dates() -> Thing
+    @objc("date") fn date(class: Thing) -> Thing
+    @objc("timeIntervalSince1970") fn since_1970(date: Thing) -> f64
+    @objc_class("NSByteCountFormatter") fn byte_counters() -> Thing
+    @objc("stringFromByteCount:countStyle:") fn in_words(class: Thing, bytes: i64, style: i64) -> Thing
+    @objc_class("NSApplication") fn applications() -> Thing
+    @objc("sharedApplication") fn application(class: Thing) -> Thing
+    @objc("activateIgnoringOtherApps:") fn come_forward(app: Thing, yes: bool)
+    fn beep() = "NSBeep"
+    fn make_queue(name: std.ffi.CStr, kind: u64) -> u64 = "dispatch_queue_create"
+    fn work_and_wait(queue: u64, value: u64, work: std.ffi.CFn<fn(u64) -> ()>) = "dispatch_sync_f"
+    @c_symbol("flame_later") fn later_caller() -> std.ffi.CFn<fn(u64) -> ()>
+
+    @objc_class("NSData") fn datas() -> Thing
+    @objc_class("NSMutableData") fn growing_data() -> Thing
+    @objc("appendData:") fn add_data(to: Thing, more: Thing)
+    @objc("bytes") fn bytes_of(data: Thing) -> u64
+    @objc("subdataWithRange:") fn part(data: Thing, move range: Span) -> Thing
+    @objc("dataWithBytesNoCopy:length:freeWhenDone:") fn borrowed_data(class: Thing, bytes: u64, size: u64, free: bool) -> Thing
+    @objc("dataWithContentsOfFile:options:error:") fn file_data(class: Thing, path: Thing, options: u64, mut error: u64) -> Option<Thing>
+    @objc("code") fn error_code(error: Thing) -> i64
+    @objc_class("NSPropertyListSerialization") fn lists() -> Thing
+    @objc("dataWithPropertyList:format:options:error:") fn flatten(class: Thing, thing: Thing, format: u64, options: u64, error: u64) -> Option<Thing>
+    @objc("propertyListWithData:options:format:error:") fn unflatten(class: Thing, data: Thing, options: u64, format: u64, error: u64) -> Option<Thing>
+    @objc("createDirectoryAtPath:withIntermediateDirectories:attributes:error:") fn make_folder(files: Thing, path: Thing, between: bool, how: Thing, error: u64) -> bool
+    @objc("setResourceValue:forKey:error:") fn set_fact(link: Thing, value: Thing, key: Thing, error: u64) -> bool
+    fn real_path(@ptr path: [u8], @ptr mut out: [u8]) -> u64 = "realpath"
+    fn temporary_file(@ptr mut path: [u8]) -> i32 = "mkstemp"
+    fn write_file(file: i32, from: u64, size: u64) -> i64 = "write"
+    fn flush_file(file: i32) -> i32 = "fsync"
+    fn close_file(file: i32) -> i32 = "close"
+    fn rename_file(@ptr from: [u8], @ptr to: [u8]) -> i32 = "rename"
+    fn link_file(@ptr from: [u8], @ptr to: [u8]) -> i32 = "link"
+    fn unlink_file(@ptr path: [u8]) -> i32 = "unlink"
+
+    fn key_from(data: Thing, about: Thing, error: u64) -> Option<Thing> = "SecKeyCreateWithData"
+    fn new_key(about: Thing, error: u64) -> Option<Thing> = "SecKeyCreateRandomKey"
+    fn key_data(key: Thing, error: u64) -> Option<Thing> = "SecKeyCopyExternalRepresentation"
+    fn public_key(key: Thing) -> Option<Thing> = "SecKeyCopyPublicKey"
+    fn encrypt(key: Thing, how: Thing, plain: Thing, error: u64) -> Option<Thing> = "SecKeyCreateEncryptedData"
+    fn decrypt(key: Thing, how: Thing, data: Thing, error: u64) -> Option<Thing> = "SecKeyCreateDecryptedData"
+    fn find_key(wanted: Thing, mut found: u64) -> i32 = "SecItemCopyMatching"
+
+    fn open_database(@ptr path: [u8], mut database: u64, how: i32, system: u64) -> i32 = "sqlite3_open_v2"
+    fn close_database(database: u64) -> i32 = "sqlite3_close"
+    fn run_sql(database: u64, @ptr sql: [u8], each: u64, value: u64, error: u64) -> i32 = "sqlite3_exec"
+    fn prepare_sql(database: u64, @ptr sql: [u8], size: i32, mut made: u64, rest: u64) -> i32 = "sqlite3_prepare_v2"
+    fn give_number(made: u64, i: i32, n: i64) -> i32 = "sqlite3_bind_int64"
+    fn give_bytes(made: u64, i: i32, from: u64, size: u64, free: i64) -> i32 = "sqlite3_bind_blob64"
+    fn step(made: u64) -> i32 = "sqlite3_step"
+    fn end_sql(made: u64) -> i32 = "sqlite3_finalize"
+    fn column(made: u64, i: i32) -> u64 = "sqlite3_column_blob"
+    fn column_size(made: u64, i: i32) -> i32 = "sqlite3_column_bytes"
+    fn column_number(made: u64, i: i32) -> i64 = "sqlite3_column_int64"
+    @c_symbol("flame_history_job") fn history_job() -> std.ffi.CFn<fn(u64) -> ()>
+    @c_symbol("flame_history_now") fn history_now() -> std.ffi.CFn<fn(u64) -> ()>
+
+    @objc_class("NSCache") fn caches() -> Thing
+    @objc("setTotalCostLimit:") fn set_cache_size(cache: Thing, most: u64)
+    @objc("setCountLimit:") fn set_cache_count(cache: Thing, most: u64)
+    @objc("setObject:forKey:cost:") fn cache(cache: Thing, value: Thing, key: Thing, cost: u64)
+    @objc("removeObjectForKey:") fn uncache(cache: Thing, key: Thing)
+    @objc("removeAllObjects") fn uncache_all(cache: Thing)
+    fn image_source(data: Thing, options: u64) -> Option<Thing> = "CGImageSourceCreateWithData"
+    fn small_image(source: Thing, i: u64, options: Thing) -> Option<Thing> = "CGImageSourceCreateThumbnailAtIndex"
+    fn image_width(image: Thing) -> u64 = "CGImageGetWidth"
+    fn image_height(image: Thing) -> u64 = "CGImageGetHeight"
+    @objc("initWithCGImage:size:") fn image_from(empty: Thing, image: Thing, move size: Point) -> Thing
+    @c_symbol("flame_shrink") fn photo_shrinker() -> std.ffi.CFn<fn(u64) -> ()>
+    @objc_class("NSImageSymbolConfiguration") fn symbol_looks() -> Thing
+    @objc("configurationWithPointSize:weight:") fn symbol_look(class: Thing, size: f64, weight: f64) -> Thing
+    @objc("imageWithSymbolConfiguration:") fn with_look(image: Thing, look: Thing) -> Option<Thing>
+
+    @objc_class("NSPasteboard") fn boards() -> Thing
+    @objc("generalPasteboard") fn board(class: Thing) -> Thing
+    @objc("changeCount") fn changes(board: Thing) -> i64
+    @objc("clearContents") fn empty(board: Thing) -> i64
+    @objc("pasteboardItems") fn items_on(board: Thing) -> Option<Thing>
+    @objc("writeObjects:") fn place(board: Thing, things: Thing) -> bool
+    @objc("setString:forType:") fn place_text(board: Thing, text: Thing, kind: Thing) -> bool
+    @objc_class("NSPasteboardItem") fn board_item() -> Thing
+    @objc("types") fn types(item: Thing) -> Thing
+    @objc("dataForType:") fn data_as(item: Thing, kind: Thing) -> Option<Thing>
+    @objc("stringForType:") fn text_as(item: Thing, kind: Thing) -> Option<Thing>
+    @objc("setData:forType:") fn set_data(item: Thing, data: Thing, kind: Thing) -> bool
+    @objc("setHidden:") fn set_hidden(o: Thing, hidden: bool)
+    @objc("setAction:") fn set_action(o: Thing, action: u64)
+
+    @objc("fileURLWithPath:") fn file_link(class: Thing, path: Thing) -> Thing
+    @objc("URLWithString:") fn web_link(class: Thing, address: Thing) -> Option<Thing>
+    @objc("path") fn link_path(link: Thing) -> Option<Thing>
+    @objc("openURL:") fn open_link(workspace: Thing, link: Thing) -> bool
+    @objc("activateFileViewerSelectingURLs:") fn show_in_finder(workspace: Thing, links: Thing)
+    @objc("URLForApplicationWithBundleIdentifier:") fn app_with_id(workspace: Thing, id: Thing) -> Option<Thing>
+    @objc("openApplicationAtURL:configuration:completionHandler:") fn open_app(workspace: Thing, link: Thing, how: Thing, done: u64)
+    @objc_class("NSWorkspaceOpenConfiguration") fn openings() -> Thing
+    @objc("configuration") fn open_settings(class: Thing) -> Thing
+    @objc("runningApplications") fn all_running(workspace: Thing) -> Thing
+    @objc("bundleURL") fn bundle_link(app: Thing) -> Option<Thing>
+    @objc("stringByResolvingSymlinksInPath") fn without_links(path: Thing) -> Thing
+    @objc("isHidden") fn is_hidden(app: Thing) -> bool
+    @objc("isActive") fn is_active(app: Thing) -> bool
+    @objc("activationPolicy") fn app_kind(app: Thing) -> i64
+    @objc("hide") fn hide_app(app: Thing) -> bool
+    @objc("terminate") fn ask_to_quit(app: Thing) -> bool
+    @objc("forceTerminate") fn force_quit(app: Thing) -> bool
+    fn key_event(source: u64, code: u16, down: bool) -> Option<Thing> = "CGEventCreateKeyboardEvent"
+    fn set_event_flags(event: Thing, flags: u64) = "CGEventSetFlags"
+    fn send_to(pid: i32, event: Thing) = "CGEventPostToPid"
+
+    @objc_class("NSTask") fn tasks() -> Thing
+    @objc("setExecutableURL:") fn set_program(task: Thing, link: Thing)
+    @objc("setArguments:") fn set_arguments(task: Thing, words: Thing)
+    @objc("setStandardOutput:") fn set_output(task: Thing, to: Thing)
+    @objc("setStandardError:") fn set_errors(task: Thing, to: Thing)
+    @objc("launchAndReturnError:") fn launch(task: Thing, error: u64) -> bool
+    @objc("waitUntilExit") fn wait_for(task: Thing)
+    @objc("terminationStatus") fn exit_code(task: Thing) -> i32
+    @objc_class("NSPipe") fn pipes() -> Thing
+    @objc("pipe") fn pipe(class: Thing) -> Thing
+    @objc("fileHandleForReading") fn reading_end(pipe: Thing) -> Thing
+    @objc_class("NSFileHandle") fn file_handles() -> Thing
+    @objc("fileHandleWithNullDevice") fn nowhere(class: Thing) -> Thing
+    @objc("readDataToEndOfFile") fn read_all(end: Thing) -> Thing
+    @c_symbol("flame_run_command") fn command_runner() -> std.ffi.CFn<fn(u64) -> ()>
+    @objc_class("NSAlert") fn alerts() -> Thing
+    @objc("setMessageText:") fn set_message(alert: Thing, text: Thing)
+    @objc("setInformativeText:") fn set_detail(alert: Thing, text: Thing)
+    @objc("addButtonWithTitle:") fn add_button(alert: Thing, title: Thing) -> Thing
+    @objc("runModal") fn run_alert(alert: Thing) -> i64
 }
 
 priv fn ns(text: str) -> Thing needs { Mac } {
@@ -269,7 +415,10 @@ priv fn ns(text: str) -> Thing needs { Mac } {
 }
 
 priv fn said(text: Option<Thing>) -> str needs { Mac } {
-    let data = Mac.encoded(text ?? return "", UTF8) ?? return ""
+    spelled(Mac.encoded(text ?? return "", UTF8) ?? return "")
+}
+
+priv fn spelled(data: Thing) -> str needs { Mac } {
     let bytes = Vec.filled<u8>(Mac.length(data), 0)
     Mac.copy_out(data, mut bytes)
     std.bytes.to_str(bytes) ?? ""
@@ -296,6 +445,42 @@ priv fn version() -> str needs { Mac } {
 // The running Flame hears this and opens with the words in its search.
 priv fn summon(query: str) needs { Mac } {
     Mac.announce(Mac.center(Mac.between_apps()), ns("local.chirag.Flame.Show"), ns(query), 0, true)
+}
+
+@derive(Copy)
+priv struct Later { event: u64, value: u64 }
+
+// Brings the launcher an event after a while.
+priv fn later(ms: i64, event: u64, value: u64) needs { Mac } {
+    Mac.start_later(Mac.moment(0, ms * 1000000), Mac.queue(25, 0), std.hot.box_new_shared(Later { event: event, value: value }), Mac.later_caller())
+}
+
+@c_fn("flame_later")
+pub fn on_later(box: u64) needs { Mac } {
+    let due = std.hot.box_into_inner<Later>(box)
+    Mac.deliver(due.event, due.value)
+}
+
+priv fn pairs(all: Vec<(Thing, Thing)>) -> Thing needs { Mac } {
+    let keys: Vec<Thing> = []
+    let values: Vec<Thing> = []
+    for (key, value) in all {
+        keys.push(key)
+        values.push(value)
+    }
+    Mac.group(Mac.dictionaries(), list(values), list(keys))
+}
+
+// Apple keeps the names of its settings in variables. This reads one of them.
+priv fn constant(name: std.ffi.CStr) -> Thing needs { Mac } {
+    let value: u64 = 0
+    let _ = Mac.take(mut value, Mac.address(-2, name), 8)
+    Thing { raw: value }
+}
+
+priv fn symbol_image(name: str, size: f64) -> Option<Thing> needs { Mac } {
+    let plain = Mac.system_image(Mac.images(), ns(name), .None) ?? return .None
+    Mac.with_look(plain, Mac.symbol_look(Mac.symbol_looks(), size, 0.23)) // Medium.
 }
 
 priv fn list(things: Vec<Thing>) -> Thing needs { Mac } { Mac.array(Mac.arrays(), things, things.len()) }

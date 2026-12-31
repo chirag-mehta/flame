@@ -21,18 +21,18 @@ priv fn split_view(s: State) -> bool {
     inspecting(s) || (s.cursor < s.rows.len() && (s.mode != 0 || s.rows[s.cursor].kind == "Colour"))
 }
 
-priv fn draw(s: State) needs { Mac } {
+priv fn draw(mut s: State) needs { Mac } {
     let split = split_view(s)
     let edge: u64 = if split { 320 } else { 720 }
     draw_header(s)
     if split { Mac.shape("plate", edge, 80, 720 - edge, 384) }
-    for i in s.offset..std.num.min(s.rows.len(), s.offset + 8) { draw_row(s, i, edge) }
+    for i in s.offset..std.num.min(s.rows.len(), s.offset + 8) { draw_row(mut s, i, edge) }
     if s.rows.len() > 8 {
         let length = std.num.max(28, 3072 / s.rows.len())
         Mac.shape("thumb", edge - 5, 80 + (384 - length) * s.offset / (s.rows.len() - 8), 3, length)
     }
     if s.cursor >= s.rows.len() { draw_blank(s) }
-    else if split { draw_side(s) }
+    else if split { draw_side(mut s) }
     else if s.rows[s.cursor].kind == "Google" {
         Mac.label("Expecting a file? Flame can search a folder you choose.", 70, 148, 460, 13, "quiet")
         let _add = Mac.hint(29, "Add folder", "⇧⌘F", 696, 146, "")
@@ -59,7 +59,7 @@ priv fn draw_tab(mode: u64, current: u64, symbol: str, name: str) needs { Mac } 
     Mac.button(if mode == 3 { 82 } else { 60 + mode }, name, x, 24, 36, 32, mode == current)
 }
 
-priv fn draw_row(s: State, i: u64, edge: u64) needs { Mac } {
+priv fn draw_row(mut s: State, i: u64, edge: u64) needs { Mac } {
     let row = s.rows[i]
     let pos = i - s.offset
     let y = 80 + pos * 48
@@ -68,7 +68,8 @@ priv fn draw_row(s: State, i: u64, edge: u64) needs { Mac } {
     let heat = if hot { " hot" } else { "" }
     let detail = row_detail(s, i, wide)
     if hot { Mac.shape("hot", 0, y, edge, 48) }
-    Mac.row(pos, y, edge, hot, row.kind, row.value, row.clip, row.title, detail)
+    Mac.row(pos, y, edge, hot, row.kind, row.value, row.title, detail)
+    if row.clip != 0 { draw_clip(mut s.history, find_clip(s.clips, row.clip), y, hot) }
 
     let left: u64 = if row.kind == "Snippet" { 24 } else { 70 }
     if row.kind == "Emoji" { Mac.label(row.value, 24, y + 9, 40, 24, "") }
@@ -91,6 +92,15 @@ priv fn draw_row(s: State, i: u64, edge: u64) needs { Mac } {
     if s.command {
         let _number = Mac.hint(100 + pos, "", "⌘${pos + 1}", right, y + 13, heat)
     }
+}
+
+priv fn draw_clip(mut h: History, clip: Option<Clip>, y: u64, hot: bool) needs { Mac } {
+    let .Some(it) = clip else { return }
+    if it.kind == "Image" {
+        if thumbnail(mut h, it.id) is .Some(small) { Mac.picture(small, 24, y + 8, 32, 32); return }
+    }
+    let symbol = match it.kind { "Image" => "photo", "File" => "doc", "Rich text" => "textformat", _ => "text.alignleft" }
+    Mac.symbol(symbol, 24, y + 8, 32, 32, 18, if hot { "title hot" } else { "quiet" })
 }
 
 priv fn verb(kind: str) -> str needs { Mac } {
@@ -120,7 +130,7 @@ priv fn row_detail(s: State, i: u64, wide: bool) -> str needs { Mac } {
     if row.kind == "Clipboard" {
         let .Some(clip) = find_clip(s.clips, row.clip) else { return "" }
         let now = seconds()
-        let when = age(now - std.num.min(now, clip.created))
+        let when = age(now - std.num.min(now, clip.id / 1000000))
         if row.title.starts_with("${clip.kind} · ") { return when }
         return "${clip.kind}  ·  $when"
     }
@@ -149,8 +159,8 @@ priv fn age(seconds: u64) -> str {
     "${seconds / 86400} days ago"
 }
 
-priv fn draw_side(s: State) needs { Mac } {
-    let row = s.rows[s.cursor]
+priv fn draw_side(mut s: State) needs { Mac } {
+    let row = s.rows[s.cursor].clone()
     if inspecting(s) {
         Mac.label(row.title, 340, 92, 356, 15, "strong")
         Mac.label(breadcrumb(s.rows, s.cursor), 340, 113, 356, 12, "path quiet")
@@ -166,7 +176,8 @@ priv fn draw_side(s: State) needs { Mac } {
         Mac.label(emoji_hint(row.title, s.snippets), 340, 316, 360, 13, "center quiet")
         return
     }
-    Mac.preview(row.clip, row.value, 340, 98, 366, 350)
+    if row.clip != 0 { preview_clip(mut s.history, row.clip, row.title); return }
+    Mac.preview("text:${row.value}", ns(row.value), .None, .None, 340, 98, 366, 350)
 }
 
 // A snippet fires on its last character, so :cal gets in before :calendar: is finished.
@@ -190,7 +201,7 @@ test "the emoji tab only suggests names that a snippet leaves free" {
 }
 
 priv fn draw_blank(s: State) needs { Mac } {
-    if s.mode == 1 && Mac.count("historyLocked") > 0 {
+    if s.mode == 1 && s.history.locked {
         Mac.symbol("lock", 320, 180, 80, 56, 36, "dim")
         Mac.label("Earlier clips are locked", 60, 246, 600, 17, "center strong")
         let _unlock = Mac.hint(76, "Unlock", "↵", 360, 288, "center")
@@ -240,7 +251,7 @@ priv fn draw_blank(s: State) needs { Mac } {
             symbol = "text.quote"
             title = "No snippets yet"
             hint = "Save text you type often and give it a short trigger, like :email."
-        } else if s.paused {
+        } else if s.history.paused {
             symbol = "pause.circle"
             title = "Clipboard history is paused"
             hint = "Resume it from the flame in the menu bar."
@@ -324,11 +335,11 @@ priv fn draw_place(s: State, width: u64) needs { Mac } {
     }
     if s.mode != 0 {
         if s.mode == 1 {
-            if Mac.count("historyLocked") > 0 {
+            if s.history.locked {
                 if !s.rows.is_empty() { let _unlock = Mac.hint(76, "Unlock earlier clips", "⌘U", 24, 475, "left") }
                 return
             }
-            let warning = read("historyNotice", 0)
+            let warning = s.history.notice.clone()
             if !warning.is_empty() {
                 Mac.label(warning, 24, 477, width, 13, "alert")
                 return

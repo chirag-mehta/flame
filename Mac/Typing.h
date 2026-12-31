@@ -252,6 +252,16 @@ static CGEventRef keyPressed(CGEventTapProxy proxy, CGEventType type, CGEventRef
 @end
 static Loan *loan;
 
+static NSArray *pasteboardItems(NSArray *items) {
+    NSMutableArray *output = [NSMutableArray new];
+    for (NSDictionary *parts in items) {
+        NSPasteboardItem *item = [NSPasteboardItem new];
+        for (NSString *type in parts) [item setData:parts[type] forType:type];
+        [output addObject:item];
+    }
+    return output;
+}
+
 static void returnClipboard(NSPasteboard *pb) {
     Loan *lent = loan;
     for (int turn=0; lent && turn<3; turn++) {
@@ -313,6 +323,9 @@ static BOOL waiting(uint64_t ticket) {
     return current;
 }
 
+static NSString *nextText;
+static uint64_t nextTicket;
+
 static void expand(NSString *text, uint64_t ticket) {
     if (!waiting(ticket)) return;
     if (loan.version != board().changeCount) loan = nil; // Someone copied something newer.
@@ -321,7 +334,16 @@ static void expand(NSString *text, uint64_t ticket) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_MSEC),dispatch_get_main_queue(),^{ expand(text,ticket); });
         return;
     }
-    clipboardTick();
+    nextText = text;
+    nextTicket = ticket;
+    emit(87); // Blood saves what you copied last, then comes back here.
+}
+
+void mac_insert_now(void) {
+    NSString *text = nextText;
+    uint64_t ticket = nextTicket;
+    nextText = nil;
+    if (!text || !waiting(ticket)) return;
     if (AXIsProcessTrusted() && lendClipboard(board(),text)) {
         loan.ticket = ticket;
         os_unfair_lock_lock(&typingLock);

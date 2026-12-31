@@ -277,9 +277,6 @@ priv fn forget_place(mut w: Windows, i: u64) needs { Mac } {
     let _ = w.saved.remove(i) ?? return
 }
 
-@c_fn("flame_fit_again")
-pub fn on_fit_again(turn: u64) needs { Mac } { Mac.deliver(FIT_AGAIN, turn) }
-
 // macOS trims a new size to the display a window is on and to what fits below its top edge, so size it, move it and
 // size it again. Some apps answer late or resize in steps, so repeat until the window fits or stops changing.
 priv fn fit_window(mut w: Windows) -> bool needs { Mac } {
@@ -307,7 +304,7 @@ priv fn fit_window(mut w: Windows) -> bool needs { Mac } {
     }
     if !placed && !settled && ms < 2000 {
         w.fit = .Some(Fit { before: place, ..fit })
-        Mac.start_later(Mac.moment(0, 60000000), Mac.queue(25, 0), w.turn, Mac.fit_again())
+        later(60, FIT_AGAIN, w.turn)
         return true
     }
     let moved = false

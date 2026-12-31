@@ -24,8 +24,7 @@ static NSString *checkup(void) {
         pickerShown ? [@", last " stringByAppendingString:spotNames[pickerSpot]] : @"",spotNames[spot],
         spot == 2 ? [NSString stringWithFormat:@", because it names %@",role ?: @"no text field"] : @""]);
     if (IsSecureEventInputEnabled()) line(@"",@"paused by macOS while an app asks for a password");
-    line(@"clipboard",[NSString stringWithFormat:@"%lu clips, %@%@",clips.count,
-        historyLocked ? @"earlier ones locked" : @"unlocked",historyNotice ? [@". " stringByAppendingString:historyNotice] : @""]);
+    line(@"clipboard",clipsNote);
     line(@"windows",windowsNote);
     line(@"login",@[@"off",@"opens when you log in",@"turned off in System Settings, Login Items"][flame_login()]);
     return [lines componentsJoinedByString:@"\n"];

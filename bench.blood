@@ -46,7 +46,7 @@ priv fn bench_panel() needs { Mac, std.sys.Stdio, std.sys.Env, std.sys.Fs } fail
         if s.rows.len() > 1 {
             let tick = std.perf.now_ns()
             s.cursor = 1
-            draw(s)
+            draw(mut s)
             Mac.flush()
             if i >= 10 { arrows.push(std.perf.now_ns() - tick) }
         }

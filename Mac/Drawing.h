@@ -186,61 +186,6 @@ static void press(NSRect rect, NSInteger tag, NSString *name, NSString *help, BO
     if (v.toolTip != help && ![v.toolTip isEqual:help]) v.toolTip = help;
 }
 
-static NSString *thumbKey(uint64_t clip) { return [NSString stringWithFormat:@"clip:%llu",clip]; }
-
-static NSMutableSet<NSNumber *> *pendingThumbnails;
-
-static void decodeImage(NSData *imageData, NSNumber *archived, CGFloat edge, void (^complete)(NSImage *)) {
-    static NSOperationQueue *decoders;
-    if (!decoders) {
-        decoders = [NSOperationQueue new];
-        decoders.maxConcurrentOperationCount = 8;
-        decoders.qualityOfService = NSQualityOfServiceUserInitiated;
-    }
-    dispatch_queue_t reader = historyQueue;
-    [decoders addOperationWithBlock:^{
-        NSDictionary *options = @{
-            (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
-            (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform: @YES,
-            (__bridge NSString *)kCGImageSourceShouldCacheImmediately: @YES,
-            (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @(edge*2)
-        };
-        NSData *data = imageData;
-        if (!data && archived && reader) {
-            __block NSArray *items;
-            dispatch_sync(reader,^{ items = readItems(archived); });
-            NSDictionary *first = items.firstObject;
-            data = first[NSPasteboardTypePNG] ?: first[NSPasteboardTypeTIFF] ?: first[@"public.jpeg"];
-        }
-        CGImageSourceRef source = data ? CGImageSourceCreateWithData((__bridge CFDataRef)data,NULL) : NULL;
-        CGImageRef thumb = source ? CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options) : NULL;
-        if (source) CFRelease(source);
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (!thumb) { complete(nil); return; }
-            CGFloat w = CGImageGetWidth(thumb), h = CGImageGetHeight(thumb);
-            CGFloat scale = MIN(1,edge/MAX(w,h));
-            complete([[NSImage alloc] initWithCGImage:thumb size:NSMakeSize(w*scale,h*scale)]);
-            CGImageRelease(thumb);
-        });
-    }];
-}
-
-static NSImage *thumbnail(uint64_t clip) {
-    if (!pendingThumbnails) pendingThumbnails = [NSMutableSet new];
-    NSImage *ready = [icons objectForKey:thumbKey(clip)];
-    if (ready || !IS(clips[@(clip)][@"kind"],"Image") || [pendingThumbnails containsObject:@(clip)]) return ready;
-    NSData *data = clips[@(clip)][@"image"] ?: [payloads objectForKey:@(clip)][@"image"];
-    [pendingThumbnails addObject:@(clip)];
-    decodeImage(data,@(clip),32,^(NSImage *small){
-        if (!small) return;
-        [pendingThumbnails removeObject:@(clip)];
-        if (!clips[@(clip)]) return;
-        [icons setObject:small forKey:thumbKey(clip)];
-        emit(67);
-    });
-    return nil;
-}
-
 static QLPreviewView *inspector;
 static BOOL inspecting;
 static void closeInspector(void) {
@@ -262,38 +207,22 @@ void mac_inspect(SLICE(path),uint64_t x,uint64_t y,uint64_t width,uint64_t heigh
 static NSView *previewView;
 static NSString *previewKey;
 static BOOL previewing;
-static NSDictionary *loadedPreview;
-static void finishClipPreview(uint64_t index, NSDictionary *entry) {
-    if (![previewKey isEqual:thumbKey(index)]) return;
-    loadedPreview = entry;
-    [previewView removeFromSuperview];
-    previewView = nil;
-}
 static void closePreview(void) {
     [previewView removeFromSuperview];
     previewView = nil;
     previewKey = nil;
-    loadedPreview = nil;
 }
 
-void mac_preview(uint64_t index,SLICE(text),uint64_t x,uint64_t y,uint64_t width,uint64_t height) {
+void mac_preview(SLICE(name),NSString *text,NSData *data,NSImage *image,uint64_t x,uint64_t y,uint64_t width,uint64_t height) {
     previewing = YES;
-    NSString *plain = STR(text) ?: @"";
-    NSString *key = index ? thumbKey(index) : [@"text:" stringByAppendingString:plain];
+    NSString *key = STR(name);
     if (previewView && [previewKey isEqual:key]) return;
-    NSDictionary *entry = [previewKey isEqual:key] ? loadedPreview : nil;
     closePreview();
     previewKey = key;
     NSRect rect = NSMakeRect(x,y,width,height);
-    if (!entry && index) entry = clipEntry(index,NO);
-    NSData *image = entry[@"image"];
-    if (image.length) {
+    if (image) {
         NSImageView *view = [[NSImageView alloc] initWithFrame:rect];
-        view.image = [icons objectForKey:thumbKey(index)] ?: glyph(@"photo",28);
-        __weak NSImageView *current = view;
-        decodeImage(image, nil, MAX(width,height), ^(NSImage *result) {
-            if (result) current.image = result;
-        });
+        view.image = image;
         view.imageScaling = NSImageScaleProportionallyDown;
         view.accessibilityLabel = @"Copied image";
         previewView = view;
@@ -306,10 +235,9 @@ void mac_preview(uint64_t index,SLICE(text),uint64_t x,uint64_t y,uint64_t width
         view.editable = NO;
         view.drawsBackground = NO;
         view.textContainer.lineFragmentPadding = 0;
-        view.string = entry ? entry[@"text"] : plain;
+        view.string = text;
         view.font = [NSFont systemFontOfSize:15];
         view.textColor = cream();
-        NSData *data = [entry[@"items"] firstObject][NSPasteboardTypeRTF];
         if (data.length && data.length < 1000000) {
             NSAttributedString *rich = [[NSAttributedString alloc] initWithRTF:data documentAttributes:nil];
             if (rich) {
@@ -469,6 +397,10 @@ void mac_symbol(SLICE(name),uint64_t x,uint64_t y,uint64_t width,uint64_t height
     picture(glyph(STR(name),size),NSMakeRect(x,y,width,height),NSImageScaleNone,ink(STR(style)));
 }
 
+void mac_picture(NSImage *image,uint64_t x,uint64_t y,uint64_t width,uint64_t height) {
+    picture(image,NSMakeRect(x,y,width,height),NSImageScaleProportionallyDown,nil);
+}
+
 void mac_button(uint64_t tag,SLICE(name),uint64_t x,uint64_t y,uint64_t width,uint64_t height,bool selected) {
     NSString *text = STR(name);
     press(NSMakeRect(x,y,width,height),tag,text,text,selected);
@@ -521,7 +453,7 @@ uint64_t mac_hint(uint64_t tag,SLICE(w),SLICE(k),uint64_t anchor,uint64_t y,SLIC
 
 static NSString *announced;
 
-void mac_row(uint64_t index,uint64_t y,uint64_t width,bool selected,SLICE(kind),SLICE(path),uint64_t clip,SLICE(title),SLICE(detail)) {
+void mac_row(uint64_t index,uint64_t y,uint64_t width,bool selected,SLICE(kind),SLICE(path),SLICE(title),SLICE(detail)) {
     NSString *type = STR(kind), *value = STR(path), *about = STR(detail);
     NSRect spot = NSMakeRect(24,y+8,32,32);
     NSColor *tint = selected ? NSColor.whiteColor : ash();
@@ -534,13 +466,6 @@ void mac_row(uint64_t index,uint64_t y,uint64_t width,bool selected,SLICE(kind),
     else if (IS(type,"Preferences")) picture(logo,spot,fit,nil);
     else if (IS(type,"Folder")) picture(glyph(@"folder.fill",22),spot,NSImageScaleNone,selected ? NSColor.whiteColor : manila());
     else if (IS(type,"Google")) picture(glyph(@"globe",21),spot,NSImageScaleNone,tint);
-    else if (clip) {
-        NSString *form = clips[@(clip)][@"kind"];
-        NSImage *small = thumbnail(clip);
-        NSString *symbol = IS(form,"Image") ? @"photo" : IS(form,"File") ? @"doc" : IS(form,"Rich text") ? @"textformat" : @"text.alignleft";
-        if (small) picture(small,spot,NSImageScaleProportionallyDown,nil);
-        else picture(glyph(symbol,18),spot,NSImageScaleNone,tint);
-    }
     if (located) about = [about stringByReplacingOccurrencesOfString:@"/" withString:@""];
     NSString *spoken = about.length ? [NSString stringWithFormat:@"%@, %@",STR(title),about] : STR(title);
     press(NSMakeRect(0,y,width,48),100+index,spoken,located ? value.stringByAbbreviatingWithTildeInPath : nil,selected);

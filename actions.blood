@@ -86,7 +86,7 @@ priv fn narrowed(all: Vec<Action>, query: str) -> Vec<Action> {
 }
 
 priv fn running(row: ResultRow) -> u64 needs { Mac } {
-    if row.kind == "Application" { Mac.count("running ${row.value}") } else { 0 }
+    if row.kind == "Application" { running_kind(row.value) } else { 0 }
 }
 
 priv fn run_action(mut s: State, action: str, process: u64 = 0) needs { Mac, std.sys.Fs } {
@@ -98,26 +98,26 @@ priv fn run_action(mut s: State, action: str, process: u64 = 0) needs { Mac, std
         "Preview" => {
             s.preview = !s.preview
             s.navigated = true
-            draw(s)
+            draw(mut s)
         }
         "Remove from History" => {
             let kept: Vec<Clip> = []
             for clip in s.clips {
                 if clip.id != row.clip { kept.push(clip.clone()) }
             }
-            Mac.discard(row.clip)
+            forget_clip(mut s.history, row.clip)
             s.clips = kept
             update(mut s, false)
         }
         "Open" | "Use Clipboard Item" | "Use Snippet" | "Use Emoji" | "Copy" | "Run Command" => choose(mut s)
-        "Edit Snippet…" | "Delete Snippet…" => { let _opening = Mac.run(action, row.title, 0) }
+        "Edit Snippet…" | "Delete Snippet…" => { let _opening = Mac.run(action, row.title) }
         "Hide" | "Restart" | "Quit" | "Force Quit" => {
-            if Mac.run(action, row.value, process) { hide(mut s); return }
+            if tell_app(action, row.value, process) { hide(mut s); return }
             s.failure = "Couldn’t ${action.lower()} ${row.title}."
-            draw(s)
+            draw(mut s)
         }
         _ => {
-            if Mac.run(action, row.value, row.clip) { hide(mut s) }
+            if carry_out(mut s, action, row.value, row.clip) { hide(mut s) }
         }
     }
 }
@@ -132,10 +132,10 @@ priv fn open_panel(mut s: State) needs { Mac } {
     s.navigated = true // Results that arrive later keep this one selected.
     s.awaiting_enter = false
     s.command = false
-    draw(s)
+    draw(mut s)
     let row = s.rows[s.cursor]
     let all = listed(actions(row.kind, running(row)))
-    s.panel = ActionPanel { open: true, target: panel_target(s), shown: all.clone(), all: all, process: Mac.count("process ${row.value}") }
+    s.panel = ActionPanel { open: true, target: panel_target(s), shown: all.clone(), all: all, process: running_process(row.value) }
     draw_panel(s.panel)
 }
 

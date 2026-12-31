@@ -183,7 +183,7 @@ priv fn restore_selection(mut s: State, selected: str) needs { Mac } {
             s.cursor = i
             s.offset = scroll(i, s.offset, s.rows.len())
             s.browser.restore = ""
-            draw(s)
+            draw(mut s)
             return
         }
     }

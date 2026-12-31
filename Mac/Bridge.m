@@ -25,9 +25,6 @@ static NSCache *icons;
 static NSMutableDictionary *kinds;
 static double kindsUntil;
 static NSInteger boardVersion;
-static BOOL paused;
-static NSMutableDictionary *clips;
-static uint64_t serial;
 static BOOL waitingForEvent;
 static uint64_t delivered, answers;
 static void queueEvent(id event) {
@@ -46,11 +43,17 @@ void mac_deliver(uint64_t event, uint64_t value) {
 uint64_t mac_delivered(void) { return delivered; }
 
 // For windows.blood, until the launcher's own window and menu are in Blood too.
-static NSString *windowsNote = @"";
+static NSString *windowsNote = @"", *clipsNote = @"";
 void *mac_launcher(void) { return (__bridge void *)panel; }
 void *mac_menu(void) { return (__bridge void *)status.menu; }
 void *mac_target(void) { return (__bridge void *)target; }
 void mac_windows_note(SLICE(text)) { windowsNote = STR(text); }
+void mac_clips_note(SLICE(text)) { clipsNote = STR(text); }
+void mac_forget_target(void) { target = nil; }
+void *mac_uses(void) { return (__bridge void *)counts; }
+void *mac_choices(void) { return (__bridge void *)choices; }
+int64_t mac_board_seen(void) { return boardVersion; }
+void mac_saw_board(int64_t version) { boardVersion = version; }
 
 @interface Canvas : NSView
 @end
@@ -65,7 +68,6 @@ static BOOL openedAtLogin(void) {
     return event.eventID == kAEOpenApplication && [event paramDescriptorForKeyword:keyAEPropData].enumCodeValue == keyAELaunchedAsLogInItem;
 }
 
-#import "History.h"
 static BOOL protectedLocation(NSString *path);
 #import "Drawing.h"
 
@@ -108,7 +110,6 @@ static BOOL scrollList(NSEvent *e) {
 }
 
 #import "Actions.h"
-#import "Terminal.h"
 
 @interface Window : NSPanel <NSTextFieldDelegate>
 @end
@@ -156,7 +157,7 @@ static BOOL scrollList(NSEvent *e) {
                 case kVK_ANSI_Comma: emit(35); return;
                 case kVK_ANSI_F: if (e.modifierFlags & NSEventModifierFlagShift) { emit(29); return; } break;
                 case kVK_ANSI_K: emit(27); return;
-                case kVK_ANSI_U: if (historyLocked) { emit(76); return; } break;
+                case kVK_ANSI_U: emit(76); return;
                 case kVK_ANSI_N: emit(75); return;
                 case kVK_ANSI_E: emit(80); return;
                 case kVK_Delete: if ([surface viewWithTag:81]) { emit(81); return; } break; // Elsewhere it clears the search.
@@ -177,13 +178,6 @@ static BOOL scrollList(NSEvent *e) {
 }
 - (void)action:(NSControl *)sender {
     if (sender.tag == 31) fullScanRequested = YES;
-    if (sender.tag == 16) {
-        paused = !paused;
-        [NSUserDefaults.standardUserDefaults setBool:paused forKey:@"clipboardPaused"];
-        NSMenuItem *item = (NSMenuItem *)sender;
-        item.title = paused ? @"Resume Clipboard History" : @"Pause Clipboard History";
-        item.image = [NSImage imageWithSystemSymbolName:paused ? @"play" : @"pause" accessibilityDescription:nil];
-    }
     emit((int)sender.tag);
 }
 @end
@@ -287,7 +281,6 @@ void mac_hide(void) {
     if (NSApp.active && target && !target.terminated) [target activateWithOptions:0];
 }
 
-static void clipboardTick(void);
 static void watchFocus(void);
 static void answerDoctor(void);
 static void loadPreferences(void) {
@@ -299,9 +292,8 @@ void mac_start(bool background) {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     events = [NSMutableArray new];
-    clips = [NSMutableDictionary new];
     boardVersion = NSPasteboard.generalPasteboard.changeCount;
-    paused = [NSUserDefaults.standardUserDefaults boolForKey:@"clipboardPaused"];
+    BOOL paused = [NSUserDefaults.standardUserDefaults boolForKey:@"clipboardPaused"];
     loadPreferences();
     [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
         NSRunningApplication *active = n.userInfo[NSWorkspaceApplicationKey];
@@ -347,7 +339,7 @@ void mac_start(bool background) {
     answerDoctor();
     catalog();
     warmIndex();
-    [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer){ clipboardTick(); }];
+    [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer){ emit(47); }];
     [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *timer){ emit(13); }];
     [NSTimer scheduledTimerWithTimeInterval:300 repeats:YES block:^(NSTimer *timer){ catalog(); warmIndex(); }];
     emit(13);
@@ -479,11 +471,6 @@ uint64_t mac_count(SLICE(f)) {
     if (IS(key,"replacement")) return [prefs.replacement.string lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     if ([key hasPrefix:@"project "]) return inProject([key substringFromIndex:8]);
     if (IS(key,"typed")) return [input.stringValue lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
-    if ([key hasPrefix:@"process "]) return runningApp([key substringFromIndex:8]).processIdentifier;
-    if ([key hasPrefix:@"running "]) { // 1 for an app with something to hide, 2 for any other that is running.
-        NSRunningApplication *app = runningApp([key substringFromIndex:8]);
-        return !app ? 0 : app.hidden || app.activationPolicy != NSApplicationActivationPolicyRegular ? 2 : 1;
-    }
     if ([key hasPrefix:@"kind "]) {
         BOOL folder = NO;
         NSString *path = [key substringFromIndex:5];
@@ -503,14 +490,6 @@ uint64_t mac_count(SLICE(f)) {
     if (IS(key,"warm")) return warm.count;
     if (IS(key,"files")) return files.count;
     if (IS(key,"waiting")) return lookup != nil;
-    if (IS(key,"historyLocked")) return historyLocked;
-    if (IS(key,"paused")) return paused;
-    if (IS(key,"clip")) {
-        if (!newIDs.count) return 0;
-        uint64_t next = [newIDs.firstObject unsignedLongLongValue];
-        [newIDs removeObjectAtIndex:0];
-        return next;
-    }
     return [counts[key] unsignedLongLongValue] + [baseline[key] unsignedLongLongValue];
 }
 
@@ -524,7 +503,6 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     if (IS(key,"recorded")) s = recorded;
     else if (IS(key,"typing")) s = pickerName();
     else if (IS(key,"pressed")) s = pressedKeys;
-    else if (IS(key,"terminal")) s = terminalName();
     else if (IS(key,"filter")) s = fold(actionsFilter.stringValue);
     else if (IS(key,"pickedSnippet")) s = pickedSnippet;
     else if (IS(key,"trigger")) s = prefs.trigger.stringValue;
@@ -535,9 +513,6 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
         if (IS(key,"query")) s = fold(s);
     } else if (IS(key,"preferred")) s = choices[fold([input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet])];
     else if (IS(key,"notice")) s = indexNotice;
-    else if (IS(key,"historyNotice")) s = historyNotice;
-    else if (IS(key,"clip")) s = clips[@(index)][@"title"];
-    else if (IS(key,"clipKind")) s = clips[@(index)][@"kind"];
     else if (IS(key,"warm")) s = warm[index];
     else if (IS(key,"warmName")) s = fold(warm[index].lastPathComponent);
     else {
@@ -554,14 +529,19 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     return d.length;
 }
 
-#import "Services.h"
+static NSPasteboard *board(void) { return NSPasteboard.generalPasteboard; }
 
-bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
+static id attr(AXUIElementRef element, CFStringRef name) {
+    CFTypeRef value = NULL;
+    AXUIElementCopyAttributeValue(element,name,&value);
+    return CFBridgingRelease(value);
+}
+
+#import "Typing.h"
+#import "Picker.h"
+
+bool mac_run(SLICE(k),SLICE(v)) {
     NSString *type = STR(k), *value = STR(v);
-    if (IS(type,"Unlock History")) { unlockHistory(); return true; }
-    if ([@[@"Hide",@"Restart",@"Quit",@"Force Quit"] containsObject:type]) return tellApp(type,value,index);
-    if (IS(type,"Access")) { emit(38); return true; }
-    if (IS(type,"Settings")) { emit(35); return true; }
     if (IS(type,"Show Settings")) { [NSApp activateIgnoringOtherApps:YES]; [prefs deminiaturize:nil]; [prefs makeKeyAndOrderFront:nil]; return true; }
     if (IS(type,"Edit Snippet…") || IS(type,"Delete Snippet…")) {
         pickedSnippet = value;
@@ -571,44 +551,7 @@ bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
     if (IS(type,"Editor Error")) { tell(value,YES); return true; }
     if (IS(type,"Add Folder")) { addSearchFolder(); return true; }
     if (IS(type,"Refresh")) { catalog(); warmIndex(); return true; }
-    if (IS(type,"Copy Path") || IS(type,"Copy File") || IS(type,"Copy Only")) {
-        if (index) {
-            if (!restore(board(),clipEntry(index,YES))) return false;
-            boardVersion = board().changeCount;
-            return true;
-        }
-        [board() clearContents];
-        if (IS(type,"Copy File")) return [board() writeObjects:@[[NSURL fileURLWithPath:value]]];
-        return [board() setString:value forType:NSPasteboardTypeString];
-    }
-    if (IS(type,"Reveal in Finder")) {
-        target = nil;
-        [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:value]]];
-        return true;
-    }
-    if (IS(type,"Command")) { target = nil; return runCommand(value); }
-    if (IS(type,"Google")) {
-        NSURLComponents *url = [NSURLComponents componentsWithString:@"https://www.google.com/search"];
-        url.queryItems = @[[NSURLQueryItem queryItemWithName:@"q" value:value]];
-        url.percentEncodedQuery = [url.percentEncodedQuery stringByReplacingOccurrencesOfString:@"+" withString:@"%2B"];
-        target = nil;
-        return [NSWorkspace.sharedWorkspace openURL:url.URL];
-    }
-    if (IS(type,"File") || IS(type,"Folder") || IS(type,"Application") || IS(type,"Setting")) {
-        NSURL *url = IS(type,"Setting") ? [NSURL URLWithString:value] : [NSURL fileURLWithPath:value];
-        if (![NSWorkspace.sharedWorkspace openURL:url]) { [kinds removeObjectForKey:value]; return false; }
-        target = nil;
-        NSString *query = fold([input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]);
-        if (query.length) {
-            choices[query] = value;
-            [NSUserDefaults.standardUserDefaults setObject:choices forKey:@"choices"];
-        }
-        counts[value] = @([counts[value] integerValue]+4);
-        [NSUserDefaults.standardUserDefaults setObject:counts forKey:@"launches"];
-        return true;
-    }
-    if (IS(type,"Emoji")) countUse(value);
-    return paste(type,value,index);
+    return false;
 }
 
 void mac_more(void) {

@@ -150,16 +150,16 @@ test "a snippet that is gone can be neither edited nor deleted" {
     assert find_snippet(saved, ":two").key.is_empty()
 }
 
-priv fn shortcuts_changed(s: State) needs { Mac } {
+priv fn shortcuts_changed(mut s: State) needs { Mac } {
     if Mac.count("preferencesOpen") > 0 && !s.prefs.editing && (s.prefs.page == 36 || s.prefs.page == 72) { preference_page(s) }
-    if s.visible { draw(s) }
+    if s.visible { draw(mut s) }
 }
 
 priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.sys.Fs } {
     let launched = s.visible && event != 53 && event != 54
     if launched { hide(mut s) }
     if (launched && s.prefs.editing) || (event == 35 && Mac.count("preferencesOpen") > 0) {
-        let _shown = Mac.run("Show Settings", "", 0)
+        let _shown = Mac.run("Show Settings", "")
         return
     }
     if event == 54 {
@@ -187,7 +187,7 @@ priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.s
                 s.prefs.original = find_snippet(s.snippets, read("pickedSnippet", 0))
                 if launched {
                     preference_page(s)
-                    let _front = Mac.run("Show Settings", "", 0)
+                    let _front = Mac.run("Show Settings", "")
                 }
             }
             let name = s.prefs.original.key.clone()
@@ -203,7 +203,7 @@ priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.s
         }
         let error = save_editor(dir, s.prefs.original, key, text) ?? "Couldn’t save. Check the snippets file and try again."
         if !error.is_empty() {
-            let _reported = Mac.run("Editor Error", error, 0)
+            let _reported = Mac.run("Editor Error", error)
             return
         }
         s.snippets = read_snippets("$dir/snippets.json") ?? []
@@ -218,5 +218,5 @@ priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.s
         s.prefs.original = Snippet { key: "", text: "" }
     }
     preference_page(s)
-    if launched { let _front = Mac.run("Show Settings", "", 0) }
+    if launched { let _front = Mac.run("Show Settings", "") }
 }
