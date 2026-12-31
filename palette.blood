@@ -224,7 +224,7 @@ priv fn draw_blank(s: State) needs { Mac } {
     } else if s.mode == 0 && s.raw == ">" {
         symbol = "terminal"
         title = "Type a command"
-        hint = "Return runs it in ${read("terminal", 0)}."
+        hint = "Return runs it in ${terminal_name()}."
     } else if browsing(s) {
         if !s.browser.error.is_empty() {
             symbol = "exclamationmark.triangle"

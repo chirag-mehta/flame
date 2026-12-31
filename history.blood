@@ -46,8 +46,9 @@ priv fn elliptic_key() -> (Thing, Thing) needs { Mac } { (constant(c"kSecAttrKey
 
 priv fn private_kind() -> (Thing, Thing) needs { Mac } { (constant(c"kSecAttrKeyClass"), constant(c"kSecAttrKeyClassPrivate")) }
 
-// Ours to drop.
-priv fn private_key(raw: Thing) -> Option<Thing> needs { Mac } { Mac.key_from(raw, pairs([elliptic_key(), private_kind()]), 0) }
+priv fn private_key(raw: Thing) -> Option<Thing> needs { Mac } {
+    .Some(Mac.lend(Mac.key_from(raw, pairs([elliptic_key(), private_kind()]), 0) ?? return .None))
+}
 
 priv fn key_path(folder: str) -> str { "$folder/history.key" }
 
@@ -83,10 +84,15 @@ priv fn load_keys(folder: str) -> Option<Vec<Thing>> needs { Mac } {
     if size == 0 || size % KEY_SIZE != 0 { return .None }
     let keys: Vec<Thing> = []
     for i in 0..size / KEY_SIZE {
-        let key = private_key(Mac.part(all, Span { start: i * KEY_SIZE, size: KEY_SIZE })) ?? return .None
-        keys.push(key)
+        keys.push(private_key(Mac.part(all, Span { start: i * KEY_SIZE, size: KEY_SIZE })) ?? return .None)
     }
     .Some(keys)
+}
+
+priv fn use_keys(mut a: Archive, keys: Vec<Thing>) needs { Mac } {
+    for key in keys { let _kept = Mac.keep(key) }
+    for key in a.keys { Mac.drop(key) }
+    a.keys = keys.clone()
 }
 
 // Clips saved by early builds need a key from the Keychain. Looking for it never prompts. Copying it does, once.
@@ -104,14 +110,14 @@ priv fn import_old_key(mut a: Archive) needs { Mac } {
     if a.keys.len() != 1 { return }
     let raw = old_key(true) ?? return
     if Mac.length(raw) != KEY_SIZE { return }
-    Mac.drop(private_key(raw) ?? return)
+    let _usable = private_key(raw) ?? return
     let error: u64 = 0
     let own = Mac.file_data(Mac.datas(), ns(key_path(a.folder)), 0, mut error) ?? return
     if Mac.length(own) != KEY_SIZE { return }
     let both = Mac.lend(Mac.new(Mac.growing_data()))
     Mac.add_data(both, own)
     Mac.add_data(both, raw)
-    if save_keys(a.folder, both, true) { a.keys = load_keys(a.folder) ?? return }
+    if save_keys(a.folder, both, true) { use_keys(mut a, load_keys(a.folder) ?? return) }
 }
 
 priv fn cipher() -> Thing needs { Mac } { constant(c"kSecKeyAlgorithmECIESEncryptionCofactorX963SHA256AESGCM") }
@@ -208,7 +214,7 @@ priv fn read_clips(a: Archive) -> (Vec<Clip>, u64, bool) needs { Mac } {
 
 priv fn restore_clips(mut a: Archive, cutoff: u64, unlock: bool, turn: u64) -> News needs { Mac } {
     let ready = open_archive(mut a) && erase(a, "DELETE FROM clips WHERE id < ?", cutoff * 1000000)
-    if ready && a.keys.is_empty() { a.keys = load_keys(a.folder) ?? [] }
+    if ready && a.keys.is_empty() { use_keys(mut a, load_keys(a.folder) ?? []) }
     if ready && unlock { import_old_key(mut a) }
     if !ready || a.keys.is_empty() { return .Restored { turn: turn, opened: false, locked: false, unread: 0, clips: [] } }
     let (clips, unread, opened) = read_clips(a)
@@ -252,8 +258,7 @@ priv fn do_job(mut a: Archive, task: Request) -> Option<Thing> needs { Mac } {
         .Close => {
             if a.database != 0 { let _ = Mac.close_database(a.database) }
             a.database = 0
-            for key in a.keys { Mac.drop(key) }
-            a.keys = []
+            use_keys(mut a, [])
         }
     }
     .None
@@ -428,7 +433,6 @@ priv fn clear_history(mut h: History) needs { Mac } {
     h.locked = false
     h.asked.clear()
     h.shrinking.clear()
-    h.pending = 0
     close_clip(mut h)
     Mac.uncache_all(h.entries)
     Mac.uncache_all(h.small)
@@ -481,8 +485,8 @@ priv fn hear_history(mut s: State, news: News) needs { Mac, std.sys.Fs } {
             history_notice(mut s.history, notice)
         }
         .Saved { turn, clip, entry, failure } => {
+            s.history.pending -= std.num.min(clip.bytes, s.history.pending)
             if turn == s.history.turn {
-                s.history.pending -= std.num.min(clip.bytes, s.history.pending)
                 if failure.is_empty() {
                     if s.history.notice.starts_with("Clip not saved") { history_notice(mut s.history, if s.history.locked { LOCKED } else { "" }) }
                     cache_entry(s.history, clip.id, entry)
@@ -493,14 +497,17 @@ priv fn hear_history(mut s: State, news: News) needs { Mac, std.sys.Fs } {
             Mac.drop(entry)
         }
         .Loaded { id, entry } => {
-            let wanted = s.history.asked.remove(id)
+            let wanted = s.history.asked.contains(id)
             if entry is .Some(whole) {
+                let _asked = s.history.asked.remove(id)
                 if wanted {
                     cache_entry(s.history, id, whole)
                     if s.history.open is .Some((_, before)) { Mac.drop(before) }
                     s.history.open = .Some((id, whole))
                 } else { Mac.drop(whole) }
-            } else if wanted { history_notice(mut s.history, "Couldn’t read a saved clip") }
+            } else if wanted { // It stays on the list of questions, so that drawing the page doesn't ask again until it reopens.
+                history_notice(mut s.history, "Couldn’t read a saved clip")
+            }
         }
         .NotRemoved => history_notice(mut s.history, "Couldn’t remove saved clips")
     }

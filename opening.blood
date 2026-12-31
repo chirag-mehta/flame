@@ -160,8 +160,8 @@ priv fn command_refused(command: Command) needs { Mac } {
 priv fn carry_out(mut s: State, action: str, value: str, clip: u64) -> bool needs { Mac } {
     match action {
         "Application" | "File" | "Folder" | "Setting" => open_place(action, value)
-        "Copy Only" | "Copy Path" => if clip != 0 { copy_clip(s.history, clip) } else { copy_text(ns(value)) }
-        "Copy File" => copy_file(value)
+        "Copy Only" | "Copy Path" => (if clip != 0 { copy_clip(s.history, clip) } else { copy_text(ns(value)) }) is .Some(_)
+        "Copy File" => copy_things(list([Mac.file_link(Mac.links(), ns(value))])) is .Some(_)
         "Reveal in Finder" => { reveal(value); true }
         "Google" => search_web(value)
         "Command" => { run_command(value); true }

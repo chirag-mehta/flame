@@ -328,6 +328,7 @@ priv fn hide(mut s: State) needs { Mac } {
     s.browser = Browser {}
     s.rows.clear()
     close_clip(mut s.history)
+    s.history.asked.clear()
     Mac.hide()
 }
 

@@ -359,7 +359,7 @@ extern service Mac {
     @objc("writeObjects:") fn place(board: Thing, things: Thing) -> bool
     @objc("setString:forType:") fn place_text(board: Thing, text: Thing, kind: Thing) -> bool
     @objc_class("NSPasteboardItem") fn board_item() -> Thing
-    @objc("types") fn types(item: Thing) -> Thing
+    @objc("types") fn types(item: Thing) -> Option<Thing>
     @objc("dataForType:") fn data_as(item: Thing, kind: Thing) -> Option<Thing>
     @objc("stringForType:") fn text_as(item: Thing, kind: Thing) -> Option<Thing>
     @objc("setData:forType:") fn set_data(item: Thing, data: Thing, kind: Thing) -> bool

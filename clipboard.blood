@@ -45,7 +45,7 @@ priv fn snapshot(items: Thing) -> (Option<Entry>, bool) needs { Mac } {
     let copies: Vec<Thing> = []
     for i in 0..Mac.size(items) {
         let item = Mac.item(items, i)
-        let types = Mac.types(item)
+        let types = Mac.types(item) ?? return (.None, false) // Something newer was copied.
         for t in 0..Mac.size(types) { if private_type(said(.Some(Mac.item(types, t)))) { return (.None, false) } }
         let parts: Vec<(Thing, Thing)> = []
         for t in 0..Mac.size(types) {
@@ -95,25 +95,25 @@ priv fn board_items(saved: Thing) -> Thing needs { Mac } {
     list(made)
 }
 
-priv fn copy_text(text: Thing) -> bool needs { Mac } {
-    let _version = Mac.empty(clipboard())
-    Mac.place_text(clipboard(), text, constant(c"NSPasteboardTypeString"))
+// These answer with the clipboard's version, which tells Flame later whether someone has copied something newer.
+priv fn copy_text(text: Thing) -> Option<i64> needs { Mac } {
+    let version = Mac.empty(clipboard())
+    if Mac.place_text(clipboard(), text, constant(c"NSPasteboardTypeString")) { .Some(version) } else { .None }
 }
 
-priv fn copy_file(path: str) -> bool needs { Mac } {
-    let _version = Mac.empty(clipboard())
-    Mac.place(clipboard(), list([Mac.file_link(Mac.links(), ns(path))]))
+priv fn copy_things(things: Thing) -> Option<i64> needs { Mac } {
+    let version = Mac.empty(clipboard())
+    if Mac.place(clipboard(), things) { .Some(version) } else { .None }
 }
 
 // Flame put this there itself, so it isn't a new clip.
-priv fn copy_clip(h: History, id: u64) -> bool needs { Mac } {
-    let entry = entry_now(h, id) ?? return false
-    let items = board_items(Mac.entry(entry, ns("items")) ?? return false)
-    if Mac.size(items) == 0 { return false }
-    let _version = Mac.empty(clipboard())
-    if !Mac.place(clipboard(), items) { return false }
-    Mac.saw_board(Mac.changes(clipboard()))
-    true
+priv fn copy_clip(h: History, id: u64) -> Option<i64> needs { Mac } {
+    let entry = entry_now(h, id) ?? return .None
+    let items = board_items(Mac.entry(entry, ns("items")) ?? return .None)
+    if Mac.size(items) == 0 { return .None }
+    let version = copy_things(items) ?? return .None
+    Mac.saw_board(version)
+    .Some(version)
 }
 
 // About three times a second. macOS doesn't say when something is copied.
@@ -162,8 +162,9 @@ priv struct Pasting {
 
 // Puts a clip, a snippet or an emoji on the clipboard and pastes it as soon as the app you came from is back in front.
 priv fn paste(mut s: State, kind: str, value: str, clip: u64) -> bool needs { Mac } {
+    let version: i64 = 0
     if clip != 0 && kind != "Use Plain Text" {
-        if !copy_clip(s.history, clip) { return false }
+        version = copy_clip(s.history, clip) ?? return false
     } else {
         let text = ns(value)
         if clip != 0 {
@@ -171,14 +172,14 @@ priv fn paste(mut s: State, kind: str, value: str, clip: u64) -> bool needs { Ma
             text = Mac.entry(entry, ns("text")) ?? ns("")
             if Mac.length(text) == 0 { Mac.beep(); return false }
         }
-        if !copy_text(text) { return false }
-        Mac.saw_board(Mac.changes(clipboard()))
+        version = copy_text(text) ?? return false
+        Mac.saw_board(version)
     }
     let app = Mac.target() ?? return true
     if Mac.has_quit(app) || !Mac.can_paste() { return true }
     stop_pasting(mut s)
-    s.pasting = Pasting { app: .Some(Mac.keep(app)), version: Mac.changes(clipboard()), left: 10 }
-    later(20, PASTE, s.pasting.version.to_u64())
+    s.pasting = Pasting { app: .Some(Mac.keep(app)), version: version, left: 10 }
+    later(20, PASTE, version.to_u64())
     true
 }
 
