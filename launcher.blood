@@ -537,7 +537,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     }
                     MOUSE => follow_drag(mut s.windows, unpack_mouse(Mac.delivered()), s.visible)
                     FIT_AGAIN => { if Mac.delivered() == s.windows.turn { let _moved = fit_window(mut s.windows); note(room, s) } }
-                    78 => toggle_windows(mut s.windows)
+                    78 => { toggle_windows(mut s.windows); note(room, s) }
                     RECORDED => { if record_shortcut(mut s.shortcuts, Mac.delivered()) { shortcuts_changed(mut s) } }
                     RESET => { if choose_shortcut(mut s.shortcuts, Mac.delivered(), standard_shortcut(Mac.delivered())) { shortcuts_changed(mut s) } }
                     TRY_AGAIN => { if retry_shortcuts(mut s.shortcuts) { shortcuts_changed(mut s) } }

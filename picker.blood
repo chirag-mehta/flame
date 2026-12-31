@@ -201,12 +201,14 @@ priv fn show_menu(mut s: State) needs { Mac } {
             if !Mac.is_showing(panel) {
                 s.picker.shown += 1
                 open_menu(panel, at.above, frame.h)
+                note(s.room, s)
             }
         }
     }
     if area.h == 0.0 && Mac.is_showing(panel) { Mac.take_down(panel, .None) }
     let k = take_keys(s.room) ?? return
-    k.line.shown = if area.h > 0.0 { 1 } else { 0 }
+    // Once you have typed on, these rows are old and must not take a key. The next change draws them again.
+    k.line.shown = if area.h > 0.0 && k.turn == s.picker.turn { 1 } else { 0 }
     k.menu = area
     give_keys(s.room, move k)
 }

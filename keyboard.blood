@@ -121,7 +121,7 @@ priv fn press_key(proxy: u64, code: u16, flags: u64) needs { Mac } {
 }
 
 priv fn hold(mut k: Keys, event: Thing) needs { Mac } {
-    let copy = Mac.copy_event(event) ?? return
+    let copy = Mac.copy_event(event) ?? Mac.keep(event)
     Mac.set_event_number(copy, SOURCE, OWN.to_i64())
     k.held.push(copy)
 }
@@ -369,7 +369,10 @@ pub fn on_focus_notice(block: u64, note: u64) needs { Mac } { Mac.start_work(mai
 @c_fn("flame_focus")
 pub fn on_focus(room: u64) needs { Mac } {
     let k = take_keys(room) ?? return
+    let before = k.in_flame
     k.in_flame = Mac.key_window(Mac.application(Mac.applications())) is .Some(_)
+    // Late news. What is typed or held by now belongs to the app in front.
+    if k.in_flame == before && k.app == front_pid() { give_keys(room, move k); return }
     forget_line(mut k.line)
     tell_name(mut k)
     k.app = 0 // Keys meant for the last app must not land in this one.
@@ -517,6 +520,7 @@ priv fn expand(mut s: State, move wanted: Expansion) needs { Mac, std.sys.Fs } {
         }
     }
     watch_clipboard(mut s) // Saves what you copied last, before it is lent.
+    if !awaited(s.room, ticket) { return } // That can take a while.
     if Mac.trusted() && lend_clipboard(s.room, wanted.text, ticket) {
         let k = take_keys(s.room) ?? return
         k.lent = ticket
