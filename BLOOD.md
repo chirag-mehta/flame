@@ -55,7 +55,7 @@ The same offscreen test ran once on each build, with 100 edits and 90 selection 
 | 84aa54c | 42,936 | 6.56 / 9.99 ms | 0.51 / 1.40 ms |
 | Redesigned panel | 42,937 | 6.50 / 8.71 ms | 1.11 / 1.66 ms |
 
-The clipboard preserves the original image data for paste. [Drawing.h](Mac/Drawing.h) uses ImageIO off the main thread to decode small copies for rows and a separate copy sized for the selected preview. A local stress test rendered eight rows with the same 5120 × 2880 PNG. Peak process memory dropped from 541 MiB with full-size images to 129 MiB with 64-pixel thumbnails. This was a single synthetic run during development and measured thumbnails only.
+The clipboard preserves the original image data for paste. [history.blood](history.blood) uses ImageIO off the main thread to decode small copies for rows and a separate copy sized for the selected preview. A local stress test rendered eight rows with the same 5120 × 2880 PNG. Peak process memory dropped from 541 MiB with full-size images to 129 MiB with 64-pixel thumbnails. This was a single synthetic run during development and measured thumbnails only.
 
 #### Earlier versions
 
@@ -70,7 +70,7 @@ The revised search with 42,934 entries took 7.09 ms median and 11.04 ms p95 over
 
 ### Clipboard across launches
 
-[Blood](launcher.blood) owns the ordered list, filtering and age cutoff. It passes the same cutoff to the host at startup that it uses to retire old items while running. [History.h](Mac/History.h) serializes writes, reads and removal on a background queue using SQLite. Each record has a timestamp ID in microseconds. Only the small encrypted summary needs to be opened to populate search. The full payload preserves every type on each pasteboard item. A cache miss for a preview starts an asynchronous load. A paste waits for the original data. Removing an item or clearing the list also evicts cached representations. An in-flight save cannot repopulate a cleared list.
+[Blood](launcher.blood) owns the ordered list, filtering and age cutoff. The same cutoff applies at startup and while running. [history.blood](history.blood) serializes writes, reads and removal on a background queue using SQLite. The queue owns the open database and its keys in a shared box, and each job reports back to the launcher as an event with a value. [clipboard.blood](clipboard.blood) watches the clipboard and pastes, and [opening.blood](opening.blood) opens what you choose. Each record has a timestamp ID in microseconds. Only the small encrypted summary needs to be opened to populate search. The full payload preserves every type on each pasteboard item. A cache miss for a preview starts an asynchronous load. A paste waits for the original data. Removing an item or clearing the list also evicts cached representations. An in-flight save cannot repopulate a cleared list.
 
 The host uses Apple Security's [key encryption APIs](https://developer.apple.com/documentation/security/using-keys-for-encryption) with ECIES and AES-GCM. The key lives in a file with 0600 permissions. It used to live in the login Keychain, which ties access to the exact build when an app has no Apple team ID, so every update locked the history. A stable local certificate fixes Accessibility but not this.
 
