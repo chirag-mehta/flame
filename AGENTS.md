@@ -1,0 +1,78 @@
+# Working on Flame
+
+Flame is a macOS launcher, and a way to learn how far [Blood](https://github.com/anomalyco/blood) goes on the desktop.
+
+## The one rule
+
+**Write everything in Blood.** No Objective-C, C, Swift or anything else, also when macOS seems to ask for it. Blood can call any macOS function, send any Objective-C message, make classes and blocks, and take calls back.
+
+What is left in `Mac/` is older Objective-C on its way out. Move it to Blood, and don't add to it.
+
+## Read the rest with care
+
+Everything below is a suggestion. It was tried with Blood 0.0.26 in December 2026.
+
+Blood is very new and changes fast, with a release every day or two and no promise that old code keeps working. A pattern here may already have a better replacement, or be wrong. So don't copy these as they are. Look up how it is done today, think about what fits the problem in front of you, and make up something better when you can. Then update this file.
+
+A good start:
+
+- `blood --version` and `blood update --check` say how far this file is behind.
+- `blood guide list` shows the guides for the version you have. When they disagree with this file, believe the guides.
+- After an upgrade, `UPGRADE.md` and `api-diff.txt` in `~/.blood/toolchains/v*/share/migrations/` say what changed.
+- A small test answers a language question faster than a guess does.
+
+## Patterns that have worked
+
+**One place owns the state.** `State` in `launcher.blood` holds it, and only the main loop changes it. A callback calls `deliver(event, value)` and returns. Threads stay simple, and Blood has no mutable globals anyway.
+
+**Decisions stay apart from macOS.** Ranking, typing, layout and sums are plain functions with tests beside them. The code that calls macOS is thin.
+
+**Functions say what they use.** With `needs { std.sys.Fs }` in the signature, a test can provide `std.sys.MemFs` and never touch a real file.
+
+**Declarations come from Apple's headers.** Blood can't check them. A wrong type compiles and then breaks at random. The headers are under `xcrun --show-sdk-path`.
+
+**Nullable means `Option`.** Objective-C ignores a message to nothing. Blood stops the app.
+
+**What you need later, you keep.** What macOS returns lasts until the next event. `Mac.keep` holds on to it and `Mac.drop` lets go. `Mac.new` and `Mac.alloc` return something you already hold.
+
+**Callbacks are thin.** `@c_fn("flame_x")` gives a function a name that macOS can call, and `@c_symbol("flame_x")` gives you its address. The callback calls a normal function that a test can call too. Away from the main thread, it opens and closes its own pool.
+
+**Classes are made while Flame runs.** `own_class` in `mac.blood` takes a name, a parent and pairs of method and function. `block` and `block_with` make blocks by hand. Blood also has a typed `@objc_block`, which Flame hasn't tried and which may be better.
+
+**Traps are for bugs, not for input.** Blood stops on overflow, a bad index, division by zero and a cut through the middle of a character. Check first where a value comes from outside.
+
+**Old and new run side by side.** When replacing something, take both versions through the same steps and compare what they show and do. `NSZombieEnabled=YES` finds objects that were let go too early.
+
+## Open questions
+
+- Blood has its own window and drawing package, `pkg/ui`. Flame uses AppKit through `mac.blood`. Would `pkg/ui` do for a launcher now?
+- `mac.blood` is one long list of declarations. Is there a way to generate or check them?
+
+## Finding your way
+
+| Files | What they do |
+| --- | --- |
+| `launcher.blood`, `events.blood` | The state, the main loop, and how events reach it |
+| `mac.blood` | Every macOS call, with helpers for text, lists, blocks and classes |
+| `look.blood`, `palette.blood`, `actions.blood` | Colours and fonts, what the launcher shows, and Command K |
+| `engine.blood`, `paths.blood`, `answers.blood` | Ranking, file names and sums |
+| `prefs.blood`, `preferences.blood` | The Settings window, and what is on its pages |
+| `clipboard.blood`, `history.blood` | Copying, pasting and the encrypted history |
+| `keyboard.blood`, `typing.blood`, `picker.blood`, `caret.blood` | Snippets and the emoji menu |
+| `windows.blood`, `shortcuts.blood` | Moving windows, and global shortcuts |
+
+- `./test.sh` runs the tests, the checker and the linter.
+- `./build.sh` makes `build/Flame.app`.
+- `./ship.sh` does both, replaces the installed app and prints `flame doctor`, which says what works and what is missing.
+- `flame results "query"` prints what a search finds. `flame bench` and `flame bench ui` measure speed.
+
+The look is solid near-black, bright text, a deep red chosen row and strong contrast. It is keyboard first, with little text.
+
+## Worth reading
+
+- [BLOOD.md](BLOOD.md) is the longer story of this app, with measurements.
+- `blood guide ffi`, `traps`, `effects`, `ownership`, `testing` and `style`.
+- `~/.blood/toolchains/v*/share/skill/` has examples, and the whole standard library as signatures in `std.sig`.
+- [Blood's repository and releases](https://github.com/anomalyco/blood/releases).
+- [bloodcast](https://github.com/Noelithub77/bloodcast), another launcher in Blood, for three systems. Its licence is GPL-3.0, so take ideas and not code.
+- [Apple's AppKit reference](https://developer.apple.com/documentation/appkit) says what each call does. The headers say what may be nothing.
