@@ -1,6 +1,6 @@
 Package {
     name: "flame"
-    version: "0.6.1"
+    version: "0.6.2"
     ffi: Ffi {
         symbols: [
             "mac_*", "flame_*", "AXIsProcessTrusted", "CGPreflightPostEventAccess", "dispatch_async_f", "dispatch_get_global_queue", "dlsym",
