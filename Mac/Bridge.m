@@ -45,6 +45,13 @@ void mac_deliver(uint64_t event, uint64_t value) {
 }
 uint64_t mac_delivered(void) { return delivered; }
 
+// For windows.blood, until the launcher's own window and menu are in Blood too.
+static NSString *windowsNote = @"";
+void *mac_launcher(void) { return (__bridge void *)panel; }
+void *mac_menu(void) { return (__bridge void *)status.menu; }
+void *mac_target(void) { return (__bridge void *)target; }
+void mac_windows_note(SLICE(text)) { windowsNote = STR(text); }
+
 @interface Canvas : NSView
 @end
 @implementation Canvas
@@ -100,7 +107,6 @@ static BOOL scrollList(NSEvent *e) {
     return YES;
 }
 
-#import "Windows.h"
 #import "Actions.h"
 #import "Terminal.h"
 
@@ -170,11 +176,6 @@ static BOOL scrollList(NSEvent *e) {
     [super sendEvent:e];
 }
 - (void)action:(NSControl *)sender {
-    if (sender.tag == 78) {
-        [NSUserDefaults.standardUserDefaults setBool:snappingEnabled() forKey:@"disableSnapping"];
-        syncWindowKeys();
-        return;
-    }
     if (sender.tag == 31) fullScanRequested = YES;
     if (sender.tag == 16) {
         paused = !paused;
@@ -367,7 +368,7 @@ void mac_start(bool background) {
     catalog();
     warmIndex();
     [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer){ clipboardTick(); }];
-    [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *timer){ retryShortcuts(); syncWindowKeys(); emit(13); }];
+    [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *timer){ retryShortcuts(); emit(13); }];
     [NSTimer scheduledTimerWithTimeInterval:300 repeats:YES block:^(NSTimer *timer){ catalog(); warmIndex(); }];
     emit(13);
 }
@@ -526,10 +527,6 @@ uint64_t mac_count(SLICE(f)) {
     if (IS(key,"warm")) return warm.count;
     if (IS(key,"files")) return files.count;
     if (IS(key,"waiting")) return lookup != nil;
-    if (IS(key,"screenW")) return snapArea.size.width;
-    if (IS(key,"screenH")) return snapArea.size.height;
-    if (IS(key,"windowW")) return snapFrame.size.width;
-    if (IS(key,"windowH")) return snapFrame.size.height;
     if (IS(key,"historyLocked")) return historyLocked;
     if (IS(key,"paused")) return paused;
     if (IS(key,"clip")) {

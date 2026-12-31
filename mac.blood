@@ -14,13 +14,16 @@ priv struct Point { x: f64, y: f64 }
 @repr(C) @derive(Copy)
 priv struct Rect { x: f64, y: f64, w: f64, h: f64 }
 
+@repr(C) @derive(Copy)
+priv struct KeyName { owner: u32, id: u32 }
+
 priv const UTF8: u64 = 4
 
 extern service Mac {
-    fn windows(actions: [u8]) = "mac_windows"
-    fn end_drag() = "mac_end_drag"
-    fn focus_window(slot: u64, preview: bool, drag: bool) -> bool = "mac_focus_window"
-    fn place_window(x: u64, y: u64, w: u64, h: u64) -> bool = "mac_place_window"
+    fn menu() -> Option<Thing> = "mac_menu"
+    fn launcher() -> Thing = "mac_launcher"
+    fn target() -> Option<Thing> = "mac_target"
+    fn windows_note(text: [u8]) = "mac_windows_note"
     fn preferences(page: u64, editing: bool) = "mac_preferences"
     fn confirm(question: [u8], detail: [u8], action: [u8]) -> bool = "mac_confirm"
     fn widget(style: [u8], tag: u64, text: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_widget"
@@ -166,6 +169,82 @@ extern service Mac {
     @objc("transform") fn transform(class: Thing) -> Thing
     @objc("scaleBy:") fn scale(transform: Thing, by: f64)
     @objc("concat") fn apply(transform: Thing)
+
+    @objc("retain") fn keep(o: Thing) -> Thing
+    @objc("isEqual:") fn same(a: Thing, b: Thing) -> bool
+    fn moment(from: u64, nanoseconds: i64) -> u64 = "dispatch_time"
+    fn start_later(at: u64, queue: u64, value: u64, work: std.ffi.CFn<fn(u64) -> ()>) = "dispatch_after_f"
+
+    @objc_class("NSWorkspace") fn workspaces() -> Thing
+    @objc("sharedWorkspace") fn workspace(class: Thing) -> Thing
+    @objc("frontmostApplication") fn front_app(workspace: Thing) -> Option<Thing>
+    @objc_class("NSRunningApplication") fn running_apps() -> Thing
+    @objc("runningApplicationsWithBundleIdentifier:") fn running(class: Thing, id: Thing) -> Thing
+    @objc("isTerminated") fn has_quit(app: Thing) -> bool
+    @objc("processIdentifier") fn pid_of(app: Thing) -> i32
+    fn own_pid() -> i32 = "getpid"
+
+    // What these three hand over is ours to drop.
+    fn app_element(pid: i32) -> Option<Thing> = "AXUIElementCreateApplication"
+    fn read_attribute(el: Thing, name: Thing, mut value: u64) -> i32 = "AXUIElementCopyAttributeValue"
+    fn pack_pair(kind: u32, pair: Point) -> Option<Thing> = "AXValueCreate"
+    fn unpack_pair(value: Thing, kind: u32, mut pair: Point) -> bool = "AXValueGetValue"
+    fn write_attribute(el: Thing, name: Thing, value: Thing) -> i32 = "AXUIElementSetAttributeValue"
+    fn can_write(el: Thing, name: Thing, mut yes: bool) -> i32 = "AXUIElementIsAttributeSettable"
+    fn patience(el: Thing, seconds: f32) -> i32 = "AXUIElementSetMessagingTimeout"
+    @c_symbol("flame_fit_again") fn fit_again() -> std.ffi.CFn<fn(u64) -> ()>
+
+    @objc_class("NSScreen") fn screen_class() -> Thing
+    @objc("screens") fn screens(class: Thing) -> Thing
+    @objc("mainScreen") fn main_screen(class: Thing) -> Option<Thing>
+    @objc("frame") fn screen_frame(screen: Thing) -> Rect
+    @objc("visibleFrame") fn screen_space(screen: Thing) -> Rect
+
+    @objc_class("NSPanel") fn panels() -> Thing
+    @objc("initWithContentRect:styleMask:backing:defer:") fn panel_at(empty: Thing, move place: Rect, style: u64, backing: u64, later: bool) -> Thing
+    @objc("setOpaque:") fn set_solid(window: Thing, solid: bool)
+    @objc("setBackgroundColor:") fn set_back(o: Thing, colour: Thing)
+    @objc("setIgnoresMouseEvents:") fn set_untouchable(window: Thing, on: bool)
+    @objc("setLevel:") fn set_level(window: Thing, level: i64)
+    @objc("setAnimationBehavior:") fn set_motion(window: Thing, kind: i64)
+    @objc("contentView") fn content(window: Thing) -> Option<Thing>
+    @objc("setFrame:display:") fn set_place(window: Thing, move place: Rect, now: bool)
+    @objc("orderFrontRegardless") fn bring_up(window: Thing)
+    @objc("orderOut:") fn take_down(window: Thing, sender: Option<Thing>)
+    @objc("setWantsLayer:") fn set_layered(view: Thing, on: bool)
+    @objc("layer") fn layer(view: Thing) -> Option<Thing>
+    @objc("setCornerRadius:") fn set_corner(layer: Thing, radius: f64)
+    @objc("setBorderWidth:") fn set_border(layer: Thing, width: f64)
+    @objc("setBorderColor:") fn set_border_colour(layer: Thing, colour: Thing)
+    @objc("clearColor") fn clear(class: Thing) -> Thing
+    @objc("CGColor") fn core_colour(colour: Thing) -> Thing
+
+    @objc_class("NSMenu") fn menus() -> Thing
+    @objc_class("NSMenuItem") fn menu_items() -> Thing
+    @objc("separatorItem") fn separator(class: Thing) -> Thing
+    @objc("addItem:") fn add_item(menu: Thing, item: Thing)
+    @objc("addItemWithTitle:action:keyEquivalent:") fn new_item(menu: Thing, title: Thing, action: u64, key: Thing) -> Thing
+    @objc("insertItemWithTitle:action:keyEquivalent:atIndex:") fn insert_item(menu: Thing, title: Thing, action: u64, key: Thing, at: i64) -> Thing
+    @objc("itemWithTag:") fn item_tagged(menu: Thing, tag: i64) -> Option<Thing>
+    @objc("setSubmenu:") fn set_submenu(item: Thing, menu: Thing)
+    @objc("setTitle:") fn set_title(item: Thing, title: Thing)
+    @objc("setTag:") fn set_tag(item: Thing, tag: i64)
+    @objc("setTarget:") fn set_target(item: Thing, target: Thing)
+    @objc("setState:") fn set_state(item: Thing, state: i64)
+    @objc("setImage:") fn set_image(item: Thing, image: Option<Thing>)
+    @objc("imageWithSystemSymbolName:accessibilityDescription:") fn system_image(class: Thing, name: Thing, about: Option<Thing>) -> Option<Thing>
+
+    fn key_target() -> u64 = "GetApplicationEventTarget"
+    fn register_key(code: u32, flags: u32, move name: KeyName, target: u64, options: u32, mut key: u64) -> i32 = "RegisterEventHotKey"
+    fn free_key(key: u64) -> i32 = "UnregisterEventHotKey"
+    @objc_class("NSEvent") fn event_class() -> Thing
+    @objc("addGlobalMonitorForEventsMatchingMask:handler:") fn watch_events(class: Thing, kinds: u64, block: u64) -> Option<Thing>
+    @objc("removeMonitor:") fn stop_watching(class: Thing, watcher: Thing)
+    @objc("type") fn kind_of(event: Thing) -> u64
+    @objc("modifierFlags") fn modifiers(event: Thing) -> u64
+    @objc("CGEvent") fn core_event(event: Thing) -> Option<Thing>
+    fn place_of(event: Thing) -> Point = "CGEventGetLocation"
+    @c_symbol("flame_mouse") fn mouse_watcher() -> std.ffi.CFn<fn(u64, Thing) -> ()>
 }
 
 priv fn ns(text: str) -> Thing needs { Mac } {

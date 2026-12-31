@@ -97,6 +97,7 @@ priv struct State {
     picker: Picker = Picker {}
     panel: ActionPanel = ActionPanel {}
     browser: Browser = Browser {}
+    windows: Windows = Windows {}
     home: str = ""
     mode: u64 = 0
     trigger_search: bool = false
@@ -349,7 +350,8 @@ priv fn choose(mut s: State) needs { Mac } {
         let row = s.rows[s.cursor]
         if row.kind == "Window" {
             if !Mac.trusted() { let _access = Mac.run("Access", "", 0); return }
-            if arrange_window(row.slot, false, false) { hide(mut s) }
+            let slot = row.slot
+            if arrange_window(mut s.windows, slot, true) { hide(mut s) }
             else { s.failure = "This window can’t move or resize."; draw(s) }
             return
         }
@@ -454,12 +456,12 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
         let path = "$home/Library/Application Support/Flame/snippets.json"
         provide { Mac } {
             Mac.start(background)
-            Mac.windows(std.text.join(window_actions(), "\n"))
             Mac.history_start(oldest_clip(seconds()))
             defer Mac.history_finish()
             defer Mac.unwatch()
             if !login_settled() { let _signed_up = open_at_login(true) }
             let s = State { catalog: load_index(), home: home.clone(), paused: Mac.count("paused") > 0 }
+            start_windows(mut s.windows)
             loop {
                 let event = Mac.event()
                 if s.panel.open && panel_event(mut s, event) { continue }
@@ -549,7 +551,11 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                             let _unlock = Mac.run("Unlock History", "", 0)
                         }
                     }
+                    MOUSE => follow_drag(mut s.windows, unpack_mouse(Mac.delivered()), s.visible)
+                    FIT_AGAIN => { if Mac.delivered() == s.windows.turn { let _moved = fit_window(mut s.windows) } }
+                    78 => toggle_windows(mut s.windows)
                     13 => {
+                        sync_windows(mut s.windows)
                         let items = read_snippets(path) ?? []
                         let changed = std.json.encode(s.snippets) != std.json.encode(items)
                         let refresh = changed && s.prefs.page == 37 && !s.prefs.editing && Mac.count("preferencesOpen") > 0
@@ -583,12 +589,11 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         if s.visible && s.mode == 1 { draw(s) }
                     }
                     _ => {
-                        if event >= 200 && event < 422 {
+                        if event >= 200 && event < 200 + window_actions().len() {
                             if !Mac.trusted() { preferences_event(mut s, 38, "$home/Library/Application Support/Flame") }
                             else {
-                                let moved = arrange_window(event % 100, event >= 300 && event < 400, event >= 300)
-                                if event >= 400 { Mac.end_drag() }
-                                if event < 300 && s.visible && moved { hide(mut s) }
+                                let moved = arrange_window(mut s.windows, event - 200, s.visible)
+                                if s.visible && moved { hide(mut s) }
                             }
                         } else if event >= 100 && event < 108 {
                             let target = s.offset + event - 100

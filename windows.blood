@@ -64,10 +64,460 @@ priv fn window_matches(query: str) -> Vec<ResultRow> {
     results
 }
 
-priv fn arrange_window(slot: u64, preview: bool, drag: bool) -> bool needs { Mac } {
-    if !Mac.focus_window(slot, preview, drag) { return false }
-    let tile = window_tile(slot, Mac.count("screenW"), Mac.count("screenH"), Mac.count("windowW"), Mac.count("windowH"))
-    Mac.place_window(tile.x, tile.y, tile.w, tile.h)
+priv struct Display {
+    whole: Rect // Measured from the top left of the first display, as windows are. macOS measures displays from the bottom.
+    space: Rect // Without the menu bar and the Dock.
+    main: bool = false
+}
+
+// The move under way.
+priv struct Fit {
+    window: Thing
+    dest: Rect
+    area: Rect
+    before: Option<Rect> = .None
+    started: u64
+    restoring: bool
+}
+
+@derive(Copy)
+priv struct Saved { window: Thing, place: Rect }
+
+priv struct Drag {
+    following: bool = false
+    window: Option<Thing> = .None
+    from: Option<Rect> = .None
+    display: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    slot: Option<u64> = .None
+}
+
+// Everything macOS lends us here has to outlive one event, so it is kept, and dropped when we are done with it.
+priv struct Windows {
+    menu: Option<Thing> = .None
+    keys: Vec<u64> = [] // 0 is a shortcut another app holds.
+    found: u64 = 0
+    fit: Option<Fit> = .None
+    turn: u64 = 0 // Counts moves. A newer one stops the older one's retries.
+    last_move: str = "none yet"
+    saved: Vec<Saved> = []
+    preview: Option<Thing> = .None
+    watcher: Option<Thing> = .None
+    drag: Drag = Drag {}
+}
+
+priv const MOUSE: u64 = 40
+priv const FIT_AGAIN: u64 = 41
+priv const RESTORE: u64 = 10
+
+priv fn right(r: Rect) -> f64 { r.x + r.w }
+priv fn bottom(r: Rect) -> f64 { r.y + r.h }
+priv fn same_place(a: Rect, b: Rect) -> bool { a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h }
+priv fn holds(r: Rect, p: Point) -> bool { p.x >= r.x && p.x < right(r) && p.y >= r.y && p.y < bottom(r) }
+priv fn close_to(a: f64, b: f64) -> bool { (a - b).abs() < 1.0 }
+
+// Turns a place measured from the bottom into one measured from the top, and back.
+priv fn flip(r: Rect, top: f64) -> Rect { Rect { x: r.x, y: top - bottom(r), w: r.w, h: r.h } }
+
+// The same place, or as near as fits in the area.
+priv fn inside(r: Rect, area: Rect) -> Rect {
+    let w = std.f64.min(r.w, area.w)
+    let h = std.f64.min(r.h, area.h)
+    Rect { x: std.f64.max(area.x, std.f64.min(r.x, right(area) - w)), y: std.f64.max(area.y, std.f64.min(r.y, bottom(area) - h)), w: w, h: h }
+}
+
+// A window that can't take the exact size keeps to the edge it was sent to.
+priv fn rest(dest: Rect, got: Rect, area: Rect) -> Point {
+    let x = if dest.x > area.x && right(dest) == right(area) { right(area) - got.w } else { dest.x }
+    let y = if dest.y > area.y && bottom(dest) == bottom(area) { bottom(area) - got.h } else { dest.y }
+    Point { x: std.f64.max(area.x, std.f64.min(x, right(area) - got.w)), y: std.f64.max(area.y, std.f64.min(y, bottom(area) - got.h)) }
+}
+
+// The display with most of the window on it.
+priv fn display_of(r: Rect, displays: Vec<Display>) -> u64 {
+    let best = 0u64
+    let largest = 0.0
+    for i in 0..displays.len() { if displays[i].main { best = i } }
+    for i in 0..displays.len() {
+        let d = displays[i].whole
+        let w = std.f64.min(right(r), right(d)) - std.f64.max(r.x, d.x)
+        let h = std.f64.min(bottom(r), bottom(d)) - std.f64.max(r.y, d.y)
+        if w > 0.0 && h > 0.0 && w * h > largest { best = i; largest = w * h }
+    }
+    best
+}
+
+// Displays go from left to right, and from top to bottom where one is above another.
+priv fn next_display(from: u64, back: bool, displays: Vec<Display>) -> u64 {
+    let order: Vec<u64> = []
+    for i in 0..displays.len() { order.push(i) }
+    order.sort_by { a, b =>
+        let p = displays[a].whole
+        let q = displays[b].whole
+        let across = (p.x + p.w / 2.0).cmp(q.x + q.w / 2.0)
+        if across != std.Ordering.Equal { across } else { (p.y + p.h / 2.0).cmp(q.y + q.h / 2.0) }
+    }
+    for i in 0..order.len() {
+        if order[i] == from { return order[(i + (if back { order.len() - 1 } else { 1 })) % order.len()] }
+    }
+    from
+}
+
+// Which move an edge or a corner stands for.
+priv fn edge(p: Point, area: Rect) -> Option<u64> {
+    let x = p.x - area.x
+    let y = p.y - area.y
+    let left = x <= 10.0
+    let far = x >= area.w - 10.0
+    let top = y <= 10.0
+    if !left && !far && !top && y < area.h - 10.0 { return .None }
+    if x < 72.0 || x > area.w - 72.0 {
+        if y < 72.0 { return .Some(if x < 72.0 { 4 } else { 5 }) }
+        if y > area.h - 72.0 { return .Some(if x < 72.0 { 6 } else { 7 }) }
+    }
+    .Some(if left { 0 } else if far { 1 } else if top { 8 } else { 3 })
+}
+
+// What the mouse did, in one number, because it moves all day and most of it is not for us.
+@derive(Copy)
+priv struct Mouse {
+    kind: u64 // 1 is down, 2 is up and 6 is moved while down, as macOS counts them.
+    option: bool
+    at: Point
+}
+
+priv fn pack_mouse(m: Mouse) -> u64 {
+    let x = std.num.clamp((m.at.x * 8.0).round().to_i64() + (1 << 27), 0, (1 << 28) - 1).to_u64()
+    let y = std.num.clamp((m.at.y * 8.0).round().to_i64() + (1 << 27), 0, (1 << 28) - 1).to_u64()
+    x << 32 | y << 4 | (if m.option { 8 } else { 0 }) | m.kind & 7
+}
+
+priv fn unpack_mouse(m: u64) -> Mouse {
+    let x = ((m >> 32).to_i64() - (1 << 27)).to_f64() / 8.0
+    let y = ((m >> 4 & (1 << 28) - 1).to_i64() - (1 << 27)).to_f64() / 8.0
+    Mouse { kind: m & 7, option: m & 8 != 0, at: Point { x: x, y: y } }
+}
+
+priv fn displays() -> Vec<Display> needs { Mac } {
+    let found: Vec<Display> = []
+    let screens = Mac.screens(Mac.screen_class())
+    let main = Mac.main_screen(Mac.screen_class())
+    for i in 0..Mac.size(screens) {
+        let screen = Mac.item(screens, i)
+        let whole = Mac.screen_frame(screen)
+        let top = if i == 0 { bottom(whole) } else { bottom(Mac.screen_frame(Mac.item(screens, 0))) }
+        found.push(Display {
+            whole: flip(whole, top)
+            space: flip(Mac.screen_space(screen), top)
+            main: if main is .Some(m) { Mac.same(m, screen) } else { i == 0 }
+        })
+    }
+    found
+}
+
+priv fn attribute(el: Thing, name: str) -> Option<Thing> needs { Mac } {
+    let value: u64 = 0
+    if Mac.read_attribute(el, ns(name), mut value) != 0 || value == 0 { return .None }
+    .Some(Mac.lend(Thing { raw: value }))
+}
+
+priv fn says(el: Thing, name: str) -> bool needs { Mac } { if attribute(el, name) is .Some(v) { Mac.is_on(v) } else { false } }
+
+// 1 is a point and 2 is a size.
+priv fn set_pair(el: Thing, name: str, kind: u32, pair: Point) -> bool needs { Mac } {
+    let value = Mac.pack_pair(kind, pair) ?? return false
+    let error = Mac.write_attribute(el, ns(name), value)
+    Mac.drop(value)
+    error == 0
+}
+
+priv fn window_place(window: Thing) -> Option<Rect> needs { Mac } {
+    let at = Point { x: 0.0, y: 0.0 }
+    let size = Point { x: 0.0, y: 0.0 }
+    let position = attribute(window, "AXPosition") ?? return .None
+    let extent = attribute(window, "AXSize") ?? return .None
+    if !Mac.unpack_pair(position, 1, mut at) || !Mac.unpack_pair(extent, 2, mut size) || size.x <= 0.0 || size.y <= 0.0 { return .None }
+    .Some(Rect { x: at.x, y: at.y, w: size.x, h: size.y })
+}
+
+// The window you are working in, unless it can't move. While Flame shows, that is the one behind it.
+priv fn active_window(showing: bool) -> Option<Thing> needs { Mac } {
+    let app = (if showing { Mac.target() } else { Mac.front_app(Mac.workspace(Mac.workspaces())) }) ?? return .None
+    let pid = Mac.pid_of(app)
+    if Mac.has_quit(app) || pid == Mac.own_pid() { return .None }
+    let owner = Mac.lend(Mac.app_element(pid) ?? return .None)
+    let _ = Mac.patience(owner, 0.15f32)
+    let window = attribute(owner, "AXFocusedWindow") ?? return .None
+    let _ = Mac.patience(window, 0.15f32)
+    if says(window, "AXFullScreen") || says(window, "AXMinimized") { return .None }
+    let movable = false
+    if Mac.can_write(window, ns("AXPosition"), mut movable) != 0 || !movable { return .None }
+    .Some(window)
+}
+
+priv fn whole(n: f64) -> i64 { n.round().to_i64() }
+
+priv fn report_windows(w: Windows) needs { Mac } {
+    let on = 0u64
+    for key in w.keys { if key != 0 { on += 1 } }
+    Mac.windows_note("$on of ${window_actions().len()} shortcuts on. Last move: ${w.last_move}")
+}
+
+priv fn forget_fit(mut w: Windows) needs { Mac } {
+    if w.fit is .Some(fit) { Mac.drop(fit.window) }
+    w.fit = .None
+}
+
+priv fn saved_place(w: Windows, window: Thing) -> Option<u64> needs { Mac } {
+    for i in 0..w.saved.len() { if Mac.same(w.saved[i].window, window) { return .Some(i) } }
+    .None
+}
+
+priv fn forget_place(mut w: Windows, i: u64) needs { Mac } {
+    Mac.drop(w.saved[i].window)
+    let _ = w.saved.remove(i) ?? return
+}
+
+@c_fn("flame_fit_again")
+pub fn on_fit_again(turn: u64) needs { Mac } { Mac.deliver(FIT_AGAIN, turn) }
+
+// macOS trims a new size to the display a window is on and to what fits below its top edge, so size it, move it and
+// size it again. Some apps answer late or resize in steps, so repeat until the window fits or stops changing.
+priv fn fit_window(mut w: Windows) -> bool needs { Mac } {
+    let fit = w.fit.clone() ?? return false
+    let window = fit.window
+    let dest = fit.dest
+    let resize = false
+    let _ = Mac.patience(window, 0.3f32)
+    let heard = Mac.can_write(window, ns("AXSize"), mut resize) == 0
+    let size = Point { x: dest.w, y: dest.h }
+    if resize { let _ = set_pair(window, "AXSize", 2, size) }
+    heard = set_pair(window, "AXPosition", 1, Point { x: dest.x, y: dest.y }) && heard
+    if resize { heard = set_pair(window, "AXSize", 2, size) && heard }
+    let ms = (std.perf.now_ns() - fit.started) / 1000000
+    let place = window_place(window)
+    let placed = false
+    let settled = false
+    if place is .Some(got) {
+        placed = close_to(got.x, dest.x) && close_to(got.y, dest.y) && (!resize || close_to(got.w, dest.w) && close_to(got.h, dest.h))
+        if fit.before is .Some(before) { settled = heard && ms > 350 && same_place(got, before) }
+        w.last_move = "asked for ${whole(dest.w)} × ${whole(dest.h)}, got ${whole(got.w)} × ${whole(got.h)} in $ms ms"
+        report_windows(w)
+    }
+    if !placed && !settled && ms < 2000 {
+        w.fit = .Some(Fit { before: place, ..fit })
+        Mac.start_later(Mac.moment(0, 60000000), Mac.queue(25, 0), w.turn, Mac.fit_again())
+        return true
+    }
+    let moved = false
+    if place is .Some(got) {
+        if fit.restoring && (placed || settled) && saved_place(w, window) is .Some(i) { forget_place(mut w, i) }
+        let corner = rest(dest, got, fit.area)
+        moved = (corner.x == got.x && corner.y == got.y) || set_pair(window, "AXPosition", 1, corner)
+    }
+    forget_fit(mut w)
+    moved
+}
+
+priv fn tile_in(slot: u64, area: Rect, place: Rect) -> Rect {
+    let tile = window_tile(slot, area.w.to_u64(), area.h.to_u64(), place.w.to_u64(), place.h.to_u64())
+    Rect { x: if slot == 20 { place.x } else { area.x + tile.x.to_f64() }, y: area.y + tile.y.to_f64(), w: tile.w.to_f64(), h: tile.h.to_f64() }
+}
+
+// Restore puts a window back where it was before Flame first moved it, which is what `first` says.
+priv fn move_window(mut w: Windows, window: Thing, slot: u64, place: Rect, move area: Rect, first: Rect) -> bool needs { Mac } {
+    let dest = tile_in(slot, area, place)
+    let known = saved_place(w, window)
+    if slot == RESTORE {
+        dest = w.saved[known ?? return false].place
+        let all = displays()
+        if all.is_empty() { return false }
+        area = all[display_of(dest, all)].space
+        dest = inside(dest, area)
+    }
+    forget_fit(mut w)
+    w.turn += 1
+    w.fit = .Some(Fit { window: Mac.keep(window), dest: dest, area: area, started: std.perf.now_ns(), restoring: slot == RESTORE })
+    if !fit_window(mut w) { return false }
+    if known is .None {
+        if w.saved.len() >= 64 { forget_place(mut w, 0) }
+        w.saved.push(Saved { window: Mac.keep(window), place: first })
+    }
+    true
+}
+
+priv fn arrange_window(mut w: Windows, slot: u64, showing: bool) -> bool needs { Mac } {
+    if !Mac.trusted() || slot >= window_actions().len() { return false }
+    let window = active_window(showing) ?? return false
+    let place = window_place(window) ?? return false
+    let all = displays()
+    if all.is_empty() { return false }
+    let on = display_of(place, all)
+    if slot == 16 || slot == 17 {
+        if all.len() < 2 { return false }
+        on = next_display(on, slot == 16, all)
+    }
+    move_window(mut w, window, slot, place, all[on].space, place)
+}
+
+priv fn show_preview(mut w: Windows, place: Rect) needs { Mac } {
+    if w.preview is .None {
+        let clear = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+        let panel = Mac.panel_at(Mac.alloc(Mac.panels()), clear, 128, 2, false)
+        Mac.set_solid(panel, false)
+        Mac.set_back(panel, Mac.clear(Mac.colours()))
+        Mac.set_untouchable(panel, true)
+        Mac.set_level(panel, 3)
+        Mac.set_motion(panel, 2)
+        if Mac.content(panel) is .Some(view) {
+            Mac.set_layered(view, true)
+            if Mac.layer(view) is .Some(layer) {
+                Mac.set_back(layer, Mac.core_colour(Mac.colour(Mac.colours(), 198.0 / 255.0, 29.0 / 255.0, 51.0 / 255.0, 0.16)))
+                Mac.set_corner(layer, 14.0)
+                Mac.set_border(layer, 2.0)
+                Mac.set_border_colour(layer, Mac.core_colour(Mac.colour(Mac.colours(), 198.0 / 255.0, 29.0 / 255.0, 51.0 / 255.0, 0.88)))
+            }
+        }
+        w.preview = .Some(panel)
+    }
+    let all = displays()
+    if all.is_empty() { return }
+    let up = flip(place, all[0].whole.h)
+    if w.preview is .Some(panel) {
+        Mac.set_place(panel, Rect { x: up.x + 5.0, y: up.y + 5.0, w: up.w - 10.0, h: up.h - 10.0 }, true)
+        Mac.bring_up(panel)
+    }
+}
+
+priv fn hide_preview(w: Windows) needs { Mac } { if w.preview is .Some(panel) { Mac.take_down(panel, .None) } }
+
+priv fn end_drag(mut w: Windows) needs { Mac } {
+    hide_preview(w)
+    if w.drag.window is .Some(window) { Mac.drop(window) }
+    w.drag = Drag {}
+}
+
+@c_fn("flame_mouse")
+pub fn on_mouse(_block: u64, event: Thing) needs { Mac } {
+    let from = Mac.core_event(event) ?? return
+    // Where the mouse was then, even if Flame is catching up.
+    let mouse = Mouse { kind: Mac.kind_of(event), option: Mac.modifiers(event) & 1 << 19 != 0, at: Mac.place_of(from) }
+    Mac.deliver(MOUSE, pack_mouse(mouse))
+}
+
+priv fn follow_drag(mut w: Windows, mouse: Mouse, showing: bool) needs { Mac } {
+    if mouse.kind == 1 {
+        end_drag(mut w)
+        w.drag.following = !showing && !mouse.option
+        return
+    }
+    if !w.drag.following { return }
+    let let_go = mouse.option || mouse.kind == 2
+    let from = w.drag.from ?? {
+        // The first move says which window it is. Only a title bar moves one.
+        if !let_go && active_window(showing) is .Some(window) && window_place(window) is .Some(place) && holds(place, mouse.at) && mouse.at.y - place.y <= 64.0 {
+            w.drag.window = .Some(Mac.keep(window))
+            w.drag.from = .Some(place)
+        } else { end_drag(mut w) }
+        return
+    }
+    let under: Option<u64> = .None
+    let area = w.drag.display
+    let space = area
+    for d in displays() {
+        if holds(d.whole, mouse.at) { under = edge(mouse.at, d.space); area = d.whole; space = d.space; break }
+    }
+    let stayed = under == w.drag.slot && (under is .None || same_place(area, w.drag.display))
+    let window = w.drag.window ?? return
+    if let_go {
+        if stayed && !mouse.option && under is .Some(slot) && active_window(showing) is .Some(now) && Mac.same(now, window) && window_place(window) is .Some(place) {
+            let _moved = move_window(mut w, window, slot, place, space, from)
+        }
+        end_drag(mut w)
+        return
+    }
+    if stayed { return }
+    hide_preview(w)
+    w.drag.slot = .None
+    let slot = under ?? return
+    let now = active_window(showing) ?? return
+    let place = window_place(now) ?? return
+    // A window that is changing size, or has not moved, is not being dragged somewhere.
+    if !Mac.same(now, window) || place.w != from.w || place.h != from.h || (place.x == from.x && place.y == from.y) { return }
+    w.drag.display = area
+    w.drag.slot = .Some(slot)
+    show_preview(mut w, tile_in(slot, space, place))
+}
+
+priv fn start_windows(mut w: Windows) needs { Mac } {
+    let menu = Mac.new(Mac.menus())
+    let bar = Mac.menu() ?? return
+    let root = Mac.insert_item(bar, ns("Window"), 0, ns(""), 3)
+    Mac.set_image(root, Mac.system_image(Mac.images(), ns("rectangle.split.2x1"), .None))
+    Mac.set_submenu(root, menu)
+    let count = window_actions().len()
+    for i in 0..count + 1 {
+        if i == 4 || i == 8 || i == 11 || i == 16 || i == count { Mac.add_item(menu, Mac.separator(Mac.menu_items())) }
+        let item = Mac.new_item(menu, ns("Window"), Mac.selector(c"action:"), ns(""))
+        Mac.set_tag(item, if i == count { 78 } else { 200 + i.to_i64() })
+        Mac.set_target(item, Mac.launcher())
+    }
+    w.menu = .Some(menu)
+    sync_windows(mut w)
+}
+
+// Runs every two seconds, because access and Rectangle can come and go, and another app can hold a shortcut until it quits.
+priv fn sync_windows(mut w: Windows) needs { Mac } {
+    let menu = w.menu ?? return
+    let rectangle = Mac.size(Mac.running(Mac.running_apps(), ns("com.knollsoft.Rectangle"))) > 0
+    let wanted = !Mac.flag(Mac.standard(Mac.defaults()), ns("disableSnapping"))
+    let on = wanted && Mac.trusted() && !rectangle
+    let found = 8 | (if rectangle { 1 } else { 0 }) | (if on { 2 } else { 0 }) | (if wanted { 4 } else { 0 })
+    let missing = false
+    for key in w.keys { if key == 0 { missing = on } }
+    if found == w.found && !missing { return }
+    w.found = found
+    if Mac.item_tagged(menu, 78) is .Some(item) {
+        Mac.set_state(item, if wanted { 1 } else { 0 })
+        Mac.set_title(item, ns(if rectangle { "Use shortcuts after Rectangle quits" } else { "Shortcuts & edge snapping" }))
+    }
+    let actions = window_actions()
+    for i in 0..actions.len() {
+        let fields = actions[i].split("|")
+        if w.keys.len() == i { w.keys.push(0) }
+        if !on && w.keys[i] != 0 { let _ = Mac.free_key(w.keys[i]); w.keys[i] = 0 }
+        if on && w.keys[i] == 0 { w.keys[i] = take_key(200 + i, std.num.parse_u64(fields[2]) ?? 0, 4096 | 2048 | held(fields[1])) }
+        if Mac.item_tagged(menu, 200 + i.to_i64()) is .Some(item) {
+            Mac.set_title(item, ns(if w.keys[i] != 0 { "${fields[0]}     ${fields[1]}" } else { fields[0].clone() }))
+        }
+    }
+    if !on && w.watcher is .Some(watcher) {
+        Mac.stop_watching(Mac.event_class(), watcher)
+        Mac.drop(watcher)
+        w.watcher = .None
+        end_drag(mut w)
+    }
+    if on && w.watcher is .None {
+        let code = block(Mac.mouse_watcher().raw())
+        if Mac.watch_events(Mac.event_class(), 1 << 1 | 1 << 2 | 1 << 6, code) is .Some(watcher) { w.watcher = .Some(Mac.keep(watcher)) }
+        Mac.let_go(code)
+    }
+    report_windows(w)
+}
+
+priv fn held(keys: str) -> u64 { (if keys.contains("⌘") { 256 } else { 0 }) | (if keys.contains("⇧") { 512 } else { 0 }) }
+
+// A shortcut that works in every app, and arrives as an event with this number. 0 if another app holds it.
+priv fn take_key(event: u64, code: u64, flags: u64) -> u64 needs { Mac } {
+    let key: u64 = 0
+    let name = KeyName { owner: 0x466c6d65, id: event.to_u32() }
+    if Mac.register_key(code.to_u32(), flags.to_u32(), name, Mac.key_target(), 1, mut key) != 0 { return 0 }
+    key
+}
+
+priv fn toggle_windows(mut w: Windows) needs { Mac } {
+    let defaults = Mac.standard(Mac.defaults())
+    Mac.set_flag(defaults, !Mac.flag(defaults, ns("disableSnapping")), ns("disableSnapping"))
+    sync_windows(mut w)
 }
 
 test "window halves and corners meet exactly on odd-sized displays" {
@@ -92,4 +542,45 @@ test "thirds line up across orientations and oversized windows fit" {
     assert window_matches("restore window")[0].slot == 10
     assert window_matches("windows").len() == 21
     assert window_matches("leftover").is_empty()
+}
+
+test "a drag to an edge or a corner picks the right half, quarter or whole" {
+    let area = Rect { x: -1920.0, y: 39.0, w: 1920.0, h: 1041.0 } // A display to the left has places below zero.
+    let drops: Vec<(f64, f64, u64)> = [(-1920.0, 500.0, 0), (-1.0, 500.0, 1), (-900.0, 45.0, 8), (-900.0, 1079.0, 3), (-1915.0, 60.0, 4), (-30.0, 40.0, 5), (-1919.0, 1075.0, 6), (-2.0, 1030.0, 7)]
+    for (x, y, slot) in drops {
+        assert edge(Point { x: x, y: y }, area) == .Some(slot)
+    }
+    assert edge(Point { x: -900.0, y: 500.0 }, area) is .None && edge(Point { x: -1900.0, y: 60.0 }, area) is .None
+}
+
+test "a window keeps to its edge, stays on its display and comes back within it" {
+    let area = Rect { x: 0.0, y: 39.0, w: 1511.0, h: 906.0 }
+    let corner = rest(Rect { x: 755.0, y: 492.0, w: 756.0, h: 453.0 }, Rect { x: 755.0, y: 492.0, w: 900.0, h: 500.0 }, area)
+    assert corner.x == 611.0 && corner.y == 445.0
+    let left = rest(Rect { x: 0.0, y: 39.0, w: 755.0, h: 906.0 }, Rect { x: 0.0, y: 39.0, w: 900.0, h: 906.0 }, area)
+    assert left.x == 0.0 && left.y == 39.0
+    let back = inside(Rect { x: -392.0, y: 626.0, w: 1800.0, h: 439.0 }, area)
+    assert back.x == 0.0 && back.y == 506.0 && back.w == 1511.0 && back.h == 439.0
+    assert same_place(flip(flip(back, 945.0), 945.0), back)
+}
+
+test "displays go left to right, then top to bottom, and a window belongs to the one with most of it" {
+    let all: Vec<Display> = []
+    let corners: Vec<(f64, f64)> = [(0.0, 0.0), (-1000.0, 0.0), (0.0, -800.0)]
+    for (x, y) in corners {
+        let whole = Rect { x: x, y: y, w: 1000.0, h: 800.0 }
+        all.push(Display { whole: whole, space: whole })
+    }
+    all[0].main = true
+    assert next_display(1, false, all) == 2 && next_display(2, false, all) == 0 && next_display(0, false, all) == 1 && next_display(1, true, all) == 0
+    assert display_of(Rect { x: -600.0, y: 10.0, w: 800.0, h: 300.0 }, all) == 1
+    assert display_of(Rect { x: 5000.0, y: 5000.0, w: 800.0, h: 300.0 }, all) == 0
+}
+
+test "the mouse survives the trip in one number" {
+    let moves: Vec<(u64, bool, f64, f64)> = [(1, false, 0.0, 0.0), (6, true, -1919.5, 1328.875), (2, false, 5119.25, -1440.0)]
+    for (kind, option, x, y) in moves {
+        let back = unpack_mouse(pack_mouse(Mouse { kind: kind, option: option, at: Point { x: x, y: y } }))
+        assert back.kind == kind && back.option == option && back.at.x == x && back.at.y == y
+    }
 }

@@ -26,9 +26,7 @@ static NSString *checkup(void) {
     if (IsSecureEventInputEnabled()) line(@"",@"paused by macOS while an app asks for a password");
     line(@"clipboard",[NSString stringWithFormat:@"%lu clips, %@%@",clips.count,
         historyLocked ? @"earlier ones locked" : @"unlocked",historyNotice ? [@". " stringByAppendingString:historyNotice] : @""]);
-    NSUInteger keys = 0;
-    for (NSUInteger i=0; i<windowCommands.count; i++) if (snapKeys[i]) keys++;
-    line(@"windows",[NSString stringWithFormat:@"%lu of %lu shortcuts on. Last move: %@",keys,windowCommands.count,lastMove ?: @"none yet"]);
+    line(@"windows",windowsNote);
     line(@"login",@[@"off",@"opens when you log in",@"turned off in System Settings, Login Items"][flame_login()]);
     return [lines componentsJoinedByString:@"\n"];
 }
