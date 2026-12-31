@@ -28,7 +28,7 @@ extern service Mac {
     fn panel_end(height: u64) = "mac_panel_end"
     fn inspect(path: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_inspect"
     fn prepare(personal: bool) -> bool = "mac_prepare"
-    fn settle() -> bool = "mac_settle"
+    fn settle(answer: bool) -> bool = "mac_settle"
     fn fill(query: [u8]) = "mac_fill"
     fn flush() = "mac_flush"
     fn start(background: bool) = "mac_start"

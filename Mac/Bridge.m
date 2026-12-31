@@ -29,7 +29,7 @@ static BOOL paused;
 static NSMutableDictionary *clips;
 static uint64_t serial;
 static BOOL waitingForEvent;
-static uint64_t delivered;
+static uint64_t delivered, answers;
 static void queueEvent(id event) {
     [events addObject:event];
     if (waitingForEvent && events.count == 1) {
@@ -41,7 +41,7 @@ static void emit(int code) { queueEvent(@(code)); }
 
 // From any thread: an event for Blood with a value to go with it.
 void mac_deliver(uint64_t event, uint64_t value) {
-    dispatch_async(dispatch_get_main_queue(), ^{ queueEvent(@[@(event),@(value)]); });
+    dispatch_async(dispatch_get_main_queue(), ^{ answers++; queueEvent(@[@(event),@(value)]); });
 }
 uint64_t mac_delivered(void) { return delivered; }
 
@@ -387,7 +387,7 @@ uint64_t mac_event(void) {
     }
     id first = events.firstObject;
     [events removeObjectAtIndex:0];
-    if ([first isKindOfClass:NSArray.class]) { delivered = [first[1] unsignedLongLongValue]; first = first[0]; }
+    if ([first isKindOfClass:NSArray.class]) { answers--; delivered = [first[1] unsignedLongLongValue]; first = first[0]; }
     if (![first unsignedLongLongValue] && folderTask.running) [folderTask terminate];
     return [first unsignedLongLongValue];
 }
@@ -670,12 +670,13 @@ bool mac_prepare(bool personal) {
     return spotlightPaths && apps;
 }
 
-bool mac_settle(void) {
+// Waits for Spotlight, or for an answer from another thread. False after eight seconds.
+bool mac_settle(bool answer) {
     double deadline = CACurrentMediaTime()+8;
-    while (lookup && CACurrentMediaTime() < deadline) {
+    while ((answer ? !answers : !!lookup) && CACurrentMediaTime() < deadline) {
         [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
     }
-    return !lookup;
+    return answer ? answers : !lookup;
 }
 
 void mac_fill(SLICE(q)) {

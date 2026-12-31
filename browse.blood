@@ -74,6 +74,7 @@ priv fn child_rows(entries: Vec<Child>, place: Location, query: str) -> Vec<Resu
 
 priv struct Folder {
     path: str
+    turn: u64 // Which read this is, counted from when Flame opened.
     entries: Vec<Child> = []
     error: str = ""
 }
@@ -81,12 +82,13 @@ priv struct Folder {
 priv const FOLDER_READ: u64 = 34
 
 // Folders first, and names in the order Finder has them.
-priv fn read_folder(path: str) -> Folder needs { Mac } {
+priv fn read_folder(mut found: Folder) needs { Mac } {
     let keys = list([ns("NSURLIsDirectoryKey"), ns("NSURLIsPackageKey"), ns("NSURLIsHiddenKey")])
     let error: u64 = 0
-    let .Some(links) = Mac.inside(Mac.files(Mac.file_managers()), Mac.folder_link(Mac.links(), ns(path), true), keys, 0, mut error) else {
+    let .Some(links) = Mac.inside(Mac.files(Mac.file_managers()), Mac.folder_link(Mac.links(), ns(found.path), true), keys, 0, mut error) else {
         let reason = if error == 0 { "" } else { said(.Some(Mac.reason(Thing { raw: error }))) }
-        return Folder { path: path.clone(), error: if reason.is_empty() { "Unable to read this folder" } else { reason } }
+        found.error = if reason.is_empty() { "Unable to read this folder" } else { reason }
+        return
     }
     let folders: Vec<Thing> = []
     let others: Vec<Thing> = []
@@ -101,7 +103,6 @@ priv fn read_folder(path: str) -> Folder needs { Mac } {
         if is[2] && !said(.Some(name)).starts_with(".") { continue }
         if is[0] && !is[1] { folders.push(name) } else { others.push(name) }
     }
-    let found = Folder { path: path.clone() }
     for folder in [true, false] {
         let names = Mac.sorted(list(if folder { folders.clone() } else { others.clone() }), Mac.selector(c"localizedStandardCompare:"))
         for i in 0..Mac.size(names) {
@@ -109,21 +110,21 @@ priv fn read_folder(path: str) -> Folder needs { Mac } {
             found.entries.push(Child { name: said(.Some(name)), key: said(.Some(fold(name))), folder: folder })
         }
     }
-    found
 }
 
 @c_fn("flame_read_folder")
 pub fn on_read_folder(box: u64) needs { Mac } {
     let pool = Mac.open_pool()
-    let path = std.hot.box_into_inner<str>(box)
-    let answer = std.hot.box_new_shared(read_folder(path))
+    let folder = std.hot.box_into_inner<Folder>(box)
+    read_folder(mut folder)
+    let answer = std.hot.box_new_shared(folder)
     Mac.close_pool(pool)
     Mac.deliver(FOLDER_READ, answer)
 }
 
-// False for a folder you have left since.
+// False unless this is the last folder asked for. An earlier read can finish later, even one of the same folder.
 priv fn take_folder(mut s: State, move read: Folder) -> bool {
-    if !s.visible || !browsing(s) || read.path != s.browser.location.dir { return false }
+    if !s.visible || !browsing(s) || read.turn != s.turn { return false }
     s.waiting = false
     s.browser.entries = read.entries
     s.browser.error = read.error
@@ -226,4 +227,13 @@ test "back labels predict the destination when browsing and retracing a search" 
     assert back_name(s) == "Projects"
     s.browser.trail[0].raw = "~"
     assert back_name(s) == "Home"
+}
+
+test "only the last folder asked for is shown, even when an earlier read of it finishes later" {
+    let s = State { visible: true, waiting: true, turn: 3, catalog: Catalog {} }
+    s.browser.location.dir = "/a"
+    assert !take_folder(mut s, Folder { path: "/a", turn: 1, error: "old" }) && s.waiting && s.browser.error.is_empty()
+    assert take_folder(mut s, Folder { path: "/a", turn: 3, error: "new" }) && !s.waiting && s.browser.error == "new"
+    s.browser = Browser {}
+    assert !take_folder(mut s, Folder { path: "/a", turn: 3 })
 }
