@@ -6,7 +6,7 @@ Flame is a macOS launcher, and a way to learn how far [Blood](https://github.com
 
 **Write everything in Blood.** No Objective-C, C, Swift or anything else, also when macOS seems to ask for it. Blood can call any macOS function, send any Objective-C message, make classes and blocks, and take calls back.
 
-What is left in `Mac/` is older Objective-C on its way out. Move it to Blood, and don't add to it.
+Flame began with an Objective-C bridge. The last of it went on 31 December 2026, and nothing has needed it since.
 
 ## Read the rest with care
 
@@ -39,6 +39,10 @@ A good start:
 
 **Classes are made while Flame runs.** `own_class` in `mac.blood` takes a name, a parent and pairs of method and function. `block` and `block_with` make blocks by hand. Blood also has a typed `@objc_block`, which Flame hasn't tried and which may be better.
 
+**A type can have methods.** `pub fn Paper.label(p: Paper, …)` is called as `on.label(…)`. Other files only see them if both the type and the method aren't `priv`.
+
+**Measure what you draw.** `flame bench ui` found a slowdown that no picture showed: `constant` looked each name up with `dlsym`, again and again. It remembers them now.
+
 **Traps are for bugs, not for input.** Blood stops on overflow, a bad index, division by zero and a cut through the middle of a character. Check first where a value comes from outside.
 
 **Old and new run side by side.** When replacing something, take both versions through the same steps and compare what they show and do. `NSZombieEnabled=YES` finds objects that were let go too early.
@@ -53,9 +57,12 @@ A good start:
 | Files | What they do |
 | --- | --- |
 | `launcher.blood`, `events.blood` | The state, the main loop, and how events reach it |
+| `panel.blood`, `keys.blood`, `bar.blood` | The launcher's window and its keys, the menu bar, and starting up |
 | `mac.blood` | Every macOS call, with helpers for text, lists, blocks and classes |
-| `look.blood`, `palette.blood`, `actions.blood` | Colours and fonts, what the launcher shows, and Command K |
+| `paper.blood`, `look.blood` | Drawing: labels, icons, shapes and hints, with their colours and fonts |
+| `palette.blood`, `actions.blood` | What the launcher shows, and Command K |
 | `engine.blood`, `paths.blood`, `answers.blood` | Ranking, file names and sums |
+| `index.blood`, `projects.blood` | Finding apps, folders and files, and asking Spotlight |
 | `prefs.blood`, `preferences.blood` | The Settings window, and what is on its pages |
 | `clipboard.blood`, `history.blood` | Copying, pasting and the encrypted history |
 | `keyboard.blood`, `typing.blood`, `picker.blood`, `caret.blood` | Snippets and the emoji menu |

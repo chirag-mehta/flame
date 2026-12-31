@@ -1,6 +1,6 @@
 # Flame
 
-A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experiment](BLOOD.md). Blood owns the executable, interaction model, layout, search, snippets and project scanner. Flame is on its way to being all Blood: [mac.blood](mac.blood) calls macOS directly, and Mac/ holds the Objective-C that hasn't moved yet. There is no Swift.
+A keyboard launcher for Apple Silicon Macs and a working [Blood desktop experiment](BLOOD.md). All of it is Blood, down to the window, the drawing and the keys. [mac.blood](mac.blood) calls macOS directly, with no Objective-C, C or Swift in between.
 
 ## Use it
 

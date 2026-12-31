@@ -8,18 +8,18 @@ Use Blood for a desktop prototype now. Keep the native boundary explicit and the
 
 ## Follow one keypress
 
-1. The native field in [Bridge.m](Mac/Bridge.m) signals an edit. The [Blood event loop](launcher.blood) reads the raw text and a case- and accent-folded search key. It starts a cancellable Spotlight lookup and ranks the in-memory catalog immediately.
+1. The search field in [panel.blood](panel.blood) signals an edit. The [event loop](launcher.blood) reads the raw text and a case- and accent-folded search key. It starts a cancellable Spotlight lookup and ranks the in-memory catalog immediately.
 2. [engine.blood](engine.blood) borrows packed UTF-8 names and offsets and writes the best indices into a bounded mutable slice. No full sort or inter-language call per candidate. Exact matches, prefixes, word starts, substrings and app initials have different scores. Usage is bounded so unrelated high-frequency apps cannot become matches. A chosen path gets priority for that query.
-3. [palette.blood](palette.blood) describes the selected row, visible range, preview and footer. [paths.blood](paths.blood) compares matching names from the end of their paths to retain distinguishing ancestors. [Drawing.h](Mac/Drawing.h) turns those calls into AppKit views and reuses them across edits and selection changes while the panel is open. [actions.blood](actions.blood) chooses which actions are available for a result. The host presents the menu and renders file previews with Quick Look.
+3. [palette.blood](palette.blood) describes the selected row, visible range, preview and footer. [paths.blood](paths.blood) compares matching names from the end of their paths to retain distinguishing ancestors. [paper.blood](paper.blood) turns those calls into AppKit views and reuses them across edits and selection changes while the panel is open. [actions.blood](actions.blood) chooses which actions are available for a result and draws their panel. File previews come from Quick Look.
 4. Spotlight merges additional results. The top match follows ranking until the user navigates. A test with a weak app match and a late exact folder showed why blindly preserving the first selection can open the wrong thing.
 
 ## Which language features earned their place
 
 - **Explicit services.** The [scanner](projects.blood) and [snippet store](snippets.blood) declare filesystem access using `needs`. Their tests supply `std.sys.MemFs` using `provide`. The same read, write, rename and enumeration logic can run without real project files. This is especially useful for code written by agents.
-- **Ownership.** Borrowed slices make the ranking loop direct. Blood checks the difference between borrowing, mutating and moving. It does not check the lifetime of AppKit pointers or guarantee that both sides agree on the numeric event protocol. The current native bridge is substantial. The C ABI and macOS permissions remain integration risks.
+- **Ownership.** Borrowed slices make the ranking loop direct. Blood checks the difference between borrowing, mutating and moving. It does not check the lifetime of AppKit pointers. The C ABI and macOS permissions remain integration risks.
 - **Compile-time generation.** The snippet record derives a JSON codec. It uses a lock and atomic file replacement. The CLI and running app read one format. There is no separate agent server.
 - **Incremental tests.** After adding one breadcrumb test, a run selected eight tests, executed two and reused six verdicts. One earlier run passed the relevant tests while `blood check` still rejected an untested CLI path. Run both. The property test also passed 1,000 generated cases with `blood test --seeds 1000`. That flag skips unseeded tests.
-- **FFI.** [package.blood](package.blood) grants specific native symbols and links Apple frameworks directly. Blood compiled the executable and the Objective-C bridge in one build. Blood can also send Objective-C messages itself, make classes and blocks, and take calls back on any thread, so [mac.blood](mac.blood) is replacing that bridge one piece at a time. Blood can't check a foreign signature, so each one is copied from Apple's headers, and each piece ran next to the Objective-C it replaced before that was deleted. The language rejected an attempt to call a restricted exported function from ordinary code. Moving to plain Blood helpers removed that coupling.
+- **FFI.** [package.blood](package.blood) grants specific native symbols and links Apple frameworks directly. Blood sends Objective-C messages itself, makes classes and blocks, and takes calls back on any thread. Flame began with an Objective-C bridge and lost it piece by piece, so [mac.blood](mac.blood) now calls macOS alone. Blood can't check a foreign signature, so each one is copied from Apple's headers, and each piece ran next to the Objective-C it replaced before that was deleted. The language rejected an attempt to call a restricted exported function from ordinary code. Moving to plain Blood helpers removed that coupling.
 
 ## Speed and coverage
 
@@ -57,6 +57,8 @@ The same offscreen test ran once on each build, with 100 edits and 90 selection 
 
 The clipboard preserves the original image data for paste. [history.blood](history.blood) uses ImageIO off the main thread to decode small copies for rows and a separate copy sized for the selected preview. A local stress test rendered eight rows with the same 5120 × 2880 PNG. Peak process memory dropped from 541 MiB with full-size images to 129 MiB with 64-pixel thumbnails. This was a single synthetic run during development and measured thumbnails only.
 
+The first launcher window without Objective-C took 7.0 ms for an edit and 1.6 ms for a selection, against 4.9 and 0.7 ms with it. Almost all of the difference was `dlsym`, which found Apple's named constants again for every line of text. Now [mac.blood](mac.blood) keeps each one after its first use. In a run side by side with 38,354 entries, that brought it to 4.8 and 0.65 ms.
+
 #### Earlier versions
 
 | Offscreen panel | Earlier median / p95 | Prior median / p95 |
@@ -72,7 +74,7 @@ The revised search with 42,934 entries took 7.09 ms median and 11.04 ms p95 over
 
 [Blood](launcher.blood) owns the ordered list, filtering and age cutoff. The same cutoff applies at startup and while running. [history.blood](history.blood) serializes writes, reads and removal on a background queue using SQLite. The queue owns the open database and its keys in a shared box, and each job reports back to the launcher as an event with a value. [clipboard.blood](clipboard.blood) watches the clipboard and pastes, and [opening.blood](opening.blood) opens what you choose. Each record has a timestamp ID in microseconds. Only the small encrypted summary needs to be opened to populate search. The full payload preserves every type on each pasteboard item. A cache miss for a preview starts an asynchronous load. A paste waits for the original data. Removing an item or clearing the list also evicts cached representations. An in-flight save cannot repopulate a cleared list.
 
-The host uses Apple Security's [key encryption APIs](https://developer.apple.com/documentation/security/using-keys-for-encryption) with ECIES and AES-GCM. The key lives in a file with 0600 permissions. It used to live in the login Keychain, which ties access to the exact build when an app has no Apple team ID, so every update locked the history. A stable local certificate fixes Accessibility but not this.
+[history.blood](history.blood) uses Apple Security's [key encryption APIs](https://developer.apple.com/documentation/security/using-keys-for-encryption) with ECIES and AES-GCM. The key lives in a file with 0600 permissions. It used to live in the login Keychain, which ties access to the exact build when an app has no Apple team ID, so every update locked the history. A stable local certificate fixes Accessibility but not this.
 
 ### Snippets as you type
 
