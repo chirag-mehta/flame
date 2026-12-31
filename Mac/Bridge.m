@@ -188,23 +188,6 @@ static BOOL scrollList(NSEvent *e) {
 }
 @end
 
-#import "Hotkeys.h"
-
-static OSStatus hot(EventHandlerCallRef ref, EventRef e, void *data) {
-    EventHotKeyID key;
-    if (!GetEventParameter(e, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof key, NULL, &key)) {
-        if (recording < 0) {
-            if (key.id == 1 && !usedSearchShortcut) {
-                usedSearchShortcut = YES;
-                [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"usedSearchShortcut"];
-            }
-            emit(key.id);
-        }
-        else finishRecording(recording + 1 == key.id ? @"" : @"That shortcut already belongs to Flame.");
-    }
-    return noErr;
-}
-
 #import "Index.h"
 
 static void catalog(void) {
@@ -330,8 +313,6 @@ void mac_start(bool background) {
     accent = blood();
     icons = [NSCache new]; icons.countLimit = 256;
     setup();
-    EventTypeSpec spec = {kEventClassKeyboard,kEventHotKeyPressed};
-    InstallApplicationEventHandler(hot,1,&spec,NULL,NULL);
     NSMenu *menu = [NSMenu new];
     for (NSArray *entry in @[
         @[@"Search",@1,@"magnifyingglass",@""], @[@"Clipboard",@2,@"doc.on.clipboard",@""], @[@"Snippets",@3,@"text.quote",@""], @[@"Emoji",@82,@"face.smiling",@""], @[],
@@ -353,14 +334,13 @@ void mac_start(bool background) {
     status.button.accessibilityLabel = @"Flame";
     status.button.toolTip = @"Flame";
     status.menu = menu;
-    startShortcuts();
     [NSDistributedNotificationCenter.defaultCenter addObserverForName:@"local.chirag.Flame.Show" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
         if (![n.object isKindOfClass:NSString.class]) return;
         requestedQuery = n.object;
         emit(23);
     }];
     if (!background) [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidFinishLaunchingNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
-        if (!openedAtLogin()) emit(spotlightConflict ? 72 : awaitingDefault[0] ? 36 : 1);
+        if (!openedAtLogin()) emit(59);
     }];
     [NSApp finishLaunching];
     watchFocus();
@@ -368,7 +348,7 @@ void mac_start(bool background) {
     catalog();
     warmIndex();
     [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer){ clipboardTick(); }];
-    [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *timer){ retryShortcuts(); emit(13); }];
+    [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *timer){ emit(13); }];
     [NSTimer scheduledTimerWithTimeInterval:300 repeats:YES block:^(NSTimer *timer){ catalog(); warmIndex(); }];
     emit(13);
 }
@@ -496,10 +476,6 @@ uint64_t mac_app_points(uint64_t index) {
 uint64_t mac_count(SLICE(f)) {
     NSString *key = STR(f);
     if (IS(key,"preferencesOpen")) return prefs.visible;
-    if (IS(key,"spaceConflict")) return spotlightConflict;
-    if (IS(key,"searchPending")) return !registrations[0] ? 2 : awaitingDefault[0];
-    if (IS(key,"clipboardPending")) return !registrations[1] ? 2 : awaitingDefault[1];
-    if (IS(key,"teachSearch")) return !usedSearchShortcut && registrations[0];
     if (IS(key,"replacement")) return [prefs.replacement.string lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     if ([key hasPrefix:@"project "]) return inProject([key substringFromIndex:8]);
     if (IS(key,"typed")) return [input.stringValue lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
@@ -545,8 +521,7 @@ static NSString *fold(NSString *s) {
 static NSString *pickerName(void);
 uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     NSString *key = STR(f), *s = @"";
-    if (IS(key,"binding")) s = bindingName(bindings[index]);
-    else if (IS(key,"shortcutStatus")) s = shortcutStatus();
+    if (IS(key,"recorded")) s = recorded;
     else if (IS(key,"typing")) s = pickerName();
     else if (IS(key,"pressed")) s = pressedKeys;
     else if (IS(key,"terminal")) s = terminalName();

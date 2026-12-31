@@ -24,7 +24,11 @@ extern service Mac {
     fn launcher() -> Thing = "mac_launcher"
     fn target() -> Option<Thing> = "mac_target"
     fn windows_note(text: [u8]) = "mac_windows_note"
-    fn preferences(page: u64, editing: bool) = "mac_preferences"
+    fn shortcut(slot: u64, keys: [u8], standard: bool, works: bool) = "mac_shortcut"
+    fn shortcut_note(text: [u8]) = "mac_shortcut_note"
+    fn recording() -> u64 = "mac_recording"
+    fn finish_recording(problem: [u8]) = "mac_finish_recording"
+    fn preferences(page: u64, height: u64, editing: bool) = "mac_preferences"
     fn confirm(question: [u8], detail: [u8], action: [u8]) -> bool = "mac_confirm"
     fn widget(style: [u8], tag: u64, text: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_widget"
     fn panel_begin() = "mac_panel_begin"
@@ -92,6 +96,13 @@ extern service Mac {
     @objc("standardUserDefaults") fn standard(class: Thing) -> Thing
     @objc("boolForKey:") fn flag(defaults: Thing, key: Thing) -> bool
     @objc("setBool:forKey:") fn set_flag(defaults: Thing, on: bool, key: Thing)
+    @objc("dictionaryForKey:") fn saved_group(defaults: Thing, key: Thing) -> Option<Thing>
+    @objc("setObject:forKey:") fn save_setting(defaults: Thing, value: Thing, key: Thing)
+    @objc("removeObjectForKey:") fn forget_setting(defaults: Thing, key: Thing)
+    @objc("dictionaryWithObjects:forKeys:") fn group(class: Thing, values: Thing, keys: Thing) -> Thing
+    @objc_class("NSNumber") fn numbers() -> Thing
+    @objc("numberWithLongLong:") fn a_number(class: Thing, n: i64) -> Thing
+    @objc("unsignedLongLongValue") fn whole_number(number: Thing) -> u64
     @objc_class("NSLocale") fn locales() -> Thing
     @objc("currentLocale") fn locale(class: Thing) -> Thing
     @objc_class("NSDateFormatter") fn formatters() -> Thing
@@ -237,6 +248,12 @@ extern service Mac {
     fn key_target() -> u64 = "GetApplicationEventTarget"
     fn register_key(code: u32, flags: u32, move name: KeyName, target: u64, options: u32, mut key: u64) -> i32 = "RegisterEventHotKey"
     fn free_key(key: u64) -> i32 = "UnregisterEventHotKey"
+    fn system_shortcuts(mut list: u64) -> i32 = "CopySymbolicHotKeys"
+    fn hear_keys(target: u64, work: std.ffi.CFn<fn(u64, u64, u64) -> i32>, count: u64, kind: KeyName, data: u64, handler: u64) -> i32 = "InstallEventHandler"
+    fn key_of(event: u64, name: u32, kind: u32, actual_kind: u64, room: u64, actual_size: u64, mut key: KeyName) -> i32 = "GetEventParameter"
+    @c_symbol("flame_pressed") fn key_listener() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @objc("setKeyEquivalent:") fn set_item_key(item: Thing, key: Thing)
+    @objc("setKeyEquivalentModifierMask:") fn set_item_flags(item: Thing, flags: u64)
     @objc_class("NSEvent") fn event_class() -> Thing
     @objc("addGlobalMonitorForEventsMatchingMask:handler:") fn watch_events(class: Thing, kinds: u64, block: u64) -> Option<Thing>
     @objc("removeMonitor:") fn stop_watching(class: Thing, watcher: Thing)

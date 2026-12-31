@@ -10,17 +10,15 @@ priv fn tab(event: u64, page: u64, name: str, x: u64, width: u64) needs { Mac } 
     Mac.widget(if event == page { "tab selected" } else { "tab" }, event, name, x, 40, width, 36)
 }
 
-priv fn spotlight_setup() needs { Mac } {
+priv fn spotlight_setup(k: Shortcuts) needs { Mac } {
     Mac.widget("mark", 0, "", 191, 30, 58, 58)
-    let pending = Mac.count("searchPending")
-    if Mac.count("spaceConflict") > 0 {
+    if k.spotlight {
         Mac.widget("hero", 0, "Spotlight is using ⌘Space", 16, 104, 408, 30)
         Mac.widget("hint", 0, "Turn off “Show Spotlight search” to switch to Flame.", 16, 141, 408, 20)
         Mac.widget("primary", 43, "Open Keyboard Settings", 110, 182, 220, 40)
-        let keys = read("binding", 0)
-        let alternate = if pending == 1 { "Use $keys for now" } else { "Open Flame" }
+        let alternate = if k.keys[0] != 0 { "Use ${shortcut_name(k.now[0])} for now" } else { "Open Flame" }
         Mac.widget("quiet", 73, alternate, 98, 229, 244, 30)
-    } else if pending > 0 {
+    } else if k.waiting[0] || k.keys[0] == 0 {
         Mac.widget("hero", 0, "⌘Space is still in use", 16, 112, 408, 32)
         Mac.widget("primary", 36, "Choose a shortcut", 110, 183, 220, 40)
     } else {
@@ -31,27 +29,30 @@ priv fn spotlight_setup() needs { Mac } {
     Mac.widget("ready", 0, "", 0, 0, 0, 0)
 }
 
-priv fn preference_page(p: Preferences, snippets: Vec<Snippet>) needs { Mac } {
-    Mac.preferences(p.page, p.editing)
-    if p.page == 72 { spotlight_setup(); return }
+priv fn preference_page(s: State) needs { Mac } {
+    let p = s.prefs
+    let height: u64 = match p.page { 72 => 290, 36 => if s.shortcuts.spotlight { 458 } else { 368 }, 38 => 376, _ => 500 }
+    Mac.preferences(p.page, height, p.editing)
+    if p.page == 72 { spotlight_setup(s.shortcuts); return }
     Mac.widget("mark", 0, "", 30, 42, 32, 32)
     if p.editing { editor_page(p.original) }
     else {
         tab(36, p.page, "General", 74, 100)
         tab(37, p.page, "Snippets", 184, 106)
         tab(38, p.page, "Access", 300, 90)
-        if p.page == 36 { general_page() }
+        if p.page == 36 { general_page(s.shortcuts) }
         else if p.page == 38 { access_page() }
-        else { snippets_page(snippets) }
+        else { snippets_page(s.snippets) }
     }
     Mac.widget("ready", 0, "", 0, 0, 0, 0)
 }
 
-priv fn shortcut_row(slot: u64, title: str, y: u64, pending: bool) needs { Mac } {
+priv fn shortcut_row(k: Shortcuts, slot: u64, title: str, y: u64) needs { Mac } {
+    let pending = k.waiting[slot] && k.keys[slot] != 0
     Mac.widget("title", 0, title, 32, y + (if pending { 14 } else { 28 }), 250, 22)
     if pending { Mac.widget("body", 0, "Temporary shortcut", 32, y + 39, 250, 20) }
     if !pending { Mac.widget("reset", 41 + slot, "Reset", 288, y + 22, 72, 32) }
-    Mac.widget("shortcut", 39 + slot, read("binding", slot), 364, y + 15, 284, 48)
+    Mac.widget("shortcut", 39 + slot, shortcut_name(k.now[slot]), 364, y + 15, 284, 48)
 }
 
 // Off can be your choice in Flame or in System Settings. Only the second needs explaining, because Flame can't undo it.
@@ -72,22 +73,21 @@ priv fn login_row(y: u64) needs { Mac } {
     Mac.widget(if state == 1 { "switch on" } else { "switch" }, 79, "Open at login", 548, y + 15, 100, 48)
 }
 
-priv fn general_page() needs { Mac } {
+priv fn general_page(k: Shortcuts) needs { Mac } {
     Mac.widget("aside", 0, "Flame ${version()}", 448, 50, 200, 20)
-    let conflict = Mac.count("spaceConflict") > 0
-    let start: u64 = if conflict { 180 } else { 90 }
-    if conflict {
+    let start: u64 = if k.spotlight { 180 } else { 90 }
+    if k.spotlight {
         Mac.widget("title", 0, "Spotlight is using ⌘Space", 32, 98, 408, 22)
         Mac.widget("body", 0, "Turn off “Show Spotlight search” to switch to Flame.", 32, 125, 408, 22)
         Mac.widget("primary", 43, "Spotlight Shortcuts…", 463, 106, 185, 36)
         Mac.widget("rule", 0, "", 32, 171, 616, 1)
     }
-    shortcut_row(0, "Open Flame", start, Mac.count("searchPending") == 1)
+    shortcut_row(k, 0, "Open Flame", start)
     Mac.widget("rule", 0, "", 32, start + 78, 616, 1)
-    shortcut_row(1, "Clipboard history", start + 79, Mac.count("clipboardPending") == 1)
+    shortcut_row(k, 1, "Clipboard history", start + 79)
     Mac.widget("rule", 0, "", 32, start + 157, 616, 1)
     login_row(start + 158)
-    Mac.widget("message", 0, read("shortcutStatus", 0), 32, start + 236, 616, 32)
+    Mac.widget("message", 0, shortcut_note(k), 32, start + 236, 616, 32)
 }
 
 priv fn access_page() needs { Mac } {
@@ -150,6 +150,11 @@ test "a snippet that is gone can be neither edited nor deleted" {
     assert find_snippet(saved, ":two").key.is_empty()
 }
 
+priv fn shortcuts_changed(s: State) needs { Mac } {
+    if Mac.count("preferencesOpen") > 0 && !s.prefs.editing && (s.prefs.page == 36 || s.prefs.page == 72) { preference_page(s) }
+    if s.visible { draw(s) }
+}
+
 priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.sys.Fs } {
     let launched = s.visible && event != 53 && event != 54
     if launched { hide(mut s) }
@@ -181,7 +186,7 @@ priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.s
                 s.prefs.page = 37
                 s.prefs.original = find_snippet(s.snippets, read("pickedSnippet", 0))
                 if launched {
-                    preference_page(s.prefs, s.snippets)
+                    preference_page(s)
                     let _front = Mac.run("Show Settings", "", 0)
                 }
             }
@@ -212,6 +217,6 @@ priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.s
         s.prefs.editing = false
         s.prefs.original = Snippet { key: "", text: "" }
     }
-    preference_page(s.prefs, s.snippets)
+    preference_page(s)
     if launched { let _front = Mac.run("Show Settings", "", 0) }
 }

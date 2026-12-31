@@ -340,12 +340,12 @@ priv fn draw_place(s: State, width: u64) needs { Mac } {
         if s.rows[s.cursor].kind == "Snippet" { draw_snippet_changes(x) }
         return
     }
-    if s.query.is_empty() && Mac.count("searchPending") > 0 {
+    if s.query.is_empty() && (s.shortcuts.waiting[0] || s.shortcuts.keys[0] == 0) {
         let _setup = Mac.hint(36, "Set up ⌘Space", "", 24, 475, "left")
         return
     }
-    if s.query.is_empty() && Mac.count("teachSearch") > 0 {
-        let _keys = Mac.hint(36, "Next time, press", read("binding", 0), 24, 475, "left quiet")
+    if s.query.is_empty() && !s.shortcuts.used {
+        let _keys = Mac.hint(36, "Next time, press", shortcut_name(s.shortcuts.now[0]), 24, 475, "left quiet")
         return
     }
     let answered = !s.query.is_empty() && s.cursor < s.rows.len() && s.rows[s.cursor].kind != "Google"

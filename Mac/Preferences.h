@@ -21,18 +21,15 @@ static void dismissIntro(void) {
     if (prefs.intro && prefs.visible) [prefs close];
 }
 
-static void shortcutStateChanged(void) {
-    if (prefs.visible && (prefs.intro || [prefs.contentView viewWithTag:39])) emit(53);
-    if (panel.visible) emit(71);
+// The shortcuts themselves are in shortcuts.blood, which says here what each one is.
+static NSString *shortcutKeys[2], *shortcutNote = @"", *recorded = @"";
+static BOOL shortcutStandard[2], shortcutWorks[2];
+static NSInteger recording = -1;
+void mac_shortcut(uint64_t slot, SLICE(keys), bool standard, bool works) {
+    shortcutKeys[slot] = STR(keys); shortcutStandard[slot] = standard; shortcutWorks[slot] = works;
 }
-
-static NSString *shortcutStatus(void) {
-    if (!registrations[0]) return @"Search shortcut unavailable. Choose new keys.";
-    if (!registrations[1]) return @"Clipboard shortcut unavailable. Choose new keys.";
-    if (awaitingDefault[0] && !spotlightConflict) return @"⌘Space is in use by another app.";
-    if (awaitingDefault[1]) return @"⌥⌘C is in use by another app.";
-    return @"";
-}
+void mac_shortcut_note(SLICE(text)) { shortcutNote = STR(text); }
+uint64_t mac_recording(void) { return recording+1; }
 
 static void tell(NSString *text, BOOL problem) {
     prefs.message.stringValue = text;
@@ -60,7 +57,7 @@ static NSString *heldModifiers(NSEventModifierFlags f) {
 - (void)drawFocusRingMask { [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:9 yRadius:9] fill]; }
 - (void)drawRect:(NSRect)dirtyRect {
     NSInteger slot = self.tag-39;
-    BOOL live = recording == slot, broken = !live && !registrations[slot];
+    BOOL live = recording == slot, broken = !live && !shortcutWorks[slot];
     NSMutableArray<NSString *> *caps = [NSMutableArray new];
     NSString *rest = self.keys;
     while (rest.length && [@"⌃⌥⇧⌘" containsString:[rest substringToIndex:1]]) {
@@ -100,11 +97,12 @@ static NSString *heldModifiers(NSEventModifierFlags f) {
 static void finishRecording(NSString *message) {
     recording = -1;
     for (NSUInteger i=0; i<2; i++) {
-        ((Keycaps *)[prefs.contentView viewWithTag:39+i]).keys = bindingName(bindings[i]);
-        [[prefs.contentView viewWithTag:41+i] setHidden:usesDefault(i)];
+        ((Keycaps *)[prefs.contentView viewWithTag:39+i]).keys = shortcutKeys[i];
+        [[prefs.contentView viewWithTag:41+i] setHidden:shortcutStandard[i]];
     }
-    tell(message.length ? message : shortcutStatus(),YES);
+    tell(message.length ? message : shortcutNote,YES);
 }
+void mac_finish_recording(SLICE(problem)) { finishRecording(STR(problem)); }
 
 static void rounded(NSView *view, NSColor *color, CGFloat radius) {
     view.wantsLayer = YES;
@@ -165,7 +163,7 @@ static NSURL *privacyPane(BOOL disk) {
         self.refreshOnReturn = NO;
         emit(31);
     }
-    if (self.intro || [self.contentView viewWithTag:39]) retryShortcuts();
+    if (self.intro || [self.contentView viewWithTag:39]) emit(58);
     if (self.accessPage || [self.contentView viewWithTag:79]) emit(53);
 }
 - (void)handle:(NSButton *)sender {
@@ -177,10 +175,10 @@ static NSURL *privacyPane(BOOL disk) {
         tell(@"",NO);
         return;
     }
-    if (tag == 41 || tag == 42) { saveShortcut(tag-41,defaultBinding(tag-41)); return; }
+    if (tag == 41 || tag == 42) { mac_deliver(57,tag-41); return; }
     if (tag == 73) { emit(1); return; }
     if (tag == 43) {
-        if (![NSWorkspace.sharedWorkspace openURL:spotlightShortcutsURL()])
+        if (![NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Spotlight"]])
             tell(@"Open Keyboard → Keyboard Shortcuts → Spotlight.",YES);
         return;
     }
@@ -217,7 +215,12 @@ static NSURL *privacyPane(BOOL disk) {
         ((Keycaps *)[self.contentView viewWithTag:39+recording]).keys = heldModifiers(event.modifierFlags);
     }
     if (event.type == NSEventTypeKeyDown && !self.attachedSheet) {
-        if (recording >= 0) { recordShortcut(event); return; }
+        if (recording >= 0) {
+            if (event.keyCode == kVK_Escape) { finishRecording(@""); return; }
+            recorded = [event charactersByApplyingModifiers:0].uppercaseString ?: @"";
+            mac_deliver(56,(uint64_t)recording << 48 | (uint64_t)event.keyCode << 32 | (event.modifierFlags & 0xffffffff));
+            return;
+        }
         if ([self.firstResponder isKindOfClass:NSTextView.class] && [(NSTextView *)self.firstResponder hasMarkedText]) { [super sendEvent:event]; return; }
         BOOL enter = event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter;
         BOOL plain = !(event.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption|NSEventModifierFlagShift));
@@ -324,8 +327,7 @@ bool mac_confirm(SLICE(question),SLICE(detail),SLICE(action)) {
     return [NSApp runModalForWindow:alert.window] == NSAlertFirstButtonReturn;
 }
 
-void mac_preferences(uint64_t page, bool editing) {
-    CGFloat height = page == 72 ? 290 : page == 36 ? (spotlightConflict ? 458 : 368) : page == 38 ? 376 : 500;
+void mac_preferences(uint64_t page, uint64_t height, bool editing) {
     NSRect frame = NSMakeRect(0,0,page == 72 ? 440 : 680,height);
     if (!prefs) {
         prefs = [[PreferencesWindow alloc] initWithContentRect:frame
@@ -468,7 +470,7 @@ static void buttonWidget(NSString *style, NSInteger tag, NSString *text, NSRect 
     }
     if (IS(style,"delete")) button.contentTintColor = ember();
     if (IS(style,"reset")) {
-        button.hidden = usesDefault(tag-41);
+        button.hidden = shortcutStandard[tag-41];
         button.accessibilityLabel = tag == 41 ? @"Reset Flame shortcut" : @"Reset clipboard shortcut";
     }
 }

@@ -98,6 +98,7 @@ priv struct State {
     panel: ActionPanel = ActionPanel {}
     browser: Browser = Browser {}
     windows: Windows = Windows {}
+    shortcuts: Shortcuts = Shortcuts {}
     home: str = ""
     mode: u64 = 0
     trigger_search: bool = false
@@ -461,9 +462,12 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
             defer Mac.unwatch()
             if !login_settled() { let _signed_up = open_at_login(true) }
             let s = State { catalog: load_index(), home: home.clone(), paused: Mac.count("paused") > 0 }
+            start_shortcuts(mut s.shortcuts)
             start_windows(mut s.windows)
             loop {
                 let event = Mac.event()
+                if event == PRESSED { event = shortcut_pressed(mut s.shortcuts, Mac.delivered()) ?? continue }
+                if event == LAUNCHED { event = if s.shortcuts.spotlight { 72 } else if s.shortcuts.waiting[0] { 36 } else { 1 } }
                 if s.panel.open && panel_event(mut s, event) { continue }
                 match event {
                     0 => break
@@ -554,13 +558,17 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     MOUSE => follow_drag(mut s.windows, unpack_mouse(Mac.delivered()), s.visible)
                     FIT_AGAIN => { if Mac.delivered() == s.windows.turn { let _moved = fit_window(mut s.windows) } }
                     78 => toggle_windows(mut s.windows)
+                    RECORDED => { if record_shortcut(mut s.shortcuts, Mac.delivered()) { shortcuts_changed(s) } }
+                    RESET => { if choose_shortcut(mut s.shortcuts, Mac.delivered(), standard_shortcut(Mac.delivered())) { shortcuts_changed(s) } }
+                    TRY_AGAIN => { if retry_shortcuts(mut s.shortcuts) { shortcuts_changed(s) } }
                     13 => {
                         sync_windows(mut s.windows)
+                        if retry_shortcuts(mut s.shortcuts) { shortcuts_changed(s) }
                         let items = read_snippets(path) ?? []
                         let changed = std.json.encode(s.snippets) != std.json.encode(items)
                         let refresh = changed && s.prefs.page == 37 && !s.prefs.editing && Mac.count("preferencesOpen") > 0
                         s.snippets = items
-                        if refresh { preference_page(s.prefs, s.snippets) }
+                        if refresh { preference_page(s) }
                         Mac.watch(std.json.encode(s.snippets))
                         if s.visible && s.mode == 2 { update(mut s, true) }
                         if changed && !s.picker.rows.is_empty() { picker_event(mut s, 83) }
