@@ -158,6 +158,10 @@ priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.s
         front_settings(s.prefs)
         return
     }
+    if s.prefs.editing && settings_open(s.prefs) && (event == 72 || (event >= 36 && event <= 38)) {
+        front_settings(s.prefs)
+        if !can_discard(s.prefs) { return }
+    }
     if event == 53 {
         if s.prefs.editing || !settings_open(s.prefs) { return }
     } else if event == 72 || (event >= 36 && event <= 38) {
