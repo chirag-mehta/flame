@@ -263,7 +263,7 @@ static void setup(void) {
     [body addSubview:surface];
     input = [[NSTextField alloc] initWithFrame:NSMakeRect(68,24,466,32)];
     input.drawsBackground = NO; input.bordered = NO; input.focusRingType = NSFocusRingTypeNone;
-    input.textColor = cream(); input.usesSingleLineMode = YES;
+    input.textColor = cream(); input.usesSingleLineMode = YES; input.cell.wraps = NO; input.cell.scrollable = YES;
     input.delegate = (Window *)panel;
     [body addSubview:input];
 }
