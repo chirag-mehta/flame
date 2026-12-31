@@ -79,6 +79,9 @@ priv fn start_flame(mut s: State, background: bool) needs { Mac } {
         let _starting = Mac.hear(Mac.center(Mac.notices()), constant(c"NSApplicationDidFinishLaunchingNotification"), .None, .None, ready)
         Mac.let_go(ready)
     }
+    let changed = telling(SCREENS)
+    let _screens = Mac.hear(Mac.center(Mac.notices()), constant(c"NSApplicationDidChangeScreenParametersNotification"), .None, .None, changed)
+    Mac.let_go(changed)
     Mac.finish_launching(app)
     repeat_every(0.35, TICK)
     repeat_every(2.0, 13)

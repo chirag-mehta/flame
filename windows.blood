@@ -105,6 +105,7 @@ priv struct Windows {
     drag: Drag = Drag {}
 }
 
+priv const SCREENS: u64 = 173 // A display came, went or changed.
 priv const MOUSE: u64 = 40
 priv const FIT_AGAIN: u64 = 41
 priv const RESTORE: u64 = 10
@@ -214,7 +215,10 @@ priv fn displays() -> Vec<Display> needs { Mac } {
     found
 }
 
-priv fn top_of_screen() -> f64 needs { Mac } { bottom(Mac.screen_frame(Mac.item(Mac.screens(Mac.screen_class()), 0))) }
+priv fn top_of_screen() -> f64 needs { Mac } {
+    let all = Mac.screens(Mac.screen_class())
+    if Mac.size(all) == 0 { 0.0 } else { bottom(Mac.screen_frame(Mac.item(all, 0))) }
+}
 
 priv fn attribute(el: Thing, name: str) -> Option<Thing> needs { Mac } {
     let value: u64 = 0

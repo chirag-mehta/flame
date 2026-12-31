@@ -557,6 +557,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     HISTORY => hear_history(mut s, std.hot.box_into_inner<News>(s.value))
                     PICTURE => hear_picture(mut s, std.hot.box_into_inner<Photo>(s.value))
                     TICK => watch_clipboard(mut s)
+                    SCREENS => { if !s.picker.typed.is_empty() { close_menu(mut s) } }
                     EXPAND => expand(mut s, std.hot.box_into_inner<Expansion>(s.value))
                     USED => add_use(mut s.index, std.hot.box_into_inner<str>(s.value), 1)
                     NAMED => name_changed(mut s, std.hot.box_into_inner<Name>(s.value))
