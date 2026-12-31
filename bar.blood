@@ -1,0 +1,93 @@
+namespace flame
+
+// The flame in the menu bar, and what Flame does as it starts.
+
+priv fn bar_menu() -> Option<Thing> needs { Mac } { Mac.attached(ear(), Mac.selector(c"menu")) }
+
+priv fn make_bar_menu(paused: bool) -> Thing needs { Mac } {
+    let menu = Mac.lend(Mac.new(Mac.menus()))
+    // An event of 0 is Quit, and a line without a name starts a new group.
+    let items: Vec<(str, i64, str, str)> = [
+        ("Search", 1, "magnifyingglass", ""), ("Clipboard", 2, "doc.on.clipboard", ""), ("Snippets", 3, "text.quote", ""), ("Emoji", 82, "face.smiling", ""), ("", 0, "", "")
+        ("Clipboard history", 69, "exclamationmark.triangle", "")
+        (if paused { "Resume Clipboard History" } else { "Pause Clipboard History" }, 16, if paused { "play" } else { "pause" }, "")
+        ("Clear Clipboard History", 15, "trash", ""), ("", 0, "", "")
+        ("Search folders", 30, "exclamationmark.triangle", ""), ("Add Search Folder…", 29, "folder.badge.plus", ""), ("Refresh Index", 31, "arrow.clockwise", ""), ("", 0, "", "")
+        ("Settings…", 35, "gearshape", ","), ("Quit Flame", 0, "power", "q")
+    ]
+    for (name, event, symbol, key) in items {
+        if name.is_empty() { Mac.add_item(menu, Mac.separator(Mac.menu_items())); continue }
+        let item = Mac.new_item(menu, ns(name), if event == 69 { 0 } else { Mac.selector(c"action:") }, ns(key))
+        Mac.set_target(item, ear())
+        Mac.set_tag(item, event)
+        Mac.set_image(item, Mac.system_image(Mac.images(), ns(symbol), .None))
+        Mac.set_hidden(item, event == 30 || event == 69) // Until something is wrong there.
+    }
+    menu
+}
+
+priv fn show_in_bar(menu: Thing) needs { Mac } {
+    let item = Mac.bar_item(Mac.menu_bar(Mac.menu_bars()), -2.0) // As wide as it is tall.
+    pin(ear(), c"status", .Some(item)) // It goes when nobody holds it.
+    let picture = mark()
+    Mac.set_size(picture, Point { x: 20.0, y: 20.0 })
+    Mac.set_template(picture, false)
+    if Mac.bar_button(item) is .Some(button) {
+        Mac.set_image(button, .Some(picture))
+        Mac.set_spoken(button, ns("Flame"))
+        Mac.set_tip(button, .Some(ns("Flame")))
+    }
+    Mac.set_menu(item, .Some(menu))
+}
+
+// `flame search`, or opening Flame a second time.
+@c_fn("flame_asked")
+pub fn on_asked(block: u64, note: Thing) needs { Mac } {
+    let words = Mac.about_whom(note) ?? return
+    if Mac.is_a(words, Mac.strings()) { deliver(23, std.hot.box_new_shared(said(.Some(words)))) }
+}
+
+// You opened Flame yourself, so it says hello. macOS only tells how it was opened while it reports that Flame is ready.
+@c_fn("flame_launched")
+pub fn on_launched(block: u64, note: Thing) needs { Mac } { if !opened_at_login() { deliver(LAUNCHED, 0) } }
+
+priv fn opened_at_login() -> bool needs { Mac } {
+    let message = Mac.message_now(Mac.messenger(Mac.messengers())) ?? return false
+    let part = Mac.message_part(message, 0x70726474) ?? return false // 'prdt'
+    Mac.message_kind(message) == 0x6F617070 && Mac.part_kind(part) == 0x6C676974 // 'oapp' and 'lgit'
+}
+
+priv fn repeat_every(seconds: f64, event: u64) needs { Mac } {
+    let code = telling(event)
+    let _timer = Mac.every(Mac.timers(), seconds, true, code)
+    Mac.let_go(code)
+}
+
+priv fn start_flame(mut s: State, background: bool) needs { Mac } {
+    let app = the_app()
+    let _ = Mac.set_app_kind(app, 1) // No icon in the Dock.
+    saw_board(Mac.changes(clipboard()))
+    s.front.face = .Some(make_face())
+    let menu = make_bar_menu(Mac.flag(Mac.standard(Mac.defaults()), ns("clipboardPaused")))
+    pin(ear(), c"menu", .Some(menu))
+    show_in_bar(menu)
+    let asked = block(Mac.ask_hearer().raw())
+    let _asking = Mac.hear(Mac.center(Mac.between_apps()), ns("local.chirag.Flame.Show"), .None, .Some(Mac.main_work(Mac.work_queues())), asked)
+    Mac.let_go(asked)
+    if !background {
+        let ready = block(Mac.launch_hearer().raw())
+        let _starting = Mac.hear(Mac.center(Mac.notices()), constant(c"NSApplicationDidFinishLaunchingNotification"), .None, .None, ready)
+        Mac.let_go(ready)
+    }
+    Mac.finish_launching(app)
+    repeat_every(0.35, TICK)
+    repeat_every(2.0, 13)
+    repeat_every(300.0, READ_AGAIN)
+    deliver(13, 0)
+}
+
+// For `flame bench ui` and `flame results`: a launcher that nobody sees.
+priv fn start_hidden(mut s: State) needs { Mac } {
+    let _ = Mac.set_app_kind(the_app(), 2)
+    s.front.face = .Some(make_face())
+}

@@ -68,9 +68,10 @@ priv const NOTES: u64 = 24
 priv const FINDER: u64 = 32
 priv const QUEUE_LOCK: u64 = 40
 priv const QUEUE: u64 = 48
+priv const BOARD: u64 = 56 // Only a number. See clipboard.blood.
 
 priv fn make_room() -> u64 needs { Mac } {
-    let room = Mac.blank_room(7, 8)
+    let room = Mac.blank_room(8, 8)
     let nothing: Option<Loan> = .None
     let boxes = [std.hot.box_new_shared(Keys {}), std.hot.box_new_shared(nothing), std.hot.box_new_shared(Notes {})
         Mac.make_queue(c"Flame.caret", Mac.queue_kind(0, 33, 0))] // 33 is for something on screen that you wait for.
@@ -457,7 +458,7 @@ priv fn return_clipboard(room: u64) needs { Mac } {
     for _turn in 0..3 {
         if Mac.changes(clipboard()) != version { set_loan(room, .None); return } // Someone copied something newer.
         version = Mac.empty(clipboard())
-        Mac.saw_board(version)
+        saw_board(version)
         let items = board_items(loan.original)
         if Mac.size(items) == 0 || Mac.place(clipboard(), items) { set_loan(room, .None); return }
     }
@@ -498,7 +499,7 @@ priv fn lend_clipboard(room: u64, text: str, ticket: u64) -> bool needs { Mac } 
     let _ = Mac.set_provider(item, provider, list([constant(c"NSPasteboardTypeString")]))
     let since = std.perf.now_ns()
     let version = Mac.empty(board)
-    Mac.saw_board(version)
+    saw_board(version)
     let written = Mac.place(board, list([item])) && Mac.changes(board) == version
     set_loan(room, .Some(Loan { provider: provider, original: Mac.keep(kept), version: version, ticket: ticket, since: since }))
     if written { end_loan_later(Due { room: room, ticket: ticket, left: 16 }) } else { return_clipboard(room) }

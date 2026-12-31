@@ -256,7 +256,7 @@ priv fn take_folders(mut s: State, move found: FoldersFound) needs { Mac } {
     s.index.scanning = false
     s.index.missing = found.missing
     s.index.notice = if !s.index.missing.is_empty() { "Check access to ${std.path.file_name_in(.Posix, s.index.missing) ?? ""}" } else if found.limited { "Folder scan limit reached" } else { "" }
-    if Mac.menu() is .Some(menu) && Mac.item_tagged(menu, 30) is .Some(item) {
+    if bar_menu() is .Some(menu) && Mac.item_tagged(menu, 30) is .Some(item) {
         Mac.set_hidden(item, s.index.notice.is_empty())
         Mac.set_title(item, ns(if s.index.notice.is_empty() { "Search folders" } else { s.index.notice }))
         Mac.set_tip(item, if s.index.missing.is_empty() { .None } else { .Some(ns(s.index.missing)) })

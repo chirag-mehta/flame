@@ -376,7 +376,7 @@ priv fn unlock_history(mut h: History) needs { Mac } {
 
 priv fn history_notice(mut h: History, text: str) needs { Mac } {
     h.notice = text.clone()
-    let item = Mac.item_tagged(Mac.menu() ?? return, 69) ?? return
+    let item = Mac.item_tagged(bar_menu() ?? return, 69) ?? return
     Mac.set_hidden(item, text.is_empty())
     Mac.set_action(item, if h.locked { Mac.selector(c"action:") } else { 0 })
     Mac.set_title(item, ns(if text.is_empty() { "Clipboard history" } else { text }))

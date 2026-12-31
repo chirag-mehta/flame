@@ -38,9 +38,7 @@ pub fn draw_mark(_block: u64, move _whole: Rect) -> bool needs { Mac } {
     true
 }
 
-// Mac/ asks for it too, until everything that shows it is in Blood.
-@export("flame_mark")
-pub fn mark() -> Thing needs { Mac } {
+priv fn mark() -> Thing needs { Mac } {
     let draw = block(Mac.mark_drawer().raw())
     defer Mac.let_go(draw)
     Mac.drawn_image(Mac.images(), Point { x: 32.0, y: 32.0 }, true, draw)

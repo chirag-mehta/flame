@@ -243,7 +243,7 @@ priv fn window_place(window: Thing) -> Option<Rect> needs { Mac } {
 
 // The window you are working in, unless it can't move. While Flame shows, that is the one behind it.
 priv fn active_window(showing: bool) -> Option<Thing> needs { Mac } {
-    let app = (if showing { Mac.target() } else { Mac.front_app(Mac.workspace(Mac.workspaces())) }) ?? return .None
+    let app = (if showing { app_behind() } else { Mac.front_app(Mac.workspace(Mac.workspaces())) }) ?? return .None
     let pid = Mac.pid_of(app)
     if Mac.has_quit(app) || pid == Mac.own_pid() { return .None }
     let owner = Mac.lend(Mac.app_element(pid) ?? return .None)
@@ -450,7 +450,7 @@ priv fn follow_drag(mut w: Windows, mouse: Mouse, showing: bool) needs { Mac } {
 
 priv fn start_windows(mut w: Windows) needs { Mac } {
     let menu = Mac.new(Mac.menus())
-    let bar = Mac.menu() ?? return
+    let bar = bar_menu() ?? return
     let root = Mac.insert_item(bar, ns("Window"), 0, ns(""), 3)
     Mac.set_image(root, Mac.system_image(Mac.images(), ns("rectangle.split.2x1"), .None))
     Mac.set_submenu(root, menu)
@@ -459,7 +459,7 @@ priv fn start_windows(mut w: Windows) needs { Mac } {
         if i == 4 || i == 8 || i == 11 || i == 16 || i == count { Mac.add_item(menu, Mac.separator(Mac.menu_items())) }
         let item = Mac.new_item(menu, ns("Window"), Mac.selector(c"action:"), ns(""))
         Mac.set_tag(item, if i == count { 78 } else { 200 + i.to_i64() })
-        Mac.set_target(item, Mac.launcher())
+        Mac.set_target(item, ear())
     }
     w.menu = .Some(menu)
     sync_windows(mut w)

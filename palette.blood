@@ -22,44 +22,50 @@ priv fn split_view(s: State) -> bool {
 }
 
 priv fn draw(mut s: State) needs { Mac } {
+    let on = (s.front.face ?? return).paper
+    on.begin()
+    s.front.file_drawn = false
+    s.front.clip_drawn = false
     let split = split_view(s)
     let edge: u64 = if split { 320 } else { 720 }
-    draw_header(s)
-    if split { Mac.shape("plate", edge, 80, 720 - edge, 384) }
-    for i in s.offset..std.num.min(s.rows.len(), s.offset + 8) { draw_row(mut s, i, edge) }
+    draw_header(on, mut s)
+    if split { on.shape("plate", edge, 80, 720 - edge, 384) }
+    for i in s.offset..std.num.min(s.rows.len(), s.offset + 8) { draw_row(on, mut s, i, edge) }
     if s.rows.len() > 8 {
         let length = std.num.max(28, 3072 / s.rows.len())
-        Mac.shape("thumb", edge - 5, 80 + (384 - length) * s.offset / (s.rows.len() - 8), 3, length)
+        on.shape("thumb", edge - 5, 80 + (384 - length) * s.offset / (s.rows.len() - 8), 3, length)
     }
-    if s.cursor >= s.rows.len() { draw_blank(s) }
-    else if split { draw_side(mut s) }
+    if s.cursor >= s.rows.len() { draw_blank(on, s) }
+    else if split { draw_side(on, mut s) }
     else if s.rows[s.cursor].kind == "Google" {
-        Mac.label("Expecting a file? Flame can search a folder you choose.", 70, 148, 460, 13, "quiet")
-        let _add = Mac.hint(29, "Add folder", "⇧⌘F", 696, 146, "")
+        on.label("Expecting a file? Flame can search a folder you choose.", 70, 148, 460, 13, "quiet")
+        let _add = on.hint(29, "Add folder", "⇧⌘F", 696, 146, "")
     }
-    draw_footer(s)
-    Mac.finish()
+    draw_footer(on, s)
+    if !s.front.file_drawn { close_file(mut s.front) }
+    if !s.front.clip_drawn { close_beside(mut s.front) }
+    on.finish()
+    Mac.set_hidden(on.surface, false)
 }
 
-priv fn draw_header(s: State) needs { Mac } {
+priv fn draw_header(on: Paper, mut s: State) needs { Mac } {
     let prompt = match s.mode { 0 => "Search apps, files, or the web", 1 => "Search clipboard", 2 => "Find a snippet", _ => "Find an emoji" }
-    let size: u64 = if browsing(s) { 20 } else { 26 }
-    Mac.frame(prompt, 68, 16, 466, 48, size)
-    Mac.mark(22, 22, 36, s.waiting)
-    draw_tab(0, s.mode, "magnifyingglass", "Search")
-    draw_tab(1, s.mode, "doc.on.clipboard", "Clipboard")
-    draw_tab(2, s.mode, "text.quote", "Snippets")
-    draw_tab(3, s.mode, "face.smiling", "Emoji")
+    draw_field(mut s.front, prompt, if browsing(s) { 20 } else { 26 })
+    on.flame(22, 22, 36, s.waiting)
+    draw_tab(on, 0, s.mode, "magnifyingglass", "Search")
+    draw_tab(on, 1, s.mode, "doc.on.clipboard", "Clipboard")
+    draw_tab(on, 2, s.mode, "text.quote", "Snippets")
+    draw_tab(on, 3, s.mode, "face.smiling", "Emoji")
 }
 
-priv fn draw_tab(mode: u64, current: u64, symbol: str, name: str) needs { Mac } {
+priv fn draw_tab(on: Paper, mode: u64, current: u64, symbol: str, name: str) needs { Mac } {
     let x = 548 + mode * 38
-    if mode == current { Mac.shape("chip", x, 24, 36, 32) }
-    Mac.symbol(symbol, x, 24, 36, 32, 15, if mode == current { "title" } else { "quiet" })
-    Mac.button(if mode == 3 { 82 } else { 60 + mode }, name, x, 24, 36, 32, mode == current)
+    if mode == current { on.shape("chip", x, 24, 36, 32) }
+    on.symbol(symbol, x, 24, 36, 32, 15, if mode == current { "title" } else { "quiet" })
+    on.button(if mode == 3 { 82 } else { 60 + mode }, name, x, 24, 36, 32, mode == current)
 }
 
-priv fn draw_row(mut s: State, i: u64, edge: u64) needs { Mac } {
+priv fn draw_row(on: Paper, mut s: State, i: u64, edge: u64) needs { Mac } {
     let row = s.rows[i]
     let pos = i - s.offset
     let y = 80 + pos * 48
@@ -67,40 +73,65 @@ priv fn draw_row(mut s: State, i: u64, edge: u64) needs { Mac } {
     let wide = edge == 720
     let heat = if hot { " hot" } else { "" }
     let detail = row_detail(s, i, wide)
-    if hot { Mac.shape("hot", 0, y, edge, 48) }
-    Mac.row(pos, y, edge, hot, row.kind, row.value, row.title, detail)
-    if row.clip != 0 { draw_clip(mut s.history, find_clip(s.clips, row.clip), y, hot) }
+    if hot { on.shape("hot", 0, y, edge, 48) }
+    draw_icon(on, row, y, hot, s.home)
+    let located = row.kind == "File" || row.kind == "Folder"
+    let spoken = if detail.is_empty() { row.title.clone() } else { "${row.title}, ${if located { detail.replace("/", "") } else { detail }}" }
+    on.press(100 + pos, spoken, if located { home_path(row.value, s.home) } else { "" }, 0, y, edge, 48, hot)
+    if hot && s.front.announced != spoken {
+        s.front.announced = spoken
+        if s.front.face is .Some(face) { speak(face.window, s.front.announced) }
+    }
+    if row.clip != 0 { draw_clip(on, mut s.history, find_clip(s.clips, row.clip), y, hot) }
 
     let left: u64 = if row.kind == "Snippet" { 24 } else { 70 }
-    if row.kind == "Emoji" { Mac.label(row.value, 24, y + 9, 40, 24, "") }
-    if row.kind == "Colour" { Mac.paint(row.slot, 24, y + 8, 32, 32, 8) }
+    if row.kind == "Emoji" { on.label(row.value, 24, y + 9, 40, 24, "") }
+    if row.kind == "Colour" { on.paint(row.slot, 24, y + 8, 32, 32, 8) }
     let symbol = match row.kind { "Sum" => "equal", "Temperature" => "thermometer.medium", "Time" => "clock", "Command" => "terminal", _ => "" }
-    if !symbol.is_empty() { Mac.symbol(symbol, 24, y + 8, 32, 32, 19, if hot { "title hot" } else { "quiet" }) }
+    if !symbol.is_empty() { on.symbol(symbol, 24, y + 8, 32, 32, 19, if hot { "title hot" } else { "quiet" }) }
     let right: u64 = if wide { 696 } else { 306 }
     let verbs: u64 = if s.command { 52 } else { 8 }
     let width = right - left - verbs
     if row.kind == "Sum" || row.kind == "Temperature" {
-        Mac.label(row.title, left, y + 11, width, 20, "strong$heat")
+        on.label(row.title, left, y + 11, width, 20, "strong$heat")
     } else if detail.is_empty() {
-        Mac.label(row.title, left, y + 14, width, 16, "title$heat")
+        on.label(row.title, left, y + 14, width, 16, "title$heat")
     } else {
         let tone = if row.kind == "File" || row.kind == "Folder" { "trail quiet" } else { "quiet" }
-        Mac.label(row.title, left, y + 7, width, 15, "title$heat")
-        Mac.label(detail, left, y + 26, width, 12, "$tone$heat")
+        on.label(row.title, left, y + 7, width, 15, "title$heat")
+        on.label(detail, left, y + 26, width, 12, "$tone$heat")
     }
 
     if s.command {
-        let _number = Mac.hint(100 + pos, "", "⌘${pos + 1}", right, y + 13, heat)
+        let _number = on.hint(100 + pos, "", "⌘${pos + 1}", right, y + 13, heat)
     }
 }
 
-priv fn draw_clip(mut h: History, clip: Option<Clip>, y: u64, hot: bool) needs { Mac } {
+// For the kinds that have one of their own.
+priv fn draw_icon(on: Paper, row: ResultRow, y: u64, hot: bool, home: str) needs { Mac } {
+    let tone: Option<Thing> = .Some(if hot { white() } else { ash() })
+    let plain: Option<Thing> = .None
+    let (image, how, tint) = match row.kind {
+        // Its real icon would make macOS ask for access to that folder.
+        "File" if guarded(home, row.value) => (on.glyph("doc", 22), FILL, Option.Some(ash()))
+        "Application" | "File" => (on.file_icon(row.value), FILL, plain)
+        "Folder" => (on.glyph("folder.fill", 22), AS_IS, Option.Some(if hot { white() } else { manila() }))
+        "Window" => (on.glyph("rectangle.split.2x1", 22), FILL, tone)
+        "Google" => (on.glyph("globe", 21), AS_IS, tone)
+        "Setting" => (on.file_icon("/System/Applications/System Settings.app"), FILL, plain)
+        "Preferences" => (Option.Some(on.logo), FILL, plain)
+        _ => return
+    }
+    let _drawn = on.image(image, area(24, y + 8, 32, 32), how, tint)
+}
+
+priv fn draw_clip(on: Paper, mut h: History, clip: Option<Clip>, y: u64, hot: bool) needs { Mac } {
     let .Some(it) = clip else { return }
     if it.kind == "Image" {
-        if thumbnail(mut h, it.id) is .Some(small) { Mac.picture(small, 24, y + 8, 32, 32); return }
+        if thumbnail(mut h, it.id) is .Some(small) { on.picture(small, 24, y + 8, 32, 32); return }
     }
     let symbol = match it.kind { "Image" => "photo", "File" => "doc", "Rich text" => "textformat", _ => "text.alignleft" }
-    Mac.symbol(symbol, 24, y + 8, 32, 32, 18, if hot { "title hot" } else { "quiet" })
+    on.symbol(symbol, 24, y + 8, 32, 32, 18, if hot { "title hot" } else { "quiet" })
 }
 
 priv fn verb(kind: str) -> str needs { Mac } {
@@ -159,25 +190,25 @@ priv fn age(seconds: u64) -> str {
     "${seconds / 86400} days ago"
 }
 
-priv fn draw_side(mut s: State) needs { Mac } {
+priv fn draw_side(on: Paper, mut s: State) needs { Mac } {
     let row = s.rows[s.cursor].clone()
     if inspecting(s) {
-        Mac.label(row.title, 340, 92, 356, 15, "strong")
-        Mac.label(breadcrumb(s.rows, s.cursor), 340, 113, 356, 12, "path quiet")
-        Mac.inspect(row.value, 336, 142, 368, 310)
+        on.label(row.title, 340, 92, 356, 15, "strong")
+        on.label(breadcrumb(s.rows, s.cursor), 340, 113, 356, 12, "path quiet")
+        draw_file(mut s.front, row.value, area(336, 142, 368, 310))
         return
     }
     if row.kind == "Colour" {
-        Mac.paint(row.slot, 336, 96, 368, 352, 14)
+        on.paint(row.slot, 336, 96, 368, 352, 14)
         return
     }
     if row.kind == "Emoji" {
-        Mac.label(row.value, 320, 176, 400, 104, "center")
-        Mac.label(emoji_hint(row.title, s.snippets), 340, 316, 360, 13, "center quiet")
+        on.label(row.value, 320, 176, 400, 104, "center")
+        on.label(emoji_hint(row.title, s.snippets), 340, 316, 360, 13, "center quiet")
         return
     }
-    if row.clip != 0 { preview_clip(mut s.history, row.clip, row.title); return }
-    Mac.preview("text:${row.value}", ns(row.value), .None, .None, 340, 98, 366, 350)
+    if row.clip != 0 { preview_clip(mut s.front, mut s.history, row.clip, row.title); return }
+    draw_text_beside(mut s.front, "text:${row.value}", ns(row.value))
 }
 
 // A snippet fires on its last character, so :cal gets in before :calendar: is finished.
@@ -200,25 +231,25 @@ test "the emoji tab only suggests names that a snippet leaves free" {
     assert emoji_hint(":calendar:", snippets) == ":cal is your snippet, so paste this one with ↵"
 }
 
-priv fn draw_blank(s: State) needs { Mac } {
+priv fn draw_blank(on: Paper, s: State) needs { Mac } {
     if s.mode == 1 && s.history.locked {
-        Mac.symbol("lock", 320, 180, 80, 56, 36, "dim")
-        Mac.label("Earlier clips are locked", 60, 246, 600, 17, "center strong")
-        let _unlock = Mac.hint(76, "Unlock", "↵", 360, 288, "center")
+        on.symbol("lock", 320, 180, 80, 56, 36, "dim")
+        on.label("Earlier clips are locked", 60, 246, 600, 17, "center strong")
+        let _unlock = on.hint(76, "Unlock", "↵", 360, 288, "center")
         return
     }
     if s.awaiting_enter {
-        Mac.label("Opening the best match as soon as it turns up…", 70, 94, 600, 15, "quiet")
+        on.label("Opening the best match as soon as it turns up…", 70, 94, 600, 15, "quiet")
         return
     }
     if s.waiting {
-        Mac.label(if browsing(s) { "Reading this folder…" } else { "Looking through your files…" }, 70, 94, 600, 15, "quiet late")
+        on.label(if browsing(s) { "Reading this folder…" } else { "Looking through your files…" }, 70, 94, 600, 15, "quiet late")
         return
     }
     let symbol = "magnifyingglass"
     let title = "No matches"
     let hint = "Try fewer letters or a different word."
-    if Mac.count("typed") > most_typed {
+    if s.too_long {
         title = "That’s too long"
         hint = "Flame can search for or run up to 8,000 characters."
     } else if s.mode == 0 && s.raw == ">" {
@@ -261,111 +292,111 @@ priv fn draw_blank(s: State) needs { Mac } {
             hint = "Copy text, an image or a file. Flame saves history locally for 30 days."
         }
     }
-    Mac.symbol(symbol, 320, 180, 80, 56, 36, "dim")
-    Mac.label(title, 60, 246, 600, 17, "center strong")
-    Mac.label(hint, 60, 274, 600, 13, "center quiet")
-    if s.mode == 2 { let _new = Mac.hint(48, "New snippet", "⌘N", 360, 308, "center") }
+    on.symbol(symbol, 320, 180, 80, 56, 36, "dim")
+    on.label(title, 60, 246, 600, 17, "center strong")
+    on.label(hint, 60, 274, 600, 13, "center quiet")
+    if s.mode == 2 { let _new = on.hint(48, "New snippet", "⌘N", 360, 308, "center") }
 }
 
-priv fn draw_footer(s: State) needs { Mac } {
-    Mac.shape("deep", 0, 464, 720, 44)
+priv fn draw_footer(on: Paper, s: State) needs { Mac } {
+    on.shape("deep", 0, 464, 720, 44)
     let right: u64 = 696
     if s.cursor < s.rows.len() {
         let row = s.rows[s.cursor]
-        right -= Mac.hint(27, "Actions", "⌘K", right, 475, "") + 18
+        right -= on.hint(27, "Actions", "⌘K", right, 475, "") + 18
         if s.command {
-            draw_shortcuts(row.kind, right, can_google(s))
+            draw_shortcuts(on, row.kind, right, can_google(s))
             return
         }
-        right -= Mac.hint(8, verb(row.kind), "↵", right, 475, "") + 18
-        if row.kind == "Folder" { right -= Mac.hint(32, "Browse", "→", right, 475, "") + 18 }
+        right -= on.hint(8, verb(row.kind), "↵", right, 475, "") + 18
+        if row.kind == "Folder" { right -= on.hint(32, "Browse", "→", right, 475, "") + 18 }
         if find_clip(s.clips, row.clip) is .Some(clip) {
-            if clip.kind == "Rich text" { right -= Mac.hint(26, "Plain text", "⇧↵", right, 475, "") + 18 }
+            if clip.kind == "Rich text" { right -= on.hint(26, "Plain text", "⇧↵", right, 475, "") + 18 }
         }
         if s.rows.len() > 8 {
             let capped = s.rows.len() == 32 && s.mode == 0 && !browsing(s)
             let total = if capped { "32+" } else { "${s.rows.len()}" }
-            Mac.label("${s.cursor + 1} of $total", right - 90, 477, 90, 12, "dim right")
+            on.label("${s.cursor + 1} of $total", right - 90, 477, 90, 12, "dim right")
             right -= 108
         }
     } else if s.waiting && can_google(s) {
-        right -= Mac.hint(9, "Search Google now", "⌥↵", right, 475, "") + 18
+        right -= on.hint(9, "Search Google now", "⌥↵", right, 475, "") + 18
     }
-    draw_place(s, right - 24)
+    draw_place(on, s, right - 24)
 }
 
-priv fn draw_shortcuts(kind: str, right: u64, web: bool) needs { Mac } {
+priv fn draw_shortcuts(on: Paper, kind: str, right: u64, web: bool) needs { Mac } {
     let x = right
     let finder = actions(kind).contains("Reveal in Finder")
     if finder {
-        x -= Mac.hint(18, "Show in Finder", "⌘↵", x, 475, "") + 18
-        x -= Mac.hint(25, "Copy path", "⇧⌘C", x, 475, "") + 18
+        x -= on.hint(18, "Show in Finder", "⌘↵", x, 475, "") + 18
+        x -= on.hint(25, "Copy path", "⇧⌘C", x, 475, "") + 18
     }
-    if kind == "File" { x -= Mac.hint(24, "Preview", "⌘Y", x, 475, "") + 18 }
-    x -= Mac.hint(35, "Settings", "⌘,", x, 475, "") + 18
+    if kind == "File" { x -= on.hint(24, "Preview", "⌘Y", x, 475, "") + 18 }
+    x -= on.hint(35, "Settings", "⌘,", x, 475, "") + 18
     if kind == "Clipboard" || kind == "Snippet" {
-        x -= Mac.hint(74, "Copy only", "⌘C", x, 475, "") + 18
+        x -= on.hint(74, "Copy only", "⌘C", x, 475, "") + 18
     }
     if kind == "Snippet" {
-        x -= Mac.hint(75, "New snippet", "⌘N", x, 475, "") + 18
-        draw_snippet_changes(24)
+        x -= on.hint(75, "New snippet", "⌘N", x, 475, "") + 18
+        draw_snippet_changes(on, 24)
     }
-    if web && !finder { let _google = Mac.hint(9, "Google", "⌥↵", x, 475, "") }
+    if web && !finder { let _google = on.hint(9, "Google", "⌥↵", x, 475, "") }
 }
 
-priv fn draw_snippet_changes(x: u64) needs { Mac } {
-    let next = x + Mac.hint(80, "Edit", "⌘E", x, 475, "left quiet") + 18
-    let _delete = Mac.hint(81, "Delete", "⌘⌫", next, 475, "left quiet")
+priv fn draw_snippet_changes(on: Paper, x: u64) needs { Mac } {
+    let next = x + on.hint(80, "Edit", "⌘E", x, 475, "left quiet") + 18
+    let _delete = on.hint(81, "Delete", "⌘⌫", next, 475, "left quiet")
 }
 
-priv fn draw_place(s: State, width: u64) needs { Mac } {
+priv fn draw_place(on: Paper, s: State, width: u64) needs { Mac } {
     if !s.failure.is_empty() {
-        Mac.label(s.failure, 24, 477, width, 13, "alert")
+        on.label(s.failure, 24, 477, width, 13, "alert")
         return
     }
     if inspecting(s) {
-        let _close = Mac.hint(24, "Close preview", "esc", 24, 475, "left quiet")
+        let _close = on.hint(24, "Close preview", "esc", 24, 475, "left quiet")
         return
     }
     if browsing(s) {
         let key = if !s.browser.trail.is_empty() { "esc" } else if s.browser.location.filter.is_empty() { "←" } else { "" }
         let destination = back_name(s)
-        let _back = Mac.hint(33, "‹  $destination", key, 24, 475, "left quiet")
+        let _back = on.hint(33, "‹  $destination", key, 24, 475, "left quiet")
         return
     }
     if s.mode != 0 {
         if s.mode == 1 {
             if s.history.locked {
-                if !s.rows.is_empty() { let _unlock = Mac.hint(76, "Unlock earlier clips", "⌘U", 24, 475, "left") }
+                if !s.rows.is_empty() { let _unlock = on.hint(76, "Unlock earlier clips", "⌘U", 24, 475, "left") }
                 return
             }
             let warning = s.history.notice.clone()
             if !warning.is_empty() {
-                Mac.label(warning, 24, 477, width, 13, "alert")
+                on.label(warning, 24, 477, width, 13, "alert")
                 return
             }
         }
         if s.rows.is_empty() { return }
         let x: u64 = 24
-        if !Mac.can_paste() { x += Mac.hint(38, "Enable paste…", "⌘,", x, 475, "left quiet") + 18 }
-        if s.rows[s.cursor].kind == "Snippet" { draw_snippet_changes(x) }
+        if !Mac.can_paste() { x += on.hint(38, "Enable paste…", "⌘,", x, 475, "left quiet") + 18 }
+        if s.rows[s.cursor].kind == "Snippet" { draw_snippet_changes(on, x) }
         return
     }
     if s.query.is_empty() && (s.shortcuts.waiting[0] || s.shortcuts.keys[0] == 0) {
-        let _setup = Mac.hint(36, "Set up ⌘Space", "", 24, 475, "left")
+        let _setup = on.hint(36, "Set up ⌘Space", "", 24, 475, "left")
         return
     }
     if s.query.is_empty() && !s.shortcuts.used {
-        let _keys = Mac.hint(36, "Next time, press", shortcut_name(s.shortcuts.now[0]), 24, 475, "left quiet")
+        let _keys = on.hint(36, "Next time, press", shortcut_name(s.shortcuts.now[0]), 24, 475, "left quiet")
         return
     }
     let answered = !s.query.is_empty() && s.cursor < s.rows.len() && s.rows[s.cursor].kind != "Google"
     let notice = if answered { "" } else { s.index.notice.clone() }
     if !notice.is_empty() {
-        let _folder = Mac.hint(29, notice, "⇧⌘F", 24, 475, "left alert")
+        let _folder = on.hint(29, notice, "⇧⌘F", 24, 475, "left alert")
         return
     }
-    Mac.label(whereabouts(s), 24, 477, width, 13, "path quiet")
+    on.label(whereabouts(s), 24, 477, width, 13, "path quiet")
 }
 
 priv fn whereabouts(s: State) -> str {

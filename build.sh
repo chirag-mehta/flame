@@ -13,7 +13,7 @@ fi
 app=build/Flame.app/Contents
 mkdir -p "$app/MacOS"
 blood build flame.main -o "$app/MacOS/Flame"
-cp Mac/Info.plist "$app/"
+cp Info.plist "$app/"
 # The version is in package.blood. The build number is how many commits it holds, so it goes up with every one.
 version=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' package.blood)
 plutil -replace CFBundleShortVersionString -string "${version:?}" "$app/Info.plist"

@@ -18,7 +18,7 @@ priv struct Picker {
     at: Option<MenuPlace> = .None
     spot: Where = .Window
     shown: u64 = 0
-    panel: Option<(Thing, Thing)> = .None // The window, and what it draws on.
+    panel: Option<(Thing, Paper)> = .None // The window, and what it draws on.
 }
 
 priv const FOUND: u64 = 89
@@ -84,35 +84,35 @@ test "a row shows the name that fits, in plain words" {
     assert best_name("us", "america") == "US"
 }
 
-priv fn draw_picker(p: Picker, surface: Thing) needs { Mac } {
+priv fn draw_picker(p: Picker, on: Paper) needs { Mac } {
     let count = std.num.min(p.rows.len(), PICKER_ROWS)
-    Mac.draw_on_view(.Some(surface))
+    on.begin()
     for i in 0..count {
         let row = p.rows[p.offset + i]
         let y = 6 + i * 40
         let chosen = p.offset + i == p.cursor
         let edge: u64 = if chosen { 274 } else { 302 }
         if chosen {
-            Mac.shape("pick", 6, y, 308, 40)
-            let _key = Mac.hint(0, "", "↵", 304, y + 9, "hot")
+            on.shape("pick", 6, y, 308, 40)
+            let _key = on.hint(0, "", "↵", 304, y + 9, "hot")
         }
         if row.emoji {
-            Mac.label(row.value, 14, y + 5, 36, 23, "center")
-            Mac.label(row.title, 58, y + 10, edge - 58, 14, "title")
+            on.label(row.value, 14, y + 5, 36, 23, "center")
+            on.label(row.title, 58, y + 10, edge - 58, 14, "title")
         } else {
-            Mac.shape("tile$i", 18, y + 6, 28, 28)
-            Mac.symbol("text.quote", 18, y + 6, 28, 28, 13, "title")
-            Mac.label(row.title, 58, y + 10, 108, 14, "title")
-            Mac.label(row.value, 172, y + 11, edge - 172, 12, "quiet soft right")
+            on.shape("tile$i", 18, y + 6, 28, 28)
+            on.symbol("text.quote", 18, y + 6, 28, 28, 13, "title")
+            on.label(row.title, 58, y + 10, 108, 14, "title")
+            on.label(row.value, 172, y + 11, edge - 172, 12, "quiet soft right")
         }
-        Mac.button(90 + i, row.title, 6, y, 308, 40, chosen)
+        on.button(90 + i, row.title, 6, y, 308, 40, chosen)
     }
     if p.rows.len() > PICKER_ROWS {
         let track: u64 = PICKER_ROWS * 40 - 12
         let length = std.num.max(24, track * PICKER_ROWS / p.rows.len())
-        Mac.shape("thread", 316, 12 + (track - length) * p.offset / (p.rows.len() - PICKER_ROWS), 2, length)
+        on.shape("thread", 316, 12 + (track - length) * p.offset / (p.rows.len() - PICKER_ROWS), 2, length)
     }
-    Mac.draw_on_view(.None)
+    on.finish()
 }
 
 // It never gets the keyboard, so your typing stays in the app.
@@ -141,20 +141,8 @@ pub fn on_menu_pointer(me: Thing, name: u64, event: Thing) needs { Mac } {
     if down >= 0.0 && down < 240.0 { deliver(110 + (down / 40.0).to_u64(), 0) }
 }
 
-priv fn spread(view: Thing, body: Thing) needs { Mac } {
-    Mac.set_view_place(view, Mac.bounds(body))
-    Mac.set_stretch(view, 2 | 16) // Both ways.
-    Mac.set_layered(view, true)
-    Mac.set_redraw(view, 2) // While it changes size.
-    Mac.add_view(body, view)
-}
-
-priv fn grey(red: f64, green: f64, blue: f64) -> Thing needs { Mac } { Mac.colour(Mac.colours(), red / 255.0, green / 255.0, blue / 255.0, 1.0) }
-
-priv fn new_view(class: std.ffi.CStr) -> Thing needs { Mac } { Mac.lend(Mac.framed(Mac.alloc(Mac.class_named(class) ?? Mac.panels()), NO_PLACE)) }
-
 // Both last as long as Flame does.
-priv fn make_menu() -> (Thing, Thing) needs { Mac } {
+priv fn make_menu() -> (Thing, Paper) needs { Mac } {
     let whole = Rect { x: 0.0, y: 0.0, w: MENU_WIDTH, h: MENU_TALLEST }
     let panel = Mac.panel_at(Mac.alloc(menu_class()), whole, 128, 2, false) // Without taking the keyboard.
     Mac.set_title(panel, ns("Flame suggestions"))
@@ -166,31 +154,24 @@ priv fn make_menu() -> (Thing, Thing) needs { Mac } {
     Mac.set_level(panel, 101) // Where menus go.
     Mac.set_spaces(panel, 1 | 256 | 8) // On every space, over full screen apps, and gone in Mission Control.
     Mac.set_look(panel, Mac.look_named(Mac.looks(), constant(c"NSAppearanceNameDarkAqua")))
-    let body = new_view(c"Canvas")
-    Mac.set_view_place(body, whole)
+    let body = new_canvas(whole)
     Mac.set_layered(body, true)
     if Mac.layer(body) is .Some(layer) {
-        Mac.set_corner(layer, 16.0)
+        Mac.set_corner(layer, POPUP_ROUND)
         Mac.set_clipping(layer, true)
     }
     Mac.set_content(panel, body)
-    let ground = new_view(c"Ground")
-    Mac.set_top(ground, grey(29.0, 24.0, 22.0))
-    Mac.set_bottom(ground, grey(14.0, 11.0, 10.0))
-    spread(ground, body)
-    let surface = new_view(c"Canvas")
-    Mac.set_view_place(surface, whole)
+    let surface = popup(body, whole, rgb(29.0, 24.0, 22.0), rgb(14.0, 11.0, 10.0))
     // The pointer moving, even while another app is in front, anywhere you can see it.
     Mac.add_tracking(surface, Mac.lend(Mac.track(Mac.alloc(Mac.tracking()), NO_PLACE, 2 | 128 | 512, panel, .None)))
-    Mac.add_view(body, surface)
-    spread(new_view(c"Rim"), body)
-    (panel, surface)
+    spread(new_view(rim_class()), body)
+    (panel, Paper.on(surface))
 }
 
 priv fn show_menu(mut s: State) needs { Mac } {
-    let (panel, surface) = s.picker.panel ?? make_menu()
-    s.picker.panel = .Some((panel, surface))
-    draw_picker(s.picker, surface)
+    let (panel, on) = s.picker.panel ?? make_menu()
+    s.picker.panel = .Some((panel, on))
+    draw_picker(s.picker, on)
     let count = std.num.min(s.picker.rows.len(), PICKER_ROWS)
     let area = NO_PLACE
     if s.picker.at is .Some(at) {
@@ -226,7 +207,7 @@ priv fn open_menu(panel: Thing, above: bool, height: f64) needs { Mac } {
     Mac.let_go(shown)
     Mac.set_alpha(Mac.animator(panel), 1.0)
     Mac.end_motion(Mac.animations())
-    Mac.unfold(Mac.layer(Mac.content(panel) ?? return) ?? return, 32.0, if above { 0.0 } else { height })
+    unfold(Mac.layer(Mac.content(panel) ?? return) ?? return, 32.0, if above { 0.0 } else { height }, false)
 }
 
 @c_fn("flame_menu_shown")

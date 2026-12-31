@@ -135,7 +135,7 @@ priv fn enter_folder(mut s: State) needs { Mac, std.sys.Fs } {
     if s.mode != 0 || s.cursor >= s.rows.len() || s.rows[s.cursor].kind != "Folder" { return }
     let path = s.rows[s.cursor].value.clone()
     s.browser.trail.push(Step { raw: s.raw.clone(), selected: path.clone(), offset: s.offset })
-    Mac.fill(directory_text(path, s.home))
+    fill_field(s.front, directory_text(path, s.home))
     edit(mut s)
 }
 
@@ -143,7 +143,7 @@ priv fn go_back(mut s: State) needs { Mac, std.sys.Fs } {
     if !browsing(s) { return }
     if !s.browser.trail.is_empty() {
         let step = s.browser.trail.pop() ?? return
-        Mac.fill(step.raw)
+        fill_field(s.front, step.raw)
         s.offset = step.offset
         edit(mut s)
         restore_selection(mut s, step.selected)
@@ -151,10 +151,10 @@ priv fn go_back(mut s: State) needs { Mac, std.sys.Fs } {
         let path = s.browser.location.dir.clone()
         let parent = std.path.parent(path) ?? "/"
         if path == s.home || path == "/" {
-            Mac.fill("")
+            fill_field(s.front, "")
             edit(mut s)
         } else {
-            Mac.fill(directory_text(parent, s.home))
+            fill_field(s.front, directory_text(parent, s.home))
             edit(mut s)
             restore_selection(mut s, path)
         }

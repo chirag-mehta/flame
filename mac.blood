@@ -1,6 +1,6 @@
 namespace flame
 
-// The way to macOS. Flame is moving here from Mac/, so for now some calls still go to our own Objective-C (mac_...).
+// The way to macOS. Each line names one of its functions or messages, with nothing of ours in between.
 // Blood can't check these against macOS, so copy each one from Apple's headers. Sending a message to nothing stops
 // Flame, unlike in Objective-C, so anything Apple calls nullable is an Option.
 // What macOS returns lasts until the next event unless it is kept.
@@ -26,42 +26,18 @@ priv struct Characters { start: i64, count: i64 }
 @repr(C) @derive(Copy)
 priv struct PortNote { version: i64, info: u64, keep: u64, drop: u64, describe: u64 }
 
+// How a layer is moved, sized and turned: a grid of four by four.
+@repr(C)
+priv struct Turn {
+    a: f64 = 0.0, b: f64 = 0.0, c: f64 = 0.0, d: f64 = 0.0
+    e: f64 = 0.0, f: f64 = 0.0, g: f64 = 0.0, h: f64 = 0.0
+    i: f64 = 0.0, j: f64 = 0.0, k: f64 = 0.0, l: f64 = 0.0
+    m: f64 = 0.0, n: f64 = 0.0, o: f64 = 0.0, p: f64 = 0.0
+}
+
 priv const UTF8: u64 = 4
 
 extern service Mac {
-    fn menu() -> Option<Thing> = "mac_menu"
-    fn launcher() -> Thing = "mac_launcher"
-    fn target() -> Option<Thing> = "mac_target"
-    fn forget_target() = "mac_forget_target"
-    fn board_seen() -> i64 = "mac_board_seen"
-    fn saw_board(version: i64) = "mac_saw_board"
-    fn panel_begin() = "mac_panel_begin"
-    fn panel_end(height: u64) = "mac_panel_end"
-    fn inspect(path: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_inspect"
-    fn prepare() = "mac_prepare"
-    fn fill(query: [u8]) = "mac_fill"
-    fn flush() = "mac_flush"
-    fn start(background: bool) = "mac_start"
-    fn read(field: [u8], index: u64, mut data: [u8]) -> u64 = "mac_read"
-    fn count(field: [u8]) -> u64 = "mac_count"
-    fn show() = "mac_show"
-    fn hide() = "mac_hide"
-    fn finish() = "mac_finish"
-    fn frame(prompt: [u8], x: u64, y: u64, width: u64, height: u64, size: u64) = "mac_frame"
-    fn mark(x: u64, y: u64, size: u64, working: bool) = "mac_mark"
-    fn shape(style: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_box"
-    fn symbol(name: [u8], x: u64, y: u64, width: u64, height: u64, size: u64, style: [u8]) = "mac_symbol"
-    fn button(tag: u64, name: [u8], x: u64, y: u64, width: u64, height: u64, selected: bool) = "mac_button"
-    fn paint(colour: u64, x: u64, y: u64, width: u64, height: u64, round: u64) = "mac_paint"
-    fn label(text: [u8], x: u64, y: u64, width: u64, size: u64, style: [u8]) = "mac_label"
-    fn hint(tag: u64, word: [u8], key: [u8], anchor: u64, y: u64, style: [u8]) -> u64 = "mac_hint"
-    fn row(index: u64, y: u64, width: u64, selected: bool, kind: [u8], path: [u8], title: [u8], detail: [u8]) = "mac_row"
-    fn preview(key: [u8], text: Thing, rich: Option<Thing>, image: Option<Thing>, x: u64, y: u64, width: u64, height: u64) = "mac_preview"
-    fn draw_on_view(view: Option<Thing>) = "mac_draw_on"
-    fn unfold(layer: Thing, x: f64, y: f64) = "mac_unfold"
-    fn picture(image: Thing, x: u64, y: u64, width: u64, height: u64) = "mac_picture"
-
-    // Everything below is macOS itself, with nothing of ours in between.
     fn now(place: u64) -> i64 = "time"
     fn trusted() -> bool = "AXIsProcessTrusted"
     fn can_paste() -> bool = "CGPreflightPostEventAccess"
@@ -497,8 +473,6 @@ extern service Mac {
     @objc("setAutoresizingMask:") fn set_stretch(view: Thing, how: u64)
     @objc("setLayerContentsRedrawPolicy:") fn set_redraw(view: Thing, how: i64)
     @objc("setMasksToBounds:") fn set_clipping(layer: Thing, on: bool)
-    @objc("setTop:") fn set_top(ground: Thing, colour: Thing)
-    @objc("setBottom:") fn set_bottom(ground: Thing, colour: Thing)
     @objc_class("NSTrackingArea") fn tracking() -> Thing
     @objc("initWithRect:options:owner:userInfo:") fn track(empty: Thing, move place: Rect, how: u64, owner: Thing, about: Option<Thing>) -> Thing
     @objc("addTrackingArea:") fn add_tracking(view: Thing, area: Thing)
@@ -734,6 +708,148 @@ extern service Mac {
     @objc("setDirectoryURL:") fn set_folder(panel: Thing, folder: Thing)
     @objc("runModal") fn run_panel(panel: Thing) -> i64
     @objc("URL") fn picked_link(panel: Thing) -> Option<Thing>
+
+    // The views on a paper.
+    @objc_class("NSMutableDictionary") fn growing_groups() -> Thing
+    @objc_class("NSMutableSet") fn growing_sets() -> Thing
+    @objc("addObjectsFromArray:") fn add_all(set: Thing, things: Thing)
+    @objc("removeObject:") fn take_out(set: Thing, thing: Thing)
+    @objc("allObjects") fn all_in(set: Thing) -> Thing
+    @objc("removeAllObjects") fn empty_out(set: Thing)
+    @objc("removeObjectsForKeys:") fn remove_entries(dictionary: Thing, keys: Thing)
+    @objc("allValues") fn values(dictionary: Thing) -> Thing
+    @objc("addSubview:positioned:relativeTo:") fn add_view_at(to: Thing, view: Thing, order: i64, beside: Option<Thing>)
+    @objc("removeFromSuperview") fn remove_view(view: Thing)
+    @objc("isDescendantOf:") fn is_inside(view: Thing, other: Thing) -> bool
+    @objc("image") fn image_in(view: Thing) -> Option<Thing>
+    @objc("imageScaling") fn fit_of(view: Thing) -> u64
+    @objc("contentTintColor") fn tint_of(view: Thing) -> Option<Thing>
+    @objc("iconForFile:") fn icon_of(workspace: Thing, path: Thing) -> Thing
+    @objc("isTransparent") fn is_clear(button: Thing) -> bool
+    @objc("setTransparent:") fn set_clear(button: Thing, on: bool)
+    @objc("toolTip") fn tip_of(view: Thing) -> Option<Thing>
+    @objc("setAccessibilityHelp:") fn set_help(view: Thing, text: Option<Thing>)
+    @objc("setAccessibilityLabel:") fn set_label(view: Thing, text: Option<Thing>)
+    @objc("rangeOfComposedCharacterSequenceAtIndex:") fn letter_at(text: Thing, i: u64) -> Span
+    @objc("stringByReplacingOccurrencesOfString:withString:") fn swapped(text: Thing, old: Thing, new: Thing) -> Thing
+    @objc("size") fn extent(text: Thing) -> Point
+    @c_symbol("flame_untouched") fn untouched() -> std.ffi.CFn<fn(Thing, u64, move Point) -> Option<Thing>>
+    @c_symbol("flame_draw_caption") fn caption_drawer() -> std.ffi.CFn<fn(Thing, u64, move Rect) -> ()>
+    @c_symbol("flame_caption_heard") fn caption_heard() -> std.ffi.CFn<fn(Thing, u64) -> bool>
+    @c_symbol("flame_caption_role") fn caption_role() -> std.ffi.CFn<fn(Thing, u64) -> Option<Thing>>
+    @c_symbol("flame_caption_words") fn caption_words() -> std.ffi.CFn<fn(Thing, u64) -> Option<Thing>>
+    @c_symbol("flame_draw_ground") fn ground_drawer() -> std.ffi.CFn<fn(Thing, u64, move Rect) -> ()>
+    @c_symbol("flame_draw_rim") fn rim_drawer() -> std.ffi.CFn<fn(Thing, u64, move Rect) -> ()>
+
+    // Layers, light and motion.
+    @objc("backgroundColor") fn fill_of(layer: Thing) -> Option<Thing>
+    @objc("setCornerCurve:") fn set_curve(layer: Thing, kind: Thing)
+    @objc("setShadowColor:") fn set_shadow_colour(layer: Thing, colour: Option<Thing>)
+    @objc("setShadowOpacity:") fn set_shadow_strength(layer: Thing, much: f32)
+    @objc("setShadowRadius:") fn set_shadow_size(layer: Thing, radius: f64)
+    @objc("setShadowOffset:") fn set_shadow_place(layer: Thing, move by: Point)
+    @objc("setShadowPath:") fn set_shadow_edge(layer: Thing, path: Option<Thing>)
+    fn round_edge(move rect: Rect, x: f64, y: f64, transform: u64) -> Thing = "CGPathCreateWithRoundedRect"
+    @objc_class("CAGradientLayer") fn light_layers() -> Thing
+    @objc("layer") fn new_layer(class: Thing) -> Thing
+    @objc("addSublayer:") fn add_layer(to: Thing, layer: Thing)
+    @objc("setColors:") fn set_colours(layer: Thing, colours: Thing)
+    @objc("setStartPoint:") fn set_start_point(layer: Thing, move at: Point)
+    @objc("setEndPoint:") fn set_end_point(layer: Thing, move at: Point)
+    @objc("blendedColorWithFraction:ofColor:") fn mixed(colour: Thing, much: f64, other: Thing) -> Option<Thing>
+    @objc_class("NSColorSpace") fn colour_spaces() -> Thing
+    @objc("genericRGBColorSpace") fn plain_space(class: Thing) -> Thing
+    @objc("initWithColors:atLocations:colorSpace:") fn blend_at(empty: Thing, colours: Thing, @ptr places: [f64], space: Thing) -> Option<Thing>
+    @objc("drawInRect:angle:") fn pour_in(gradient: Thing, move rect: Rect, angle: f64)
+    @objc("appendBezierPathWithRoundedRect:xRadius:yRadius:") fn add_rounded(path: Thing, move rect: Rect, x: f64, y: f64)
+    @objc("setWindingRule:") fn set_winding(path: Thing, rule: u64)
+    fn begin_layer(context: Thing, about: u64) = "CGContextBeginTransparencyLayer"
+    fn end_layer(context: Thing) = "CGContextEndTransparencyLayer"
+    fn fill_over(move rect: Rect, how: u64) = "NSRectFillUsingOperation"
+    @objc("accessibilityDisplayShouldReduceMotion") fn wants_stillness(workspace: Thing) -> bool
+    @objc_class("CABasicAnimation") fn motions() -> Thing
+    @objc_class("CAKeyframeAnimation") fn stepped_motions() -> Thing
+    @objc("animationWithKeyPath:") fn motion_of(class: Thing, what: Thing) -> Thing
+    @objc("setFromValue:") fn set_from(motion: Thing, value: Thing)
+    @objc("setToValue:") fn set_to(motion: Thing, value: Thing)
+    @objc("setValues:") fn set_steps(motion: Thing, values: Thing)
+    @objc("setKeyTimes:") fn set_step_times(motion: Thing, times: Thing)
+    @objc("setAutoreverses:") fn set_back_again(motion: Thing, on: bool)
+    @objc("setRepeatCount:") fn set_repeats(motion: Thing, count: f32)
+    @objc("setBeginTime:") fn set_start(motion: Thing, time: f64)
+    @objc("functionWithControlPoints::::") fn curve(class: Thing, ax: f32, ay: f32, bx: f32, by: f32) -> Thing
+    @objc("addAnimation:forKey:") fn move_layer(layer: Thing, motion: Thing, name: Thing)
+    @objc("animationForKey:") fn motion_on(layer: Thing, name: Thing) -> Option<Thing>
+    @objc("removeAnimationForKey:") fn end_motion_of(layer: Thing, name: Thing)
+    @objc("removeAllAnimations") fn end_motions(layer: Thing)
+    @objc("convertTime:fromLayer:") fn layer_time(layer: Thing, time: f64, from: Option<Thing>) -> f64
+    fn media_time() -> f64 = "CACurrentMediaTime"
+    @objc("numberWithDouble:") fn a_fraction(class: Thing, value: f64) -> Thing
+    @objc_class("NSValue") fn boxed_values() -> Thing
+    @objc("valueWithCATransform3D:") fn a_turn(class: Thing, move turn: Turn) -> Thing
+
+    // The launcher's window.
+    @objc_super("resignKeyWindow") fn leave_up(window: Thing, class: Thing)
+    @objc("setFrameOrigin:") fn set_corner_place(window: Thing, move to: Point)
+    @objc("mouseLocation") fn pointer(class: Thing) -> Point
+    @objc("activateWithOptions:") fn activate(app: Thing, how: u64) -> bool
+    @objc("setPlaceholderAttributedString:") fn set_prompt_text(field: Thing, text: Thing)
+    @objc("setScrollable:") fn set_scrollable(cell: Thing, on: bool)
+    @objc("selectedRange") fn selection(view: Thing) -> Span
+    @objc("scrollRangeToVisible:") fn scroll_to_range(view: Thing, move range: Span)
+    @objc_class("NSCharacterSet") fn letter_sets() -> Thing
+    @objc("whitespaceAndNewlineCharacterSet") fn blanks(class: Thing) -> Thing
+    @objc("stringByTrimmingCharactersInSet:") fn trimmed(text: Thing, set: Thing) -> Thing
+    @objc("layoutSubtreeIfNeeded") fn lay_out(view: Thing)
+    @objc("displayIfNeeded") fn draw_now(view: Thing)
+    @objc_class("CATransaction") fn screen_updates() -> Thing
+    @objc("flush") fn flush(class: Thing)
+    @c_symbol("flame_left") fn leaver() -> std.ffi.CFn<fn(Thing, u64) -> ()>
+    @c_symbol("flame_typed") fn type_hearer() -> std.ffi.CFn<fn(Thing, u64, Thing) -> ()>
+    @c_symbol("flame_actions_pointer") fn actions_pointer() -> std.ffi.CFn<fn(Thing, u64, Thing) -> ()>
+
+    // What stands beside the list.
+    @objc_class("QLPreviewView") fn previewers() -> Thing
+    @objc("initWithFrame:style:") fn previewer(empty: Thing, move place: Rect, style: u64) -> Option<Thing>
+    @objc("previewItem") fn previewed(view: Thing) -> Option<Thing>
+    @objc("setPreviewItem:") fn set_previewed(view: Thing, link: Option<Thing>)
+    @objc("setEditable:") fn set_editable(view: Thing, on: bool)
+    @objc("textContainer") fn text_room(view: Thing) -> Option<Thing>
+    @objc("setLineFragmentPadding:") fn set_padding(container: Thing, much: f64)
+    @objc("textStorage") fn text_store(view: Thing) -> Option<Thing>
+    @objc("initWithRTF:documentAttributes:") fn rich_text(empty: Thing, data: Thing, about: u64) -> Option<Thing>
+    @objc("setAttributedString:") fn set_writing(store: Thing, text: Thing)
+    @objc("removeAttribute:range:") fn remove_look(store: Thing, name: Thing, move range: Span)
+    @objc("addAttribute:value:range:") fn add_look(store: Thing, name: Thing, value: Thing, move range: Span)
+
+    // Its keys and its wheel.
+    @objc("charactersIgnoringModifiers") fn plain_key(event: Thing) -> Option<Thing>
+    @objc("integerValue") fn number_in(text: Thing) -> i64
+    @objc("isARepeat") fn is_repeat(event: Thing) -> bool
+    @objc("phase") fn phase(event: Thing) -> u64
+    @objc("scrollingDeltaY") fn turned(event: Thing) -> f64
+    @objc("hasPreciseScrollingDeltas") fn is_smooth(event: Thing) -> bool
+
+    // Starting up, and the menu bar.
+    @objc("setActivationPolicy:") fn set_app_kind(app: Thing, kind: i64) -> bool
+    @objc("finishLaunching") fn finish_launching(app: Thing)
+    @objc_class("NSTimer") fn timers() -> Thing
+    @objc("scheduledTimerWithTimeInterval:repeats:block:") fn every(class: Thing, seconds: f64, again: bool, block: u64) -> Thing
+    @objc_class("NSStatusBar") fn menu_bars() -> Thing
+    @objc("systemStatusBar") fn menu_bar(class: Thing) -> Thing
+    @objc("statusItemWithLength:") fn bar_item(bar: Thing, length: f64) -> Thing
+    @objc("button") fn bar_button(item: Thing) -> Option<Thing>
+    @objc("setMenu:") fn set_menu(item: Thing, menu: Option<Thing>)
+    @objc("setSize:") fn set_size(image: Thing, move size: Point)
+    @objc("setTemplate:") fn set_template(image: Thing, on: bool)
+    @objc_class("NSAppleEventManager") fn messengers() -> Thing
+    @objc("sharedAppleEventManager") fn messenger(class: Thing) -> Thing
+    @objc("currentAppleEvent") fn message_now(messenger: Thing) -> Option<Thing>
+    @objc("eventID") fn message_kind(message: Thing) -> u32
+    @objc("paramDescriptorForKeyword:") fn message_part(message: Thing, name: u32) -> Option<Thing>
+    @objc("enumCodeValue") fn part_kind(part: Thing) -> u32
+    @c_symbol("flame_asked") fn ask_hearer() -> std.ffi.CFn<fn(u64, Thing) -> ()>
+    @c_symbol("flame_launched") fn launch_hearer() -> std.ffi.CFn<fn(u64, Thing) -> ()>
 }
 
 priv fn ns(text: str) -> Thing needs { Mac } {

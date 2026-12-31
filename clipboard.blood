@@ -7,6 +7,10 @@ priv const TICK: u64 = 47
 
 priv fn clipboard() -> Thing needs { Mac } { Mac.board(Mac.boards()) }
 
+// macOS counts the changes to it. This is the last one Flame knows about, so what it puts there itself isn't a new clip.
+priv fn board_seen() -> i64 needs { Mac } { number_at(the_room() + BOARD).cast_signed() }
+priv fn saw_board(version: i64) needs { Mac } { let _ = Mac.put(the_room() + BOARD, [version.cast_unsigned()], 8) }
+
 priv struct Entry {
     items: Thing
     text: Thing
@@ -112,15 +116,15 @@ priv fn copy_clip(h: History, id: u64) -> Option<i64> needs { Mac } {
     let items = board_items(Mac.entry(entry, ns("items")) ?? return .None)
     if Mac.size(items) == 0 { return .None }
     let version = copy_things(items) ?? return .None
-    Mac.saw_board(version)
+    saw_board(version)
     .Some(version)
 }
 
 // About three times a second. macOS doesn't say when something is copied.
 priv fn watch_clipboard(mut s: State) needs { Mac, std.sys.Fs } {
     let version = Mac.changes(clipboard())
-    if version == Mac.board_seen() || s.history.paused {
-        Mac.saw_board(version)
+    if version == board_seen() || s.history.paused {
+        saw_board(version)
         s.history.quiet += 1
         if s.history.quiet >= 170 {
             s.history.quiet = 0
@@ -128,7 +132,7 @@ priv fn watch_clipboard(mut s: State) needs { Mac, std.sys.Fs } {
         }
         return
     }
-    Mac.saw_board(version)
+    saw_board(version)
     let (found, large) = snapshot(Mac.items_on(clipboard()) ?? return)
     let entry = found ?? {
         if large { history_notice(mut s.history, "Clip not saved. Too large for available memory.") }
@@ -148,7 +152,7 @@ priv fn watch_clipboard(mut s: State) needs { Mac, std.sys.Fs } {
 priv fn pause_history(mut h: History) needs { Mac } {
     h.paused = !h.paused
     Mac.set_flag(Mac.standard(Mac.defaults()), h.paused, ns("clipboardPaused"))
-    let item = Mac.item_tagged(Mac.menu() ?? return, 16) ?? return
+    let item = Mac.item_tagged(bar_menu() ?? return, 16) ?? return
     Mac.set_title(item, ns(if h.paused { "Resume Clipboard History" } else { "Pause Clipboard History" }))
     Mac.set_image(item, Mac.system_image(Mac.images(), ns(if h.paused { "play" } else { "pause" }), .None))
 }
@@ -173,9 +177,9 @@ priv fn paste(mut s: State, kind: str, value: str, clip: u64) -> bool needs { Ma
             if Mac.length(text) == 0 { Mac.beep(); return false }
         }
         version = copy_text(text) ?? return false
-        Mac.saw_board(version)
+        saw_board(version)
     }
-    let app = Mac.target() ?? return true
+    let app = app_behind() ?? return true
     if Mac.has_quit(app) || !Mac.can_paste() { return true }
     stop_pasting(mut s)
     s.pasting = Pasting { app: .Some(Mac.keep(app)), version: version, left: 10 }
@@ -209,18 +213,15 @@ priv fn paste_when_ready(mut s: State, version: u64) needs { Mac } {
     stop_pasting(mut s)
 }
 
-priv fn preview_clip(mut h: History, id: u64, title: str) needs { Mac } {
-    let entry = entry_soon(mut h, id) ?? {
-        Mac.preview("clip:$id:title", ns(title), .None, .None, 340, 98, 366, 350)
-        return
-    }
+priv fn preview_clip(mut f: Front, mut h: History, id: u64, title: str) needs { Mac } {
+    let entry = entry_soon(mut h, id) ?? { draw_text_beside(mut f, "clip:$id:title", ns(title)); return }
     let data = Mac.entry(entry, ns("image")) ?? {
         let items = Mac.entry(entry, ns("items")) ?? return
-        Mac.preview("clip:$id", Mac.entry(entry, ns("text")) ?? ns(""), Mac.entry(Mac.item(items, 0), constant(c"NSPasteboardTypeRTF")), .None, 340, 98, 366, 350)
+        draw_text_beside(mut f, "clip:$id", Mac.entry(entry, ns("text")) ?? ns(""), Mac.entry(Mac.item(items, 0), constant(c"NSPasteboardTypeRTF")))
         return
     }
     if h.large is .Some((whose, image)) {
-        if whose == id { Mac.preview("clip:$id:large", ns(""), .None, .Some(image), 340, 98, 366, 350); return }
+        if whose == id { draw_image_beside(mut f, "clip:$id:large", .Some(image)); return }
     }
     if h.enlarging != id {
         h.enlarging = id
@@ -228,5 +229,5 @@ priv fn preview_clip(mut h: History, id: u64, title: str) needs { Mac } {
     }
     let waiting = Mac.entry(h.small, Mac.a_number(Mac.numbers(), id.to_i64()))
     if waiting is .None { waiting = symbol_image("photo", 28.0) }
-    Mac.preview("clip:$id:small", ns(""), .None, waiting, 340, 98, 366, 350)
+    draw_image_beside(mut f, "clip:$id:small", waiting)
 }

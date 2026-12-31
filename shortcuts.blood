@@ -100,7 +100,7 @@ priv fn show_shortcuts(s: Shortcuts) needs { Mac } {
     for slot in 0..2 {
         let k = s.now[slot]
         let works = s.keys[slot] != 0
-        if Mac.menu() is .Some(menu) && Mac.item_tagged(menu, slot.to_i64() + 1) is .Some(item) {
+        if bar_menu() is .Some(menu) && Mac.item_tagged(menu, slot.to_i64() + 1) is .Some(item) {
             Mac.set_item_key(item, ns(if !works { "" } else if k.code == SPACE { " " } else { k.name.lower() }))
             Mac.set_item_flags(item, menu_flags(k.flags))
         }

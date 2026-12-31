@@ -72,7 +72,7 @@ priv fn crumbs(rows: Vec<ResultRow>, index: u64) -> Vec<Crumb> {
 }
 
 priv fn home_path(path: str, home: str) -> str {
-    if !home.is_empty() && path.starts_with("$home/") { return "~${path[home.len()..]}" }
+    if !home.is_empty() && (path == home || path.starts_with("$home/")) { return "~${path[home.len()..]}" }
     path.clone()
 }
 
@@ -114,4 +114,5 @@ test "duplicate paths mark just the distinguishing parent even in the narrow lis
     assert trail(rows, 1, false) == "Studio  ›  /Tokyo/  ›  web"
     assert home_path(rows[0].value, "/Users/me") == "~/Studio/Seoul/web/public"
     assert home_path("/Users/merit/notes", "/Users/me") == "/Users/merit/notes"
+    assert home_path("/Users/me", "/Users/me") == "~"
 }

@@ -23,10 +23,6 @@ priv fn deliver(event: u64, value: u64) needs { Mac } {
     if asleep { Mac.start_work(main_queue(), 0, Mac.nudger()) }
 }
 
-// Mac/ sends its events with this.
-@c_fn("flame_deliver")
-pub fn on_deliver(event: u64, value: u64) needs { Mac } { deliver(event, value) }
-
 @c_fn("flame_nudge")
 pub fn on_nudge(value: u64) needs { Mac } { nudge() }
 
@@ -58,7 +54,7 @@ priv fn next_event(mut s: State, seconds: f64 = 1000000000.0) -> Option<u64> nee
         if waiting_event() is .Some((event, value)) { s.value = value; return .Some(event) }
         let lent = Mac.open_pool()
         let heard = Mac.next_event(app, ~0, until, constant(c"NSDefaultRunLoopMode"), true)
-        if heard is .Some(e) { if !settings_took(mut s, e) { Mac.pass_on(app, e) } }
+        if heard is .Some(e) { if !settings_took(mut s, e) && !launcher_took(mut s, e) { Mac.pass_on(app, e) } }
         Mac.close_pool(lent)
         if heard is .None { return .None }
     }
@@ -85,7 +81,7 @@ priv fn listener(class: Thing) -> Thing needs { Mac } {
 }
 
 priv fn ear() -> Thing needs { Mac } {
-    listener(own_class(c"FlameEar", c"NSObject", [(Mac.selector(c"action:"), Mac.act_hearer().raw(), c"v@:@")]))
+    listener(own_class(c"FlameEar", c"NSObject", [(Mac.selector(c"action:"), Mac.act_hearer().raw(), c"v@:@"), (Mac.selector(c"controlTextDidChange:"), Mac.type_hearer().raw(), c"v@:@")]))
 }
 
 @c_fn("flame_act")

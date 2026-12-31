@@ -1,11 +1,5 @@
 namespace flame
 
-priv fn read(field: str, index: u64) -> str needs { Mac } {
-    let buf = Vec.filled<u8>(8192, 0)
-    let n = Mac.read(field, index, mut buf.items.slice_mut(0, 8192))
-    std.bytes.to_str(buf.view_of()[0..n]) ?? ""
-}
-
 @derive(std.Json)
 priv struct ResultRow {
     kind: str
@@ -94,6 +88,7 @@ priv struct State {
     trusted: bool = false
     prefs: Preferences = Preferences {}
     picker: Picker = Picker {}
+    front: Front = Front {}
     panel: ActionPanel = ActionPanel {}
     browser: Browser = Browser {}
     windows: Windows = Windows {}
@@ -110,7 +105,9 @@ priv struct State {
     awaiting_enter: bool = false
     failure: str = ""
     query: str = ""
-    raw: str = ""
+    raw: str = "" // As you typed it.
+    typed: str = "" // As search compares it.
+    too_long: bool = false
     cursor: u64 = 0
     offset: u64 = 0
     rows: Vec<ResultRow> = []
@@ -140,7 +137,7 @@ priv fn search(mut s: State) needs { Mac, std.sys.Fs } {
     }
     let limit: u64 = if s.query.is_empty() { 8 } else { 32 }
     let top = Vec.filled<u64>(limit, 0)
-    let preferred = s.index.choices.lookup(read("query", 0)) ?? ""
+    let preferred = s.index.choices.lookup(s.typed) ?? ""
     let missing: Vec<u64> = []
     loop {
         s.rows.clear()
@@ -211,14 +208,15 @@ test "snippets with the same text keep their own place in the list" {
     assert identity(ResultRow { kind: "File", title: "a", value: "/a" }) == "/a"
 }
 
-// One read can't hold much more than this. Longer text would look like an empty search, and Return would open the first app.
+// Nobody types more than this, and searching for it would take a while. It must not look like an empty search either, or
+// Return would open the first app.
 priv const most_typed: u64 = 8000
 
 priv fn update(mut s: State, preserve: bool) needs { Mac, std.sys.Fs } {
     let old = if preserve && (s.navigated || s.mode != 0) && s.cursor < s.rows.len() { identity(s.rows[s.cursor]) } else { "" }
     s.rows.clear()
     s.cursor = 0
-    if Mac.count("typed") > most_typed {
+    if s.too_long {
         s.waiting = false
     } else if s.mode == 0 {
         search(mut s)
@@ -282,12 +280,14 @@ priv fn edit(mut s: State, typed: bool = true) needs { Mac, std.sys.Fs } {
     s.awaiting_enter = false
     s.browser.restore = ""
     s.failure = ""
-    s.query = read("query", 0)
-    s.raw = read("raw", 0)
+    let words = typed_words(s.front)
+    s.too_long = words is .None
+    s.raw = said(words)
+    s.typed = if words is .Some(text) { said(.Some(fold(text))) } else { "" }
+    s.query = s.typed.clone()
     if typed { follow_trigger(mut s) } // Tab keeps the text, and a colon in it must not undo the switch.
     if s.query == "wi-fi" { s.query = "wifi" }
-    let fits = Mac.count("typed") <= most_typed
-    let place = if s.mode == 0 && fits { location(s.raw, s.home) } else { Location {} }
+    let place = if s.mode == 0 { location(s.raw, s.home) } else { Location {} }
     if !place.dir.is_empty() {
         if place.dir != s.browser.location.dir {
             s.browser.entries.clear()
@@ -301,7 +301,7 @@ priv fn edit(mut s: State, typed: bool = true) needs { Mac, std.sys.Fs } {
         s.browser.location = place
     } else {
         s.browser = Browser {}
-        s.waiting = start_search(mut s.lookup, if s.mode == 0 && fits && !s.raw.starts_with(">") { std.text.join(search_terms(s.raw), " ") } else { "" })
+        s.waiting = start_search(mut s.lookup, if s.mode == 0 && !s.raw.starts_with(">") { std.text.join(search_terms(s.raw), " ") } else { "" })
     }
 
     update(mut s, false)
@@ -323,7 +323,7 @@ priv fn show(mut s: State, mode: u64) needs { Mac, std.sys.Fs } {
         }
     }
     if opened { s.index.checked.clear() }
-    Mac.show()
+    open_face(mut s.front)
     edit(mut s, opened)
 }
 
@@ -337,7 +337,7 @@ priv fn hide(mut s: State) needs { Mac } {
     close_clip(mut s.history)
     s.history.asked.clear()
     stop_search(mut s.lookup)
-    Mac.hide()
+    close_face(mut s.front)
 }
 
 priv fn choose(mut s: State) needs { Mac } {
@@ -427,10 +427,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
         let path = "$home/Library/Application Support/Flame/snippets.json"
         provide { Mac } {
             let room = make_room()
-            Mac.start(background)
-            if !login_settled() { let _signed_up = open_at_login(true) }
             let s = State { home: home.clone(), room: room }
             let lent = Mac.open_pool()
+            start_flame(mut s, background)
+            if !login_settled() { let _signed_up = open_at_login(true) }
             hear_focus(room)
             answer_doctor(room)
             start_shortcuts(mut s.shortcuts)
@@ -461,7 +461,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         preferences_event(mut s, if access { 38 } else { 35 }, "$home/Library/Application Support/Flame")
                     }
                     36 | 37 | 38 | 48 | 49 | 50 | 51 | 52 | 53 | 72 | 79 => preferences_event(mut s, event, "$home/Library/Application Support/Flame")
-                    23 => show(mut s, 0)
+                    23 => {
+                        s.front.asked = .Some(std.hot.box_into_inner<str>(s.value))
+                        show(mut s, 0)
+                    }
                     4 => hide(mut s)
                     24 => run_action(mut s, "Preview")
                     25 => run_action(mut s, "Copy Path")
@@ -586,6 +589,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     60 | 61 | 62 => {
                         if s.visible && s.mode + 60 != event { show(mut s, event - 60) }
                     }
+                    HELD => show_hints(mut s.front, s.value)
                     63 | 64 => {
                         s.command = s.visible && event == 63
                         if s.visible { draw(mut s) }
