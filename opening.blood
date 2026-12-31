@@ -7,24 +7,12 @@ priv const REFUSED: u64 = 46
 
 priv fn shared_workspace() -> Thing needs { Mac } { Mac.workspace(Mac.workspaces()) }
 
-// What you open most comes first. This is a count for each path, and for each emoji.
-priv fn add_use(name: str, times: u64) needs { Mac } {
-    let uses = Mac.uses()
-    let before = if Mac.entry(uses, ns(name)) is .Some(n) { Mac.whole_number(n) } else { 0 }
-    Mac.set_entry(uses, Mac.a_number(Mac.numbers(), (before + times).to_i64()), ns(name))
-    Mac.save_setting(Mac.standard(Mac.defaults()), uses, ns("launches"))
-}
-
-priv fn open_place(kind: str, value: str) -> bool needs { Mac } {
+priv fn open_place(mut x: Index, kind: str, value: str) -> bool needs { Mac } {
     let link = if kind == "Setting" { Mac.web_link(Mac.links(), ns(value)) ?? return false } else { Mac.file_link(Mac.links(), ns(value)) }
     if !Mac.open_link(shared_workspace(), link) { return false }
     Mac.forget_target()
-    let typed = read("query", 0)
-    if !typed.is_empty() { // The same words open the same thing next time.
-        Mac.set_entry(Mac.choices(), ns(value), ns(typed))
-        Mac.save_setting(Mac.standard(Mac.defaults()), Mac.choices(), ns("choices"))
-    }
-    add_use(value, 4)
+    add_choice(mut x, read("query", 0), value)
+    add_use(mut x, value, 4)
     true
 }
 
@@ -159,13 +147,13 @@ priv fn command_refused(command: Command) needs { Mac } {
 // Everything the launcher can do with a row. False if it didn't work.
 priv fn carry_out(mut s: State, action: str, value: str, clip: u64) -> bool needs { Mac } {
     match action {
-        "Application" | "File" | "Folder" | "Setting" => open_place(action, value)
+        "Application" | "File" | "Folder" | "Setting" => open_place(mut s.index, action, value)
         "Copy Only" | "Copy Path" => (if clip != 0 { copy_clip(s.history, clip) } else { copy_text(ns(value)) }) is .Some(_)
         "Copy File" => copy_things(list([Mac.file_link(Mac.links(), ns(value))])) is .Some(_)
         "Reveal in Finder" => { reveal(value); true }
         "Google" => search_web(value)
         "Command" => { run_command(value); true }
-        "Emoji" => { add_use(value, 1); paste(mut s, action, value, clip) }
+        "Emoji" => { add_use(mut s.index, value, 1); paste(mut s, action, value, clip) }
         _ => paste(mut s, action, value, clip)
     }
 }

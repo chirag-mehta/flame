@@ -13,16 +13,8 @@ static NSTextField *input;
 static NSView *surface;
 static NSRunningApplication *target;
 static NSStatusItem *status;
-static NSArray<NSString *> *apps, *files;
-static NSMetadataQuery *lookup;
-static NSOperationQueue *searchQueue;
-static id queryToken;
-static NSMutableDictionary *counts, *choices;
-static NSDictionary *baseline;
 static NSColor *accent;
 static NSCache *icons;
-static NSMutableDictionary *kinds;
-static double kindsUntil;
 static NSInteger boardVersion;
 extern void flame_deliver(uint64_t event, uint64_t value); // events.blood
 static void emit(int code) { flame_deliver(code,0); }
@@ -32,8 +24,6 @@ void *mac_launcher(void) { return (__bridge void *)panel; }
 void *mac_menu(void) { return (__bridge void *)status.menu; }
 void *mac_target(void) { return (__bridge void *)target; }
 void mac_forget_target(void) { target = nil; }
-void *mac_uses(void) { return (__bridge void *)counts; }
-void *mac_choices(void) { return (__bridge void *)choices; }
 int64_t mac_board_seen(void) { return boardVersion; }
 void mac_saw_board(int64_t version) { boardVersion = version; }
 
@@ -50,11 +40,13 @@ static BOOL openedAtLogin(void) {
     return event.eventID == kAEOpenApplication && [event paramDescriptorForKeyword:keyAEPropData].enumCodeValue == keyAELaunchedAsLogInItem;
 }
 
-static BOOL protectedLocation(NSString *path);
+static BOOL protectedLocation(NSString *path) {
+    for (NSString *name in @[@"/Desktop/",@"/Documents/",@"/Downloads/"]) if ([path hasPrefix:[NSHomeDirectory() stringByAppendingString:name]]) return YES;
+    return NO;
+}
 #import "Drawing.h"
 
 static BOOL commandHeld, commandShown;
-static BOOL fullScanRequested;
 static NSUInteger commandPress;
 static void trackCommand(NSEventModifierFlags flags) {
     BOOL held = (flags & NSEventModifierFlagCommand) != 0;
@@ -158,43 +150,8 @@ static BOOL scrollList(NSEvent *e) {
     }
     [super sendEvent:e];
 }
-- (void)action:(NSControl *)sender {
-    if (sender.tag == 31) fullScanRequested = YES;
-    emit((int)sender.tag);
-}
+- (void)action:(NSControl *)sender { flame_deliver(sender.tag,1); }
 @end
-
-#import "Index.h"
-
-static void catalog(void) {
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSMutableSet *found = [NSMutableSet setWithObject:@"/System/Library/CoreServices/Finder.app"];
-        for (NSString *root in @[@"/Applications", @"/System/Applications", @"/System/Library/CoreServices/Applications", [@"~/Applications" stringByExpandingTildeInPath]]) {
-            NSDirectoryEnumerator *it = [NSFileManager.defaultManager enumeratorAtURL:[NSURL fileURLWithPath:root] includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles|NSDirectoryEnumerationSkipsPackageDescendants errorHandler:nil];
-            for (NSURL *url in it) {
-                if (it.level >= 3) [it skipDescendants];
-                if (IS(url.pathExtension,"app") && !IS(url.lastPathComponent,"Flame.app")) [found addObject:url.path];
-            }
-        }
-        if ([NSFileManager.defaultManager fileExistsAtPath:@"/Applications/Safari.app"]) [found addObject:@"/Applications/Safari.app"];
-        NSArray *sorted = [found.allObjects sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
-            return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
-        }];
-        NSMutableDictionary *history = [NSMutableDictionary new];
-        for (NSString *path in sorted) {
-            MDItemRef item = MDItemCreate(NULL,(__bridge CFStringRef)path);
-            if (!item) continue;
-            NSNumber *uses = CFBridgingRelease(MDItemCopyAttribute(item,CFSTR("kMDItemUseCount")));
-            NSDate *last = CFBridgingRelease(MDItemCopyAttribute(item,kMDItemLastUsedDate));
-            if (uses || last) {
-                double days = last ? MAX(0,-last.timeIntervalSinceNow / 86400.0) : 90;
-                history[path] = @(MIN(100,uses.integerValue) * 14 / (14 + days) + 12 / (1 + days));
-            }
-            CFRelease(item);
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{ baseline = history; apps = sorted; emit(20); });
-    });
-}
 
 static void setup(void) {
     controls = [NSMutableDictionary new];
@@ -230,7 +187,6 @@ static void setup(void) {
 
 void mac_show(void) {
     if (!panel.visible) {
-        kinds = nil;
         target = NSWorkspace.sharedWorkspace.frontmostApplication;
         NSScreen *screen = NSScreen.mainScreen;
         for (NSScreen *s in NSScreen.screens) if (NSPointInRect(NSEvent.mouseLocation,s.frame)) screen = s;
@@ -249,11 +205,9 @@ void mac_show(void) {
     editor.selectedRange = NSMakeRange(input.stringValue.length,0);
 }
 
-static void cancelSearch(void);
 static NSString *fold(NSString *s);
 
 void mac_hide(void) {
-    cancelSearch();
     [panel orderOut:nil];
     input.stringValue = @"";
     forgetFrame();
@@ -261,24 +215,11 @@ void mac_hide(void) {
     if (NSApp.active && target && !target.terminated) [target activateWithOptions:0];
 }
 
-static void loadPreferences(void) {
-    counts = [[NSUserDefaults.standardUserDefaults dictionaryForKey:@"launches"] mutableCopy] ?: [NSMutableDictionary new];
-    choices = [[NSUserDefaults.standardUserDefaults dictionaryForKey:@"choices"] mutableCopy] ?: [NSMutableDictionary new];
-}
-
 void mac_start(bool background) {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     boardVersion = NSPasteboard.generalPasteboard.changeCount;
     BOOL paused = [NSUserDefaults.standardUserDefaults boolForKey:@"clipboardPaused"];
-    loadPreferences();
-    [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
-        NSRunningApplication *active = n.userInfo[NSWorkspaceApplicationKey];
-        NSString *path = active.bundleURL.path;
-        if (!path || active.activationPolicy != NSApplicationActivationPolicyRegular || ![apps containsObject:path]) return;
-        counts[path] = @([counts[path] integerValue]+1);
-        [NSUserDefaults.standardUserDefaults setObject:counts forKey:@"launches"];
-    }];
     accent = blood();
     icons = [NSCache new]; icons.countLimit = 256;
     setup();
@@ -312,139 +253,13 @@ void mac_start(bool background) {
         if (!openedAtLogin()) emit(59);
     }];
     [NSApp finishLaunching];
-    catalog();
-    warmIndex();
     [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer){ emit(47); }];
     [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *timer){ emit(13); }];
-    [NSTimer scheduledTimerWithTimeInterval:300 repeats:YES block:^(NSTimer *timer){ catalog(); warmIndex(); }];
+    [NSTimer scheduledTimerWithTimeInterval:300 repeats:YES block:^(NSTimer *timer){ emit(171); }];
     emit(13);
 }
 
-void mac_stop_index(void) { if (folderTask.running) [folderTask terminate]; }
-
-static void cancelSearch(void) {
-    if (queryToken) [NSNotificationCenter.defaultCenter removeObserver:queryToken];
-    queryToken = nil;
-    NSMetadataQuery *old = lookup;
-    lookup = nil;
-    if (old) [searchQueue addOperationWithBlock:^{ [old stopQuery]; }];
-    files = @[];
-    searchKinds = nil;
-}
-
-static NSPredicate *filenameQuery(NSArray<NSString *> *terms, BOOL prefix) {
-    NSMutableArray *predicates = [NSMutableArray new];
-    BOOL hasLongTerm = NO;
-    for (NSString *term in terms) if (term.length > 1) hasLongTerm = YES;
-    for (NSString *term in terms) {
-        if (term.length == 1 && hasLongTerm) continue;
-        [predicates addObject:prefix ? [NSPredicate predicateWithFormat:@"%K BEGINSWITH[cd] %@",NSMetadataItemFSNameKey,term]
-                                     : [NSPredicate predicateWithFormat:@"%K CONTAINS[cd] %@",NSMetadataItemFSNameKey,term]];
-        if (predicates.count == 8) break;
-    }
-    NSPredicate *predicate = predicates.firstObject;
-    for (NSUInteger i=1; i<predicates.count; i++) {
-        predicate = [NSCompoundPredicate orPredicateWithSubpredicates:@[predicate,predicates[i]]];
-    }
-    return predicate;
-}
-
-static void scheduleSearch(NSArray<NSString *> *terms, BOOL prefix) {
-    if (!searchQueue) {
-        searchQueue = [NSOperationQueue new];
-        searchQueue.maxConcurrentOperationCount = 1;
-        searchQueue.qualityOfService = NSQualityOfServiceUserInitiated;
-    }
-    NSMetadataQuery *task = [NSMetadataQuery new];
-    lookup = task;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, prefix ? 25000000 : 55000000),dispatch_get_main_queue(),^{
-        if (lookup != task) return;
-        task.operationQueue = searchQueue;
-        task.notificationBatchingInterval = 0.02;
-        task.searchScopes = @[NSMetadataQueryUserHomeScope];
-        task.predicate = filenameQuery(terms,prefix);
-        queryToken = [NSNotificationCenter.defaultCenter addObserverForName:NSMetadataQueryDidFinishGatheringNotification object:task queue:searchQueue usingBlock:^(NSNotification *n) {
-            [task stopQuery];
-            NSMutableArray *paths = [NSMutableArray new];
-            NSMutableDictionary *metadata = [NSMutableDictionary new];
-            NSUInteger available = MIN(terms.count > 1 ? 20000 : 5000, task.resultCount);
-            for (NSUInteger i=0; i<available && paths.count<2000; i++) @autoreleasepool {
-                NSString *p = [[task resultAtIndex:i] valueForAttribute:NSMetadataItemPathKey];
-                if (!included(p)) continue;
-                BOOL relevant = YES;
-                if (terms.count > 1) {
-                    for (NSString *term in terms) {
-                        if (![p localizedStandardContainsString:term]) { relevant = NO; break; }
-                    }
-                }
-                if (!relevant) continue;
-                if (protectedLocation(p)) metadata[p] = metadataKind([[task resultAtIndex:i] valueForAttribute:NSMetadataItemContentTypeKey]);
-                [paths addObject:p];
-            }
-            NSArray *sorted = [paths sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
-                if (a.length != b.length) return a.length < b.length ? NSOrderedAscending : NSOrderedDescending;
-                return [a compare:b];
-            }];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (lookup != task) return;
-                [NSNotificationCenter.defaultCenter removeObserver:queryToken];
-                queryToken = nil;
-                NSMutableOrderedSet *combined = [NSMutableOrderedSet orderedSet];
-                if (!prefix) [combined addObjectsFromArray:files];
-                [combined addObjectsFromArray:sorted];
-                files = combined.array;
-                if (!prefix && searchKinds) [metadata addEntriesFromDictionary:searchKinds];
-                searchKinds = metadata;
-                lookup = nil;
-                if (prefix && (sorted.count < 32 || terms.count > 1 || terms.firstObject.length >= 3)) scheduleSearch(terms, NO);
-                if (!lookup || sorted.count) emit(11);
-            });
-        }];
-        [searchQueue addOperationWithBlock:^{
-            if (![task startQuery]) dispatch_async(dispatch_get_main_queue(), ^{
-                if (lookup == task) { cancelSearch(); emit(11); }
-            });
-        }];
-    });
-}
-
-bool mac_query(SLICE(q)) {
-    cancelSearch();
-    NSString *query = STR(q);
-    if (!query.length) return false;
-    scheduleSearch([query componentsSeparatedByString:@" "], YES);
-    return true;
-}
-
-uint64_t mac_app_points(uint64_t index) {
-    return index < apps.count ? [counts[apps[index]] unsignedLongLongValue] : 0;
-}
-
-uint64_t mac_count(SLICE(f)) {
-    NSString *key = STR(f);
-    if ([key hasPrefix:@"project "]) return inProject([key substringFromIndex:8]);
-    if (IS(key,"typed")) return [input.stringValue lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
-    if ([key hasPrefix:@"kind "]) {
-        BOOL folder = NO;
-        NSString *path = [key substringFromIndex:5];
-        double now = CACurrentMediaTime();
-        if (!kinds || now > kindsUntil) {
-            kinds = [NSMutableDictionary new];
-            kindsUntil = now + 1;
-        }
-        NSNumber *known = searchKinds[path] ?: warmKinds[path] ?: kinds[path];
-        if (known) return known.unsignedLongLongValue;
-        if (![NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&folder]) return 0;
-        BOOL package = folder && path.pathExtension.length && [NSWorkspace.sharedWorkspace isFilePackageAtPath:path];
-        kinds[path] = folder && !package ? @2 : @1;
-        return [kinds[path] unsignedLongLongValue];
-    }
-    if (IS(key,"apps")) return apps.count;
-    if (IS(key,"warm")) return warm.count;
-    if (IS(key,"files")) return files.count;
-    if (IS(key,"waiting")) return lookup != nil;
-    return [counts[key] unsignedLongLongValue] + [baseline[key] unsignedLongLongValue];
-}
+uint64_t mac_count(SLICE(f)) { return [input.stringValue lengthOfBytesUsingEncoding:NSUTF8StringEncoding]; }
 
 static NSString *fold(NSString *s) {
     return [s stringByFoldingWithOptions:NSCaseInsensitiveSearch|NSDiacriticInsensitiveSearch|NSWidthInsensitiveSearch locale:NSLocale.currentLocale];
@@ -454,21 +269,9 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     NSString *key = STR(f), *s = @"";
     if (IS(key,"pressed")) s = pressedKeys;
     else if (IS(key,"filter")) s = fold(actionsFilter.stringValue);
-    else if ([key hasPrefix:@"fold "]) s = fold([key substringFromIndex:5]);
     else if (IS(key,"query") || IS(key,"raw")) {
         s = [input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (IS(key,"query")) s = fold(s);
-    } else if (IS(key,"preferred")) s = choices[fold([input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet])];
-    else if (IS(key,"notice")) s = indexNotice;
-    else if (IS(key,"warm")) s = warm[index];
-    else if (IS(key,"warmName")) s = fold(warm[index].lastPathComponent);
-    else {
-        if (index >= apps.count + files.count) return 0;
-        s = index < apps.count ? apps[index] : files[index-apps.count];
-        if (!IS(key,"path")) {
-            s = index < apps.count ? s.lastPathComponent.stringByDeletingPathExtension : s.lastPathComponent;
-            if (IS(key,"name")) s = fold(s);
-        }
     }
     NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding];
     if (d.length > cap || !d.length) return 0;
@@ -476,47 +279,12 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     return d.length;
 }
 
-bool mac_run(SLICE(k),SLICE(v)) {
-    NSString *type = STR(k);
-    if (IS(type,"Add Folder")) { addSearchFolder(); return true; }
-    if (IS(type,"Refresh")) { catalog(); warmIndex(); return true; }
-    return false;
-}
-
-void mac_more(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{ emit(21); });
-}
-
-bool mac_prepare(bool personal) {
+void mac_prepare(void) {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
-    if (personal) loadPreferences();
-    else {
-        counts = [NSMutableDictionary new];
-        choices = [NSMutableDictionary new];
-    }
     accent = blood();
     icons = [NSCache new];
     setup();
-    catalog();
-    fullScanRequested = YES;
-    warmIndex();
-    double deadline = CACurrentMediaTime()+30;
-    double foldersDeadline = CACurrentMediaTime()+5;
-    while ((!spotlightPaths || !apps || (scanning && CACurrentMediaTime() < foldersDeadline)) && CACurrentMediaTime() < deadline) @autoreleasepool {
-        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
-    }
-    if (folderTask.running) [folderTask terminate];
-    return spotlightPaths && apps;
-}
-
-// Waits for Spotlight. False after eight seconds.
-bool mac_settle(void) {
-    double deadline = CACurrentMediaTime()+8;
-    while (lookup && CACurrentMediaTime() < deadline) @autoreleasepool {
-        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
-    }
-    return !lookup;
 }
 
 void mac_fill(SLICE(q)) {

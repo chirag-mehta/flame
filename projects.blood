@@ -147,13 +147,19 @@ priv fn discover_names(home: str, limit: u64, depth: u64) -> ScanReport needs { 
     report
 }
 
-priv fn scan(home: str, details: bool, picked: Option<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+// With `picked`, it leaves alone what macOS protects, except for those.
+priv fn scan_folders(home: str, picked: Option<Vec<str>> = .None) -> ScanReport needs { std.sys.Fs } {
     let roots = saved_folders(home)
-    if picked is .Some(paths) { roots = background_roots(home, roots, paths.lines()) }
+    if picked is .Some(paths) { roots = background_roots(home, roots, paths) }
     let report = project_names(roots, 50000)
     let automatic = discover_names(home, 10000, 5)
     report.discovered = automatic.paths
     report.discovery_limited = automatic.limited
+    report
+}
+
+priv fn scan(home: str, details: bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let report = scan_folders(home)
     std.sys.Stdio.write_out(if details { std.json.encode(report) } else { std.json.encode(report.paths) })?
 }
 

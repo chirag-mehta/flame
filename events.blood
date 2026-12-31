@@ -89,4 +89,4 @@ priv fn ear() -> Thing needs { Mac } {
 }
 
 @c_fn("flame_act")
-pub fn on_act(me: Thing, name: u64, sender: Thing) needs { Mac } { deliver(Mac.tag(sender).to_u64(), 0) }
+pub fn on_act(me: Thing, name: u64, sender: Thing) needs { Mac } { deliver(Mac.tag(sender).to_u64(), 1) } // 1 says that you did it yourself.

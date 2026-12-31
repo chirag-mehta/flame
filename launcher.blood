@@ -31,55 +31,57 @@ priv struct Catalog {
     warm_offset: u64 = 0
 }
 
-priv fn load_index() -> Catalog needs { Mac, std.sys.Fs, std.sys.Env } {
+priv fn load_index(x: Index) -> Catalog needs { Mac, std.sys.Fs, std.sys.Env } {
     let catalog = Catalog {}
-    let apps = Mac.count("apps")
-    catalog.installed = apps
-    for i in 0..apps {
-        index_name(mut catalog, read("path", i), read("name", i))
-        catalog.hints[i].initials = initials_key(read("title", i))
+    catalog.installed = x.apps.len()
+    for i in 0..x.apps.len() {
+        index_name(mut catalog, x, x.apps[i].path, x.apps[i].name)
+        catalog.hints[i].initials = initials_key(x.apps[i].title)
     }
     for setting in settings() {
         let pair = setting.split("|")
         catalog.panes.push(pair[0].clone())
         let idx = catalog.hints.len()
-        index_name(mut catalog, "x-apple.systempreferences:com.apple.${pair[1]}", pair[0].lower().replace("wi-fi", "wifi"))
+        index_name(mut catalog, x, "x-apple.systempreferences:com.apple.${pair[1]}", pair[0].lower().replace("wi-fi", "wifi"))
         catalog.hints[idx].aliases = " ${pair[2]} "
     }
     catalog.apps = catalog.paths.len()
     let saved = root_paths(saved_folders(std.sys.Env.var("HOME") ?? ""))
     for path in saved.items_view() {
         let name = std.path.file_name_in(.Posix, path) ?? continue
-        index_name(mut catalog, path, name.lower())
+        index_name(mut catalog, x, path, name.lower())
     }
     catalog.saved_end = catalog.paths.len()
     catalog
 }
 
-priv fn index_name(mut catalog: Catalog, path: str, name: str) needs { Mac } {
+priv fn index_name(mut catalog: Catalog, x: Index, path: str, name: str) needs { Mac } {
     if path.is_empty() || !catalog.known.insert(path.clone()) { return }
     for j in 0..name.len() { catalog.names.push(name.byte(j)) }
     catalog.ends.push(catalog.names.len())
     catalog.paths.push(path.clone())
-    catalog.uses.push(Mac.count(path))
+    catalog.uses.push(times_used(x, path))
     let leaf = std.path.file_name_in(.Posix, path) ?? ""
     let non_ascii = for i in 0..path.len() {
         if path.byte(i) >= 128 { break true }
     } else { false }
     catalog.hints.push(Hint {
-        folded_path: if non_ascii { read("fold $path", 0) } else { "" }
+        folded_path: if non_ascii { said(.Some(fold(ns(path)))) } else { "" }
         initials: initials_key(leaf)
         first_word: first_word(leaf)
-        project: Mac.count("project $path") > 0
+        project: x.chosen.contains(path)
         location: location_bonus(path, [])
     })
 }
 
-priv fn index_chunk(mut catalog: Catalog) -> bool needs { Mac } {
-    let total = Mac.count("warm")
+// A few hundred files at a time, so that keys you press in between don't wait. True if there are more.
+priv fn index_chunk(mut catalog: Catalog, x: Index) -> bool needs { Mac } {
+    let folders = x.folders.len()
+    let total = folders + x.files.len()
     let end = std.num.min(catalog.warm_offset + 400, total)
     for i in catalog.warm_offset..end {
-        index_name(mut catalog, read("warm", i), read("warmName", i))
+        let place = if i < folders { x.folders[i] } else { x.files[i - folders] }
+        index_name(mut catalog, x, place.path, place.name)
     }
     catalog.warm_offset = end
     end < total
@@ -112,7 +114,9 @@ priv struct State {
     cursor: u64 = 0
     offset: u64 = 0
     rows: Vec<ResultRow> = []
-    catalog: Catalog
+    catalog: Catalog = Catalog {}
+    index: Index = Index {}
+    lookup: Lookup = Lookup {}
     clips: Vec<Clip> = []
     history: History = History {}
     pasting: Pasting = Pasting {}
@@ -136,7 +140,7 @@ priv fn search(mut s: State) needs { Mac, std.sys.Fs } {
     }
     let limit: u64 = if s.query.is_empty() { 8 } else { 32 }
     let top = Vec.filled<u64>(limit, 0)
-    let preferred = read("preferred", 0)
+    let preferred = s.index.choices.lookup(read("query", 0)) ?? ""
     let missing: Vec<u64> = []
     loop {
         s.rows.clear()
@@ -144,7 +148,7 @@ priv fn search(mut s: State) needs { Mac, std.sys.Fs } {
             let n = s.catalog.installed
             let weights = Vec.filled<u64>(n, 0)
             for i in 0..n {
-                weights[i] = home_weight(s.catalog.uses[i], Mac.app_points(i))
+                weights[i] = home_weight(s.catalog.uses[i], s.index.uses.lookup(s.catalog.paths[i]) ?? 0)
             }
             rank(s.catalog.names, s.catalog.ends.view_of()[0..n], weights, n, s.query, s.catalog.paths, preferred, mut top.items.slice_mut(0, limit))
         } else {
@@ -154,7 +158,7 @@ priv fn search(mut s: State) needs { Mac, std.sys.Fs } {
             let index = top[i]
             let path = s.catalog.paths[index].clone()
             let saved = index >= s.catalog.apps && index < s.catalog.saved_end
-            let kind = if index >= s.catalog.saved_end { Mac.count("kind $path") } else { 1 }
+            let kind = if index >= s.catalog.saved_end { kind_at(mut s, path) } else { 1 }
             if kind == 0 {
                 s.catalog.hints[index].unavailable = true
                 missing.push(index)
@@ -164,7 +168,7 @@ priv fn search(mut s: State) needs { Mac, std.sys.Fs } {
             s.rows.push(ResultRow {
                 kind: if pane { "Setting" } else if index < s.catalog.installed { "Application" } else if saved || kind == 2 { "Folder" } else { "File" }
                 title: if pane { s.catalog.panes[index - s.catalog.installed].clone() }
-                    else if index < s.catalog.installed { read("title", index) }
+                    else if index < s.catalog.installed { s.index.apps[index].title.clone() }
                     else { std.path.file_name_in(.Posix, path) ?? path.clone() }
                 value: path
                 saved: saved
@@ -225,7 +229,7 @@ priv fn update(mut s: State, preserve: bool) needs { Mac, std.sys.Fs } {
             }
         }
     } else if s.mode == 3 {
-        s.rows = emoji_rows(s.query)
+        s.rows = emoji_rows(s.index, s.query)
     } else {
         for item in s.snippets {
             if s.query.is_empty() || item.key.lower().contains(s.query) || item.text.lower().contains(s.query) {
@@ -233,7 +237,7 @@ priv fn update(mut s: State, preserve: bool) needs { Mac, std.sys.Fs } {
             }
         }
         if s.query.starts_with(":") && s.query.len() > 1 {
-            for row in emoji_rows(s.query) { s.rows.push(row.clone()) }
+            for row in emoji_rows(s.index, s.query) { s.rows.push(row.clone()) }
         }
     }
     if !old.is_empty() {
@@ -246,11 +250,8 @@ priv fn update(mut s: State, preserve: bool) needs { Mac, std.sys.Fs } {
 }
 
 priv fn merge_files(mut s: State) needs { Mac } {
-    let apps = Mac.count("apps")
-    for i in apps..(apps + Mac.count("files")) {
-        index_name(mut s.catalog, read("path", i), read("name", i))
-    }
-    s.waiting = Mac.count("waiting") > 0
+    for place in placed_at(s.lookup.files) { index_name(mut s.catalog, s.index, place.path, place.name) }
+    s.waiting = s.lookup.waiting
 }
 
 priv fn follow_trigger(mut s: State) {
@@ -291,7 +292,7 @@ priv fn edit(mut s: State, typed: bool = true) needs { Mac, std.sys.Fs } {
         if place.dir != s.browser.location.dir {
             s.browser.entries.clear()
             s.browser.error = ""
-            let _stopped = Mac.query("") // Only this folder now, not the whole Mac.
+            stop_search(mut s.lookup) // Only this folder now, not the whole Mac.
             s.turn += 1
             hand_off(std.hot.box_new_shared(Folder { path: place.dir.clone(), turn: s.turn }), Mac.folder_reader())
             s.waiting = true
@@ -300,7 +301,7 @@ priv fn edit(mut s: State, typed: bool = true) needs { Mac, std.sys.Fs } {
         s.browser.location = place
     } else {
         s.browser = Browser {}
-        s.waiting = Mac.query(if s.mode == 0 && fits && !s.raw.starts_with(">") { std.text.join(search_terms(s.raw), " ") } else { "" })
+        s.waiting = start_search(mut s.lookup, if s.mode == 0 && fits && !s.raw.starts_with(">") { std.text.join(search_terms(s.raw), " ") } else { "" })
     }
 
     update(mut s, false)
@@ -318,9 +319,10 @@ priv fn show(mut s: State, mode: u64) needs { Mac, std.sys.Fs } {
     s.cursor = 0
     if mode == 0 {
         for i in 0..s.catalog.installed {
-            s.catalog.uses[i] = Mac.count(s.catalog.paths[i])
+            s.catalog.uses[i] = times_used(s.index, s.catalog.paths[i])
         }
     }
+    if opened { s.index.checked.clear() }
     Mac.show()
     edit(mut s, opened)
 }
@@ -334,6 +336,7 @@ priv fn hide(mut s: State) needs { Mac } {
     s.rows.clear()
     close_clip(mut s.history)
     s.history.asked.clear()
+    stop_search(mut s.lookup)
     Mac.hide()
 }
 
@@ -366,7 +369,7 @@ priv fn choose(mut s: State) needs { Mac } {
         if carry_out(mut s, row.kind, row.value, row.clip) {
             if row.kind == "Application" || row.kind == "File" || row.kind == "Setting" || row.kind == "Folder" {
                 for i in 0..s.catalog.paths.len() {
-                    if s.catalog.paths[i] == row.value { s.catalog.uses[i] = Mac.count(row.value); break }
+                    if s.catalog.paths[i] == row.value { s.catalog.uses[i] = times_used(s.index, row.value); break }
                 }
             }
             hide(mut s)
@@ -413,10 +416,8 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
             provide { Mac } { summon(args[1]) }
             return 0
         }
-        if args.len() == 1 && (args[0] == "--scan" || args[0] == "index" || args[0] == "--background-index") {
-            let picked: Option<str> = .None
-            if args[0] == "--background-index" { picked = .Some(std.sys.Env.var("FLAME_PICKED_ROOTS") ?? "") }
-            scan(std.sys.Env.var("HOME") ?? "", args[0] != "--scan", picked)?
+        if args.len() == 1 && (args[0] == "--scan" || args[0] == "index") {
+            scan(std.sys.Env.var("HOME") ?? "", args[0] == "index")?
             return 0
         }
         if args.len() == 1 && args[0] == "bench" { benchmark()?; return 0 }
@@ -428,22 +429,26 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
             let room = make_room()
             Mac.start(background)
             if !login_settled() { let _signed_up = open_at_login(true) }
-            let s = State { catalog: load_index(), home: home.clone(), room: room }
+            let s = State { home: home.clone(), room: room }
             let lent = Mac.open_pool()
             hear_focus(room)
             answer_doctor(room)
             start_shortcuts(mut s.shortcuts)
             start_windows(mut s.windows)
             start_history(mut s.history, "$home/Library/Application Support/Flame/Clipboard")
+            load_uses(mut s.index)
+            hear_switches()
+            s.catalog = load_index(s.index)
+            read_all(mut s.index, home)
             Mac.close_pool(lent)
             loop {
                 let event = next_event(mut s) ?? continue
                 if event == PRESSED { event = shortcut_pressed(mut s, s.value) ?? continue }
                 if event == LAUNCHED { event = if s.shortcuts.spotlight { 72 } else if s.shortcuts.waiting[0] { 36 } else { 1 } }
+                event = index_event(mut s, event) ?? continue
                 if s.panel.open && panel_event(mut s, event) { continue }
                 match event {
                     0 => {
-                        Mac.stop_index()
                         stop_keyboard(room)
                         finish_history(mut s.history)
                         break
@@ -464,9 +469,12 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     27 => open_panel(mut s)
                     29 | 30 => {
                         if s.visible { hide(mut s) }
-                        let _added = Mac.run("Add Folder", "")
+                        if add_folder(mut s) { deliver(INDEX_CHANGED, 0) }
                     }
-                    31 => { let _refreshed = Mac.run("Refresh", "") }
+                    31 => { // When you ask for it yourself, it reads every folder you chose.
+                        if s.value == 1 { s.index.whole = true }
+                        read_all(mut s.index, home)
+                    }
                     32 => enter_folder(mut s)
                     33 => go_back(mut s)
                     34 => {
@@ -513,14 +521,14 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     82 => { if !s.visible || s.mode != 3 { show(mut s, 3) } }
                     10 => show(mut s, (s.mode + 1) % 4)
                     22 => show(mut s, (s.mode + 3) % 4)
-                    19 | 20 | 21 => {
-                        if event == 20 { s.catalog = load_index() }
-                        if event == 19 { s.catalog.warm_offset = 0 }
-                        let pending = index_chunk(mut s.catalog)
-                        if pending { Mac.more() }
-                        if s.visible && s.mode == 0 && !browsing(s) && (!pending || (event == 20 && s.rows.is_empty())) { update(mut s, true) }
+                    FILES_CHANGED | INDEX_CHANGED | MORE_FILES => {
+                        if event == INDEX_CHANGED { s.catalog = load_index(s.index) }
+                        if event == FILES_CHANGED { s.catalog.warm_offset = 0 }
+                        let pending = index_chunk(mut s.catalog, s.index)
+                        if pending { later(0, MORE_FILES, 0) }
+                        if s.visible && s.mode == 0 && !browsing(s) && (!pending || (event == INDEX_CHANGED && s.rows.is_empty())) { update(mut s, true) }
                     }
-                    11 => {
+                    MATCHES_FOUND => {
                         if !s.visible || s.mode != 0 || browsing(s) { continue }
                         merge_files(mut s)
                         update(mut s, true)
@@ -530,7 +538,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     PICTURE => hear_picture(mut s, std.hot.box_into_inner<Photo>(s.value))
                     TICK => watch_clipboard(mut s)
                     EXPAND => expand(mut s, std.hot.box_into_inner<Expansion>(s.value))
-                    USED => add_use(std.hot.box_into_inner<str>(s.value), 1)
+                    USED => add_use(mut s.index, std.hot.box_into_inner<str>(s.value), 1)
                     NAMED => name_changed(mut s, std.hot.box_into_inner<Name>(s.value))
                     FOUND => caret_found(mut s, std.hot.box_into_inner<Found>(s.value))
                     PASTE => paste_when_ready(mut s, s.value)

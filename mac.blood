@@ -33,27 +33,19 @@ extern service Mac {
     fn launcher() -> Thing = "mac_launcher"
     fn target() -> Option<Thing> = "mac_target"
     fn forget_target() = "mac_forget_target"
-    fn uses() -> Thing = "mac_uses"
-    fn choices() -> Thing = "mac_choices"
     fn board_seen() -> i64 = "mac_board_seen"
     fn saw_board(version: i64) = "mac_saw_board"
     fn panel_begin() = "mac_panel_begin"
     fn panel_end(height: u64) = "mac_panel_end"
     fn inspect(path: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_inspect"
-    fn prepare(personal: bool) -> bool = "mac_prepare"
-    fn settle() -> bool = "mac_settle"
-    fn stop_index() = "mac_stop_index"
+    fn prepare() = "mac_prepare"
     fn fill(query: [u8]) = "mac_fill"
     fn flush() = "mac_flush"
     fn start(background: bool) = "mac_start"
-    fn more() = "mac_more"
     fn read(field: [u8], index: u64, mut data: [u8]) -> u64 = "mac_read"
     fn count(field: [u8]) -> u64 = "mac_count"
-    fn app_points(index: u64) -> u64 = "mac_app_points"
     fn show() = "mac_show"
     fn hide() = "mac_hide"
-    fn query(q: [u8]) -> bool = "mac_query"
-    fn run(kind: [u8], value: [u8]) -> bool = "mac_run"
     fn finish() = "mac_finish"
     fn frame(prompt: [u8], x: u64, y: u64, width: u64, height: u64, size: u64) = "mac_frame"
     fn mark(x: u64, y: u64, size: u64, working: bool) = "mac_mark"
@@ -681,6 +673,67 @@ extern service Mac {
     @c_symbol("flame_ring_bounds") fn ring_bounds() -> std.ffi.CFn<fn(Thing, u64) -> Rect>
     @c_symbol("flame_draw_ring") fn ring_drawer() -> std.ffi.CFn<fn(Thing, u64) -> ()>
     @c_symbol("flame_draw_keycaps") fn keycaps_drawer() -> std.ffi.CFn<fn(Thing, u64, move Rect) -> ()>
+
+    // Finding apps, folders and files.
+    @objc("enumeratorAtURL:includingPropertiesForKeys:options:errorHandler:") fn walk(files: Thing, folder: Thing, facts: Option<Thing>, how: u64, error: u64) -> Option<Thing>
+    @objc("nextObject") fn next_step(steps: Thing) -> Option<Thing>
+    @objc("level") fn depth(steps: Thing) -> u64
+    @objc("skipDescendants") fn stay_out(steps: Thing)
+    @objc("fileExistsAtPath:isDirectory:") fn is_there(files: Thing, path: Thing, mut folder: bool) -> bool
+    @objc("isFilePackageAtPath:") fn is_package(workspace: Thing, path: Thing) -> bool
+    @objc_class("NSSortDescriptor") fn sort_orders() -> Thing
+    @objc("sortDescriptorWithKey:ascending:selector:") fn sort_by(class: Thing, key: Thing, up: bool, by: u64) -> Thing
+    @objc("sortedArrayUsingDescriptors:") fn sorted_by(things: Thing, orders: Thing) -> Thing
+    @objc("stringArrayForKey:") fn saved_words(defaults: Thing, key: Thing) -> Option<Thing>
+    fn about_file(memory: u64, path: Thing) -> Option<Thing> = "MDItemCreate"
+    fn fact(item: Thing, name: Thing) -> Option<Thing> = "MDItemCopyAttribute"
+    fn file_query(memory: u64, filter: Thing, facts: u64, order: u64) -> Option<Thing> = "MDQueryCreate"
+    fn set_scope(query: Thing, folders: Thing, how: u32) = "MDQuerySetSearchScope"
+    fn set_most_found(query: Thing, count: i64) = "MDQuerySetMaxCount"
+    fn run_query(query: Thing, how: u64) -> bool = "MDQueryExecute"
+    fn found_count(query: Thing) -> i64 = "MDQueryGetResultCount"
+    fn found(query: Thing, i: i64) -> Option<Thing> = "MDQueryGetResultAtIndex"
+    @c_symbol("flame_read_apps") fn app_reader() -> std.ffi.CFn<fn(u64) -> ()>
+    @c_symbol("flame_read_files") fn file_reader() -> std.ffi.CFn<fn(u64) -> ()>
+    @c_symbol("flame_scan_folders") fn folder_scanner() -> std.ffi.CFn<fn(u64) -> ()>
+
+    // Asking Spotlight while you type.
+    @objc_class("NSOperationQueue") fn work_queues() -> Thing
+    @objc("mainQueue") fn main_work(class: Thing) -> Thing
+    @objc("setMaxConcurrentOperationCount:") fn set_most_at_once(queue: Thing, count: i64)
+    @objc("addOperationWithBlock:") fn add_work(queue: Thing, block: u64)
+    @objc_class("NSPredicate") fn rules() -> Thing
+    @objc("predicateWithFormat:argumentArray:") fn rule(class: Thing, format: Thing, words: Thing) -> Thing
+    @objc_class("NSCompoundPredicate") fn joined_rules() -> Thing
+    @objc("orPredicateWithSubpredicates:") fn either(class: Thing, rules: Thing) -> Thing
+    @objc_class("NSMetadataQuery") fn searches() -> Thing
+    @objc("setOperationQueue:") fn set_work_queue(query: Thing, queue: Thing)
+    @objc("setNotificationBatchingInterval:") fn set_batching(query: Thing, seconds: f64)
+    @objc("setSearchScopes:") fn set_scopes(query: Thing, scopes: Thing)
+    @objc("setPredicate:") fn set_rule(query: Thing, rule: Thing)
+    @objc("startQuery") fn begin_search(query: Thing) -> bool
+    @objc("stopQuery") fn end_search(query: Thing)
+    @objc("resultCount") fn search_count(query: Thing) -> u64
+    @objc("resultAtIndex:") fn search_result(query: Thing, i: u64) -> Thing
+    @objc("valueForAttribute:") fn search_fact(item: Thing, name: Thing) -> Option<Thing>
+    @objc("object") fn about_whom(note: Thing) -> Option<Thing>
+    @objc("userInfo") fn note_facts(note: Thing) -> Option<Thing>
+    @objc("removeObserver:") fn stop_hearing(center: Thing, listener: Thing)
+    @c_symbol("flame_start_search") fn search_starter() -> std.ffi.CFn<fn(u64) -> ()>
+    @c_symbol("flame_end_search") fn search_ender() -> std.ffi.CFn<fn(u64) -> ()>
+    @c_symbol("flame_searched") fn search_hearer() -> std.ffi.CFn<fn(u64, Thing) -> ()>
+    @c_symbol("flame_switched") fn switch_hearer() -> std.ffi.CFn<fn(u64, Thing) -> ()>
+
+    // Adding a folder.
+    @objc_class("NSOpenPanel") fn open_panels() -> Thing
+    @objc("openPanel") fn open_panel(class: Thing) -> Thing
+    @objc("setCanChooseDirectories:") fn set_folders(panel: Thing, yes: bool)
+    @objc("setCanChooseFiles:") fn set_files(panel: Thing, yes: bool)
+    @objc("setPrompt:") fn set_prompt(panel: Thing, text: Thing)
+    @objc("setMessage:") fn set_note(panel: Thing, text: Thing)
+    @objc("setDirectoryURL:") fn set_folder(panel: Thing, folder: Thing)
+    @objc("runModal") fn run_panel(panel: Thing) -> i64
+    @objc("URL") fn picked_link(panel: Thing) -> Option<Thing>
 }
 
 priv fn ns(text: str) -> Thing needs { Mac } {

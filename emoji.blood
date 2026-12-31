@@ -1928,7 +1928,7 @@ priv struct EmojiMatch {
     uses: u64
 }
 
-priv fn emoji_matches(query: str, least: u64 = 1) -> Vec<EmojiMatch> needs { Mac } {
+priv fn emoji_matches(x: Index, query: str, least: u64 = 1) -> Vec<EmojiMatch> needs { Mac } {
     let terms: Vec<str> = []
     let whole = query.replace(":", "").replace(" ", "_")
     for term in query.replace(":", " ").replace("_", " ").split(" ") {
@@ -1946,16 +1946,16 @@ priv fn emoji_matches(query: str, least: u64 = 1) -> Vec<EmojiMatch> needs { Mac
             symbol: symbol.clone()
             names: names.clone()
             score: score
-            uses: Mac.count(symbol)
+            uses: times_used(x, symbol)
         })
     }
     found.sort_by { a, b => if a.score == b.score { b.uses.cmp(a.uses) } else { b.score.cmp(a.score) } }
     found
 }
 
-priv fn emoji_rows(query: str) -> Vec<ResultRow> needs { Mac } {
+priv fn emoji_rows(x: Index, query: str) -> Vec<ResultRow> needs { Mac } {
     let rows: Vec<ResultRow> = []
-    for item in emoji_matches(query) {
+    for item in emoji_matches(x, query) {
         rows.push(ResultRow { kind: "Emoji", title: ":${item.names.replace(" ", ":  :")}:", value: item.symbol.clone() })
     }
     rows

@@ -26,14 +26,14 @@ priv const FOUND: u64 = 89
 const PICKER_ROWS: u64 = 6
 
 // Emoji have to fit at the start of a word. Anywhere is too loose for a menu that nobody asked for.
-priv fn picker_rows(typed: str, snippets: Vec<Snippet>) -> Vec<Suggestion> needs { Mac } {
+priv fn picker_rows(x: Index, typed: str, snippets: Vec<Snippet>) -> Vec<Suggestion> needs { Mac } {
     let rows: Vec<Suggestion> = []
     let name = typed.lower()
     if name.is_empty() { return rows }
     for item in snippets {
         if suggests(item.key, name) { rows.push(Suggestion { title: item.key.clone(), value: item.text.clone() }) }
     }
-    for item in emoji_matches(name, 3) {
+    for item in emoji_matches(x, name, 3) {
         if rows.len() == 32 { break }
         rows.push(Suggestion { emoji: true, title: best_name(item.names, name.replace(":", "")), value: item.symbol.clone() })
     }
@@ -233,7 +233,7 @@ priv fn open_menu(panel: Thing, above: bool, height: f64) needs { Mac } {
 pub fn on_menu_shown(block: u64) needs { Mac } { Mac.set_alpha(Thing { raw: remembered(block) }, 1.0) }
 
 priv fn refresh_menu(mut s: State) needs { Mac } {
-    s.picker.rows = if s.picker.at is .Some(_) { picker_rows(s.picker.typed, s.snippets) } else { [] }
+    s.picker.rows = if s.picker.at is .Some(_) { picker_rows(s.index, s.picker.typed, s.snippets) } else { [] }
     s.picker.cursor = 0
     s.picker.offset = 0
     show_menu(mut s)

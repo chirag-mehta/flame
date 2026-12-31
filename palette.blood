@@ -360,7 +360,7 @@ priv fn draw_place(s: State, width: u64) needs { Mac } {
         return
     }
     let answered = !s.query.is_empty() && s.cursor < s.rows.len() && s.rows[s.cursor].kind != "Google"
-    let notice = if answered { "" } else { read("notice", 0) }
+    let notice = if answered { "" } else { s.index.notice.clone() }
     if !notice.is_empty() {
         let _folder = Mac.hint(29, notice, "⇧⌘F", 24, 475, "left alert")
         return
