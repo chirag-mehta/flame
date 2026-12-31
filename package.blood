@@ -3,18 +3,23 @@ Package {
     version: "0.6.1"
     ffi: Ffi {
         symbols: [
-            "mac_*", "flame_*", "AXIsProcessTrusted", "CGPreflightPostEventAccess", "dlsym", "malloc", "memcpy", "time",
+            "mac_*", "flame_*", "AXIsProcessTrusted", "CGPreflightPostEventAccess", "dispatch_async_f", "dispatch_get_global_queue", "dlsym",
+            "malloc", "memcpy", "objc_autoreleasePoolPop", "objc_autoreleasePoolPush", "sel_registerName", "time",
             "NSAffineTransform", "NSArray", "NSBezierPath", "NSBitmapImageRep", "NSBundle", "NSColor", "NSDateFormatter", "NSDictionary",
-            "NSDistributedNotificationCenter", "NSGradient", "NSGraphicsContext", "NSImage", "NSLocale", "NSString", "NSUserDefaults", "SMAppService",
-            "alloc", "arrayWithObjects:count:", "autorelease", "bezierPath", "bezierPathWithRoundedRect:xRadius:yRadius:", "boolForKey:",
-            "bundlePath", "closePath", "colorWithSRGBRed:green:blue:alpha:", "concat", "currentLocale", "curveToPoint:controlPoint1:controlPoint2:",
-            "dataUsingEncoding:", "dateFormatFromTemplate:options:locale:", "defaultCenter", "drawInBezierPath:angle:", "drawInRect:",
-            "getBytes:length:", "graphicsContextWithBitmapImageRep:", "imageWithSize:flipped:drawingHandler:",
+            "NSDistributedNotificationCenter", "NSFileManager", "NSGradient", "NSGraphicsContext", "NSImage", "NSLocale", "NSString", "NSURL",
+            "NSUserDefaults", "SMAppService", "alloc", "arrayWithObjects:count:", "autorelease", "bezierPath",
+            "bezierPathWithRoundedRect:xRadius:yRadius:", "boolForKey:", "boolValue", "bundlePath", "closePath", "colorWithSRGBRed:green:blue:alpha:",
+            "concat", "contentsOfDirectoryAtURL:includingPropertiesForKeys:options:error:", "count", "currentLocale",
+            "curveToPoint:controlPoint1:controlPoint2:", "dataUsingEncoding:", "dateFormatFromTemplate:options:locale:", "defaultCenter",
+            "defaultManager", "drawInBezierPath:angle:", "drawInRect:", "fileURLWithPath:isDirectory:", "getBytes:length:",
+            "graphicsContextWithBitmapImageRep:", "imageWithSize:flipped:drawingHandler:",
             "initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:",
-            "initWithBytes:length:encoding:", "initWithColors:", "length", "lineToPoint:", "mainAppService", "mainBundle", "moveToPoint:", "new",
-            "objectForInfoDictionaryKey:", "openSystemSettingsLoginItems", "postNotificationName:object:userInfo:deliverImmediately:",
-            "registerAndReturnError:", "release", "representationUsingType:properties:", "scaleBy:", "setBool:forKey:", "setCurrentContext:",
-            "standardUserDefaults", "status", "transform", "unregisterAndReturnError:", "writeToFile:atomically:"
+            "initWithBytes:length:encoding:", "initWithColors:", "lastPathComponent", "length", "lineToPoint:", "localizedDescription",
+            "mainAppService", "mainBundle", "moveToPoint:", "new", "objectAtIndex:", "objectForInfoDictionaryKey:", "objectForKey:",
+            "openSystemSettingsLoginItems", "postNotificationName:object:userInfo:deliverImmediately:", "registerAndReturnError:", "release",
+            "representationUsingType:properties:", "resourceValuesForKeys:error:", "scaleBy:", "setBool:forKey:", "setCurrentContext:",
+            "sortedArrayUsingSelector:", "standardUserDefaults", "status", "stringByFoldingWithOptions:locale:", "transform",
+            "unregisterAndReturnError:", "writeToFile:atomically:"
         ]
         macos: Link {
             c_sources: ["Mac/Bridge.m"]

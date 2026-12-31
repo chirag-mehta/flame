@@ -13,7 +13,7 @@ static NSTextField *input;
 static NSView *surface;
 static NSRunningApplication *target;
 static NSStatusItem *status;
-static NSMutableArray<NSNumber *> *events;
+static NSMutableArray *events; // Numbers, or an event and its value.
 static NSArray<NSString *> *apps, *files;
 static NSMetadataQuery *lookup;
 static NSOperationQueue *searchQueue;
@@ -29,12 +29,21 @@ static BOOL paused;
 static NSMutableDictionary *clips;
 static uint64_t serial;
 static BOOL waitingForEvent;
-static void emit(int code) {
-    [events addObject:@(code)];
+static uint64_t delivered;
+static void queueEvent(id event) {
+    [events addObject:event];
     if (waitingForEvent && events.count == 1) {
         [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
     }
 }
+
+static void emit(int code) { queueEvent(@(code)); }
+
+// From any thread: an event for Blood with a value to go with it.
+void mac_deliver(uint64_t event, uint64_t value) {
+    dispatch_async(dispatch_get_main_queue(), ^{ queueEvent(@[@(event),@(value)]); });
+}
+uint64_t mac_delivered(void) { return delivered; }
 
 @interface Canvas : NSView
 @end
@@ -284,7 +293,6 @@ void mac_show(void) {
 
 static void cancelSearch(void);
 static NSString *fold(NSString *s);
-#import "Directory.h"
 
 void mac_hide(void) {
     cancelSearch();
@@ -366,8 +374,8 @@ void mac_start(bool background) {
 
 extern void *objc_autoreleasePoolPush(void);
 extern void objc_autoreleasePoolPop(void *);
+static void *pool; // What macOS lends Flame until the next event.
 uint64_t mac_event(void) {
-    static void *pool;
     if (pool) objc_autoreleasePoolPop(pool);
     pool = objc_autoreleasePoolPush();
     [NSApp updateWindows];
@@ -377,14 +385,14 @@ uint64_t mac_event(void) {
         waitingForEvent = NO;
         if (e) [NSApp sendEvent:e];
     }
-    NSNumber *first = events.firstObject;
+    id first = events.firstObject;
     [events removeObjectAtIndex:0];
-    if (!first.unsignedLongLongValue && folderTask.running) [folderTask terminate];
-    return first.unsignedLongLongValue;
+    if ([first isKindOfClass:NSArray.class]) { delivered = [first[1] unsignedLongLongValue]; first = first[0]; }
+    if (![first unsignedLongLongValue] && folderTask.running) [folderTask terminate];
+    return [first unsignedLongLongValue];
 }
 
 static void cancelSearch(void) {
-    cancelDirectory();
     if (queryToken) [NSNotificationCenter.defaultCenter removeObserver:queryToken];
     queryToken = nil;
     NSMetadataQuery *old = lookup;
@@ -499,8 +507,6 @@ uint64_t mac_count(SLICE(f)) {
         NSRunningApplication *app = runningApp([key substringFromIndex:8]);
         return !app ? 0 : app.hidden || app.activationPolicy != NSApplicationActivationPolicyRegular ? 2 : 1;
     }
-    if (IS(key,"listing")) return directoryData.length;
-    if (IS(key,"listingPending")) return directoryPending;
     if ([key hasPrefix:@"kind "]) {
         BOOL folder = NO;
         NSString *path = [key substringFromIndex:5];
@@ -542,11 +548,6 @@ static NSString *fold(NSString *s) {
 static NSString *pickerName(void);
 uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     NSString *key = STR(f), *s = @"";
-    if (IS(key,"listing")) {
-        if (directoryData.length > cap) return 0;
-        [directoryData getBytes:out length:directoryData.length];
-        return directoryData.length;
-    }
     if (IS(key,"binding")) s = bindingName(bindings[index]);
     else if (IS(key,"shortcutStatus")) s = shortcutStatus();
     else if (IS(key,"typing")) s = pickerName();
@@ -557,7 +558,6 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     else if (IS(key,"trigger")) s = prefs.trigger.stringValue;
     else if (IS(key,"replacement")) s = prefs.replacement.string;
     else if ([key hasPrefix:@"fold "]) s = fold([key substringFromIndex:5]);
-    else if (IS(key,"folderError")) s = directoryError;
     else if (IS(key,"query") || IS(key,"raw")) {
         s = [input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (IS(key,"query")) s = fold(s);
@@ -645,9 +645,8 @@ void mac_more(void) {
 
 #import "Doctor.h"
 
-static void *benchmarkPool;
 bool mac_prepare(bool personal) {
-    benchmarkPool = objc_autoreleasePoolPush();
+    pool = objc_autoreleasePoolPush();
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
     events = [NSMutableArray new];
@@ -673,10 +672,10 @@ bool mac_prepare(bool personal) {
 
 bool mac_settle(void) {
     double deadline = CACurrentMediaTime()+8;
-    while ((lookup || directoryPending) && CACurrentMediaTime() < deadline) {
+    while (lookup && CACurrentMediaTime() < deadline) {
         [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
     }
-    return !lookup && !directoryPending;
+    return !lookup;
 }
 
 void mac_fill(SLICE(q)) {
@@ -694,6 +693,6 @@ void mac_flush(void) {
     [panel.contentView layoutSubtreeIfNeeded];
     [panel.contentView displayIfNeeded];
     [CATransaction flush];
-    objc_autoreleasePoolPop(benchmarkPool);
-    benchmarkPool = objc_autoreleasePoolPush();
+    objc_autoreleasePoolPop(pool);
+    pool = objc_autoreleasePoolPush();
 }

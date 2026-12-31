@@ -27,7 +27,6 @@ priv struct Step {
     offset: u64
 }
 
-@derive(std.Json)
 priv struct Child {
     name: str
     key: str
@@ -73,18 +72,62 @@ priv fn child_rows(entries: Vec<Child>, place: Location, query: str) -> Vec<Resu
     rows
 }
 
-priv fn read_folder(mut s: State) needs { Mac } {
-    if !browsing(s) || Mac.count("listingPending") > 0 { return }
-    s.waiting = false
-    let n = Mac.count("listing")
-    if n == 0 {
-        s.browser.error = read("folderError", 0)
-        return
+priv struct Folder {
+    path: str
+    entries: Vec<Child> = []
+    error: str = ""
+}
+
+priv const FOLDER_READ: u64 = 34
+
+// Folders first, and names in the order Finder has them.
+priv fn read_folder(path: str) -> Folder needs { Mac } {
+    let keys = list([ns("NSURLIsDirectoryKey"), ns("NSURLIsPackageKey"), ns("NSURLIsHiddenKey")])
+    let error: u64 = 0
+    let .Some(links) = Mac.inside(Mac.files(Mac.file_managers()), Mac.folder_link(Mac.links(), ns(path), true), keys, 0, mut error) else {
+        let reason = if error == 0 { "" } else { said(.Some(Mac.reason(Thing { raw: error }))) }
+        return Folder { path: path.clone(), error: if reason.is_empty() { "Unable to read this folder" } else { reason } }
     }
-    let buf = Vec.filled<u8>(n, 0)
-    let written = Mac.read("listing", 0, mut buf.items.slice_mut(0, n))
-    let data = std.bytes.to_str(buf.view_of()[0..written]) ?? ""
-    s.browser.entries = std.json.decode<Vec<Child>>(data) ?? []
+    let folders: Vec<Thing> = []
+    let others: Vec<Thing> = []
+    for i in 0..Mac.size(links) {
+        let link = Mac.item(links, i)
+        let name = Mac.last_part(link) ?? continue
+        let facts = Mac.facts(link, keys, 0)
+        let is = [false, false, false]
+        if facts is .Some(known) {
+            for k in 0..3u64 { if Mac.entry(known, Mac.item(keys, k)) is .Some(answer) { is[k] = Mac.is_on(answer) } }
+        }
+        if is[2] && !said(.Some(name)).starts_with(".") { continue }
+        if is[0] && !is[1] { folders.push(name) } else { others.push(name) }
+    }
+    let found = Folder { path: path.clone() }
+    for folder in [true, false] {
+        let names = Mac.sorted(list(if folder { folders.clone() } else { others.clone() }), Mac.selector(c"localizedStandardCompare:"))
+        for i in 0..Mac.size(names) {
+            let name = Mac.item(names, i)
+            found.entries.push(Child { name: said(.Some(name)), key: said(.Some(fold(name))), folder: folder })
+        }
+    }
+    found
+}
+
+@c_fn("flame_read_folder")
+pub fn on_read_folder(box: u64) needs { Mac } {
+    let pool = Mac.open_pool()
+    let path = std.hot.box_into_inner<str>(box)
+    let answer = std.hot.box_new_shared(read_folder(path))
+    Mac.close_pool(pool)
+    Mac.deliver(FOLDER_READ, answer)
+}
+
+// False for a folder you have left since.
+priv fn take_folder(mut s: State, move read: Folder) -> bool {
+    if !s.visible || !browsing(s) || read.path != s.browser.location.dir { return false }
+    s.waiting = false
+    s.browser.entries = read.entries
+    s.browser.error = read.error
+    true
 }
 
 priv fn enter_folder(mut s: State) needs { Mac, std.sys.Fs } {

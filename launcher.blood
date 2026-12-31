@@ -289,7 +289,8 @@ priv fn edit(mut s: State, typed: bool = true) needs { Mac, std.sys.Fs } {
         if place.dir != s.browser.location.dir {
             s.browser.entries.clear()
             s.browser.error = ""
-            Mac.directory(place.dir)
+            let _stopped = Mac.query("") // Only this folder now, not the whole Mac.
+            hand_off(std.hot.box_new_shared(place.dir.clone()), Mac.folder_reader())
             s.waiting = true
         }
         s.query = location(s.query, s.home).filter
@@ -483,8 +484,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     32 => enter_folder(mut s)
                     33 => go_back(mut s)
                     34 => {
-                        if s.visible && browsing(s) {
-                            read_folder(mut s)
+                        if take_folder(mut s, std.hot.box_into_inner<Folder>(Mac.delivered())) {
                             update(mut s, true)
                             if !s.browser.restore.is_empty() {
                                 let selected = s.browser.restore.clone()

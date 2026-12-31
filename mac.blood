@@ -29,12 +29,13 @@ extern service Mac {
     fn inspect(path: [u8], x: u64, y: u64, width: u64, height: u64) = "mac_inspect"
     fn prepare(personal: bool) -> bool = "mac_prepare"
     fn settle() -> bool = "mac_settle"
-    fn directory(path: [u8]) = "mac_directory"
     fn fill(query: [u8]) = "mac_fill"
     fn flush() = "mac_flush"
     fn start(background: bool) = "mac_start"
     fn more() = "mac_more"
     fn event() -> u64 = "mac_event"
+    fn deliver(event: u64, value: u64) = "mac_deliver"
+    fn delivered() -> u64 = "mac_delivered"
     fn read(field: [u8], index: u64, mut data: [u8]) -> u64 = "mac_read"
     fn count(field: [u8]) -> u64 = "mac_count"
     fn app_points(index: u64) -> u64 = "mac_app_points"
@@ -111,6 +112,29 @@ extern service Mac {
     @objc_class("NSDictionary") fn dictionaries() -> Thing
     @objc("release") fn drop(o: Thing)
 
+    fn queue(kind: i64, flags: u64) -> u64 = "dispatch_get_global_queue"
+    fn start_work(queue: u64, value: u64, work: std.ffi.CFn<fn(u64) -> ()>) = "dispatch_async_f"
+    fn open_pool() -> u64 = "objc_autoreleasePoolPush"
+    fn close_pool(pool: u64) = "objc_autoreleasePoolPop"
+    fn selector(name: std.ffi.CStr) -> u64 = "sel_registerName"
+    @objc("count") fn size(things: Thing) -> u64
+    @objc("objectAtIndex:") fn item(things: Thing, i: u64) -> Thing
+    @objc("objectForKey:") fn entry(dictionary: Thing, key: Thing) -> Option<Thing>
+    @objc("sortedArrayUsingSelector:") fn sorted(things: Thing, by: u64) -> Thing
+    @objc("boolValue") fn is_on(number: Thing) -> bool
+    @objc("localizedDescription") fn reason(error: Thing) -> Thing
+    @objc("stringByFoldingWithOptions:locale:") fn folded(text: Thing, options: u64, locale: Thing) -> Thing
+
+    @objc_class("NSURL") fn links() -> Thing
+    @objc("fileURLWithPath:isDirectory:") fn folder_link(class: Thing, path: Thing, folder: bool) -> Thing
+    @objc("lastPathComponent") fn last_part(link: Thing) -> Option<Thing>
+    @objc("resourceValuesForKeys:error:") fn facts(link: Thing, keys: Thing, error: u64) -> Option<Thing>
+    @objc_class("NSFileManager") fn file_managers() -> Thing
+    @objc("defaultManager") fn files(class: Thing) -> Thing
+    @objc("contentsOfDirectoryAtURL:includingPropertiesForKeys:options:error:")
+    fn inside(files: Thing, folder: Thing, keys: Thing, options: u64, mut error: u64) -> Option<Thing>
+    @c_symbol("flame_read_folder") fn folder_reader() -> std.ffi.CFn<fn(u64) -> ()>
+
     @objc_class("NSColor") fn colours() -> Thing
     @objc("colorWithSRGBRed:green:blue:alpha:") fn colour(class: Thing, red: f64, green: f64, blue: f64, alpha: f64) -> Thing
     @objc_class("NSGradient") fn gradients() -> Thing
@@ -151,6 +175,13 @@ priv fn said(text: Option<Thing>) -> str needs { Mac } {
     Mac.copy_out(data, mut bytes)
     std.bytes.to_str(bytes) ?? ""
 }
+
+// As search compares it: without case, accents or the width of a character.
+priv fn fold(text: Thing) -> Thing needs { Mac } { Mac.folded(text, 1 | 128 | 256, Mac.locale(Mac.locales())) }
+
+// Runs work on another thread. It owns the box and hands its answer back in another one, so the two never share anything.
+// 25 is for something you are waiting for.
+priv fn hand_off(box: u64, work: std.ffi.CFn<fn(u64) -> ()>) needs { Mac } { Mac.start_work(Mac.queue(25, 0), box, work) }
 
 priv fn seconds() -> u64 needs { Mac } { Mac.now(0).to_u64() }
 

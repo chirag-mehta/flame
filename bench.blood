@@ -71,7 +71,11 @@ priv fn results(args: Vec<str>) -> u8 needs { Mac, std.sys.Stdio, std.sys.Env, s
         edit(mut s)
         let local = s.rows.clone()
         if !Mac.settle() { std.sys.Stdio.eprintln("Spotlight timed out"); return 1 }
-        if browsing(s) { read_folder(mut s) } else { merge_files(mut s) }
+        if browsing(s) {
+            while s.waiting {
+                if Mac.event() == FOLDER_READ { let _current = take_folder(mut s, std.hot.box_into_inner<Folder>(Mac.delivered())) }
+            }
+        } else { merge_files(mut s) }
         update(mut s, true)
         let report = SearchReport { query: args[i].clone(), local: local, settled: s.rows.clone() }
         std.sys.Stdio.write_out(std.json.encode(report))?
