@@ -1,0 +1,41 @@
+namespace flame
+
+// macOS owns the list of apps that open at login. Flame signs itself up once and never again, so if you turn it off,
+// here or in System Settings, it stays off.
+priv const DECIDED: str = "loginDecided"
+
+// 0 is off, 1 is on and 2 is turned off in System Settings, which only you can undo.
+priv fn login_state() -> u64 needs { Mac } {
+    match Mac.status(Mac.login_item(Mac.login_items())) {
+        1 => 1
+        2 => 2
+        _ => 0
+    }
+}
+
+// Mac/Doctor.h asks this.
+@export("flame_login")
+pub fn login_for_doctor() -> u64 needs { Mac } { login_state() }
+
+priv fn open_at_login(on: bool) -> bool needs { Mac } {
+    let item = Mac.login_item(Mac.login_items())
+    let done = if on { Mac.sign_up(item, 0) } else { Mac.sign_off(item, 0) }
+    let state = login_state()
+    if done || state == 2 || (on && state == 1) { Mac.set_flag(Mac.standard(Mac.defaults()), true, ns(DECIDED)) }
+    if on { state == 1 } else { state != 1 }
+}
+
+// A copy that runs from a build folder must not sign itself up.
+priv fn installed(bundle: str, home: str) -> bool {
+    let folder = std.path.parent(bundle) ?? ""
+    folder == "/Applications" || folder == "$home/Applications"
+}
+
+priv fn login_settled(home: str) -> bool needs { Mac } {
+    !installed(said(.Some(Mac.bundle_path(Mac.main_bundle(Mac.bundles())))), home) || Mac.flag(Mac.standard(Mac.defaults()), ns(DECIDED))
+}
+
+test "only an installed Flame signs itself up to open at login" {
+    assert installed("/Applications/Flame.app", "/Users/me") && installed("/Users/me/Applications/Flame.app", "/Users/me")
+    assert !installed("/Users/me/flame/build/Flame.app", "/Users/me") && !installed("/Applications/Old/Flame.app", "/Users/me")
+}

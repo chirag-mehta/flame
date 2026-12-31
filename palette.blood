@@ -99,7 +99,7 @@ priv fn verb(kind: str) -> str needs { Mac } {
         "Google" => "Search"
         "Command" => "Run"
         "Sum" | "Temperature" | "Time" | "Colour" => "Copy"
-        "Clipboard" | "Snippet" | "Emoji" => if Mac.count("canPaste") == 1 { "Paste" } else { "Copy" }
+        "Clipboard" | "Snippet" | "Emoji" => if Mac.can_paste() { "Paste" } else { "Copy" }
         _ => "Open"
     }
 }
@@ -119,7 +119,7 @@ priv fn row_detail(s: State, i: u64, wide: bool) -> str needs { Mac } {
     }
     if row.kind == "Clipboard" {
         let .Some(clip) = find_clip(s.clips, row.clip) else { return "" }
-        let now = Mac.count("time")
+        let now = seconds()
         let when = age(now - std.num.min(now, clip.created))
         if row.title.starts_with("${clip.kind} · ") { return when }
         return "${clip.kind}  ·  $when"
@@ -336,7 +336,7 @@ priv fn draw_place(s: State, width: u64) needs { Mac } {
         }
         if s.rows.is_empty() { return }
         let x: u64 = 24
-        if Mac.count("canPaste") == 0 { x += Mac.hint(38, "Enable paste…", "⌘,", x, 475, "left quiet") + 18 }
+        if !Mac.can_paste() { x += Mac.hint(38, "Enable paste…", "⌘,", x, 475, "left quiet") + 18 }
         if s.rows[s.cursor].kind == "Snippet" { draw_snippet_changes(x) }
         return
     }

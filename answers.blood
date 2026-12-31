@@ -623,7 +623,7 @@ priv fn elsewhere(query: str) -> Option<ResultRow> needs { Mac, std.sys.Fs } {
     let from = if start.is_empty() { Zone {} } else { zone(start) ?? return .None }
     let to = if halves.len() == 2 { zone(halves[1].trim()) ?? return .None } else { Zone {} }
     // Today at that time over there, because the clocks may have changed in one place and not in the other.
-    let now = Mac.count("time").to_i64()
+    let now = Mac.now(0)
     let source = zone_file(from.id)
     let west = shift_at(source, now) ?? return .None
     let today = (now / 60 + west) / 1440 * 1440
@@ -640,10 +640,10 @@ priv fn elsewhere(query: str) -> Option<ResultRow> needs { Mac, std.sys.Fs } {
 }
 
 priv fn time_now(there: Zone) -> Option<ResultRow> needs { Mac, std.sys.Fs } {
-    let now = Mac.count("time").to_i64()
+    let now = Mac.now(0)
     let away = shift_at(zone_file(there.id), now) ?? return .None
     let home = shift_at(zone_file(""), now) ?? return .None
-    let text = placed(told(((now / 60 + away) % 1440).to_u64(), Mac.count("clock24") == 0), there)
+    let text = placed(told(((now / 60 + away) % 1440).to_u64(), !clock24()), there)
     let ahead = (now / 60 + away) / 1440 - (now / 60 + home) / 1440
     let day = if ahead > 0 { ", tomorrow" } else if ahead < 0 { ", yesterday" } else { "" }
     .Some(ResultRow { kind: "Time", title: "$text$day", value: text.clone(), note: apart(away, home) })

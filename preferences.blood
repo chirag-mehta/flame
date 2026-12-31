@@ -65,7 +65,7 @@ test "only a login setting that Flame cannot change is explained" {
 }
 
 priv fn login_row(y: u64) needs { Mac } {
-    let state = Mac.count("login")
+    let state = login_state()
     let note = login_note(state)
     Mac.widget("title", 0, "Open at login", 32, y + (if note.is_empty() { 28 } else { 14 }), 250, 22)
     if !note.is_empty() { Mac.widget("body", 0, note, 32, y + 39, 400, 20) }
@@ -73,7 +73,7 @@ priv fn login_row(y: u64) needs { Mac } {
 }
 
 priv fn general_page() needs { Mac } {
-    Mac.widget("aside", 0, "Flame ${read("version", 0)}", 448, 50, 200, 20)
+    Mac.widget("aside", 0, "Flame ${version()}", 448, 50, 200, 20)
     let conflict = Mac.count("spaceConflict") > 0
     let start: u64 = if conflict { 180 } else { 90 }
     if conflict {
@@ -91,7 +91,7 @@ priv fn general_page() needs { Mac } {
 }
 
 priv fn access_page() needs { Mac } {
-    let trusted = Mac.count("trusted") > 0
+    let trusted = Mac.trusted()
     Mac.widget("title", 0, "Paste, snippets and emoji", 32, 112, 424, 22)
     Mac.widget("body", 0, if trusted { "Accessibility is on" } else { "Accessibility is off" }, 32, 138, 424, 22)
     Mac.widget(if trusted { "button" } else { "primary" }, 45, if trusted { "Manage…" } else { "Enable…" }, 488, 117, 160, 36)
@@ -116,7 +116,7 @@ priv fn snippets_page(snippets: Vec<Snippet>) needs { Mac } {
         Mac.widget("list", 52, std.json.encode(snippets), 32, 96, 616, 334)
     }
     if snippets.is_empty() { return }
-    if Mac.count("trusted") == 0 {
+    if !Mac.trusted() {
         Mac.widget("message", 0, "Auto-expansion is off", 32, 452, 460, 20)
         Mac.widget("button", 45, "Enable…", 534, 444, 114, 34)
     } else {
@@ -205,8 +205,8 @@ priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.s
         Mac.watch(std.json.encode(s.snippets))
     }
     if event == 79 {
-        let on = Mac.count("login") != 1
-        if !Mac.run("Open at Login", if on { "on" } else { "off" }, 0) && on { let _opened = Mac.run("Login Settings", "", 0) }
+        let on = login_state() != 1
+        if !open_at_login(on) && on { Mac.show_login_items(Mac.login_items()) }
     }
     if event == 50 || event == 49 || event == 51 || (event >= 36 && event <= 38) {
         s.prefs.editing = false

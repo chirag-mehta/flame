@@ -43,7 +43,12 @@ static void emit(int code) {
 @end
 
 #import "Mark.h"
-#import "Login.h"
+// Only true while macOS reports that the app has finished launching.
+static BOOL openedAtLogin(void) {
+    NSAppleEventDescriptor *event = NSAppleEventManager.sharedAppleEventManager.currentAppleEvent;
+    return event.eventID == kAEOpenApplication && [event paramDescriptorForKeyword:keyAEPropData].enumCodeValue == keyAELaunchedAsLogInItem;
+}
+
 #import "History.h"
 static BOOL protectedLocation(NSString *path);
 #import "Drawing.h"
@@ -483,8 +488,6 @@ uint64_t mac_count(SLICE(f)) {
     NSString *key = STR(f);
     if (IS(key,"preferencesOpen")) return prefs.visible;
     if (IS(key,"spaceConflict")) return spotlightConflict;
-    if (IS(key,"login")) return loginState();
-    if (IS(key,"loginSettled")) return loginSettled();
     if (IS(key,"searchPending")) return !registrations[0] ? 2 : awaitingDefault[0];
     if (IS(key,"clipboardPending")) return !registrations[1] ? 2 : awaitingDefault[1];
     if (IS(key,"teachSearch")) return !usedSearchShortcut && registrations[0];
@@ -517,15 +520,11 @@ uint64_t mac_count(SLICE(f)) {
     if (IS(key,"warm")) return warm.count;
     if (IS(key,"files")) return files.count;
     if (IS(key,"waiting")) return lookup != nil;
-    if (IS(key,"time")) return NSDate.date.timeIntervalSince1970;
-    if (IS(key,"clock24")) return ![[NSDateFormatter dateFormatFromTemplate:@"j" options:0 locale:NSLocale.currentLocale] containsString:@"a"];
     if (IS(key,"screenW")) return snapArea.size.width;
     if (IS(key,"screenH")) return snapArea.size.height;
     if (IS(key,"windowW")) return snapFrame.size.width;
     if (IS(key,"windowH")) return snapFrame.size.height;
     if (IS(key,"historyLocked")) return historyLocked;
-    if (IS(key,"canPaste")) return CGPreflightPostEventAccess();
-    if (IS(key,"trusted")) return AXIsProcessTrusted();
     if (IS(key,"paused")) return paused;
     if (IS(key,"clip")) {
         if (!newIDs.count) return 0;
@@ -550,10 +549,6 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     }
     if (IS(key,"binding")) s = bindingName(bindings[index]);
     else if (IS(key,"shortcutStatus")) s = shortcutStatus();
-    else if (IS(key,"version")) {
-        NSDictionary *about = NSBundle.mainBundle.infoDictionary;
-        s = [NSString stringWithFormat:@"%@ (%@)",about[@"CFBundleShortVersionString"],about[@"CFBundleVersion"]];
-    }
     else if (IS(key,"typing")) s = pickerName();
     else if (IS(key,"pressed")) s = pressedKeys;
     else if (IS(key,"terminal")) s = terminalName();
@@ -602,8 +597,6 @@ bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
         return false; // Blood opens Settings next, and that puts the launcher away.
     }
     if (IS(type,"Editor Error")) { tell(value,YES); return true; }
-    if (IS(type,"Open at Login")) return openAtLogin(IS(value,"on"));
-    if (IS(type,"Login Settings")) { [SMAppService openSystemSettingsLoginItems]; return true; }
     if (IS(type,"Add Folder")) { addSearchFolder(); return true; }
     if (IS(type,"Refresh")) { catalog(); warmIndex(); return true; }
     if (IS(type,"Copy Path") || IS(type,"Copy File") || IS(type,"Copy Only")) {
@@ -648,12 +641,6 @@ bool mac_run(SLICE(k),SLICE(v),uint64_t index) {
 
 void mac_more(void) {
     dispatch_async(dispatch_get_main_queue(), ^{ emit(21); });
-}
-
-void mac_summon(SLICE(query)) {
-    @autoreleasepool {
-        [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"local.chirag.Flame.Show" object:STR(query) userInfo:nil deliverImmediately:YES];
-    }
 }
 
 #import "Doctor.h"

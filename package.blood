@@ -2,7 +2,10 @@ Package {
     name: "flame"
     version: "0.6.1"
     ffi: Ffi {
-        symbols: ["mac_*", "flame_typed"]
+        symbols: [
+            "mac_*", "flame_*", "time", "AXIsProcessTrusted", "CGPreflightPostEventAccess",
+            "NSBundle", "NSDateFormatter", "NSDistributedNotificationCenter", "NSLocale", "NSString", "NSUserDefaults", "SMAppService", "alloc", "autorelease", "boolForKey:", "bundlePath", "currentLocale", "dataUsingEncoding:", "dateFormatFromTemplate:options:locale:", "defaultCenter", "getBytes:length:", "initWithBytes:length:encoding:", "length", "mainAppService", "mainBundle", "new", "objectForInfoDictionaryKey:", "openSystemSettingsLoginItems", "postNotificationName:object:userInfo:deliverImmediately:", "registerAndReturnError:", "setBool:forKey:", "standardUserDefaults", "status", "unregisterAndReturnError:"
+        ]
         macos: Link {
             c_sources: ["Mac/Bridge.m"]
             c_flags: ["-fobjc-arc"]

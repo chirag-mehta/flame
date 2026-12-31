@@ -1,4 +1,5 @@
 // `flame doctor` asks the running app how it is doing. The answer has counts and states, never anything you typed or copied.
+extern uint64_t flame_login(void); // login.blood
 static CFStringRef doctorPort = CFSTR("local.chirag.Flame.doctor");
 
 static NSString *checkup(void) {
@@ -28,7 +29,7 @@ static NSString *checkup(void) {
     NSUInteger keys = 0;
     for (NSUInteger i=0; i<windowCommands.count; i++) if (snapKeys[i]) keys++;
     line(@"windows",[NSString stringWithFormat:@"%lu of %lu shortcuts on. Last move: %@",keys,windowCommands.count,lastMove ?: @"none yet"]);
-    line(@"login",@[@"off",@"opens when you log in",@"turned off in System Settings, Login Items"][loginState()]);
+    line(@"login",@[@"off",@"opens when you log in",@"turned off in System Settings, Login Items"][flame_login()]);
     return [lines componentsJoinedByString:@"\n"];
 }
 
