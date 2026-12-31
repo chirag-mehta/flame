@@ -3,8 +3,18 @@ Package {
     version: "0.6.1"
     ffi: Ffi {
         symbols: [
-            "mac_*", "flame_*", "time", "AXIsProcessTrusted", "CGPreflightPostEventAccess",
-            "NSBundle", "NSDateFormatter", "NSDistributedNotificationCenter", "NSLocale", "NSString", "NSUserDefaults", "SMAppService", "alloc", "autorelease", "boolForKey:", "bundlePath", "currentLocale", "dataUsingEncoding:", "dateFormatFromTemplate:options:locale:", "defaultCenter", "getBytes:length:", "initWithBytes:length:encoding:", "length", "mainAppService", "mainBundle", "new", "objectForInfoDictionaryKey:", "openSystemSettingsLoginItems", "postNotificationName:object:userInfo:deliverImmediately:", "registerAndReturnError:", "setBool:forKey:", "standardUserDefaults", "status", "unregisterAndReturnError:"
+            "mac_*", "flame_*", "AXIsProcessTrusted", "CGPreflightPostEventAccess", "dlsym", "malloc", "memcpy", "time",
+            "NSAffineTransform", "NSArray", "NSBezierPath", "NSBitmapImageRep", "NSBundle", "NSColor", "NSDateFormatter", "NSDictionary",
+            "NSDistributedNotificationCenter", "NSGradient", "NSGraphicsContext", "NSImage", "NSLocale", "NSString", "NSUserDefaults", "SMAppService",
+            "alloc", "arrayWithObjects:count:", "autorelease", "bezierPath", "bezierPathWithRoundedRect:xRadius:yRadius:", "boolForKey:",
+            "bundlePath", "closePath", "colorWithSRGBRed:green:blue:alpha:", "concat", "currentLocale", "curveToPoint:controlPoint1:controlPoint2:",
+            "dataUsingEncoding:", "dateFormatFromTemplate:options:locale:", "defaultCenter", "drawInBezierPath:angle:", "drawInRect:",
+            "getBytes:length:", "graphicsContextWithBitmapImageRep:", "imageWithSize:flipped:drawingHandler:",
+            "initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:",
+            "initWithBytes:length:encoding:", "initWithColors:", "length", "lineToPoint:", "mainAppService", "mainBundle", "moveToPoint:", "new",
+            "objectForInfoDictionaryKey:", "openSystemSettingsLoginItems", "postNotificationName:object:userInfo:deliverImmediately:",
+            "registerAndReturnError:", "release", "representationUsingType:properties:", "scaleBy:", "setBool:forKey:", "setCurrentContext:",
+            "standardUserDefaults", "status", "transform", "unregisterAndReturnError:", "writeToFile:atomically:"
         ]
         macos: Link {
             c_sources: ["Mac/Bridge.m"]

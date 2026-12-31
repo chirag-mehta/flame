@@ -430,6 +430,9 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
         if args.len() == 1 && args[0] == "doctor" {
             provide { Mac } { return if Mac.doctor() { 0 } else { 1 } }
         }
+        if args.len() == 2 && args[0] == "--icons" {
+            provide { Mac } { return if icons(args[1]) { 0 } else { 1 } }
+        }
         if args.len() == 2 && args[0] == "search" {
             provide { Mac } { summon(args[1]) }
             return 0

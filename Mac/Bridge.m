@@ -42,7 +42,7 @@ static void emit(int code) {
 - (BOOL)isFlipped { return YES; }
 @end
 
-#import "Mark.h"
+extern NSImage *flame_mark(void); // mark.blood
 // Only true while macOS reports that the app has finished launching.
 static BOOL openedAtLogin(void) {
     NSAppleEventDescriptor *event = NSAppleEventManager.sharedAppleEventManager.currentAppleEvent;
@@ -230,7 +230,7 @@ static void catalog(void) {
 static void setup(void) {
     controls = [NSMutableDictionary new];
     unused = [NSMutableSet new];
-    logo = flameMark();
+    logo = flame_mark();
     NSRect frame = NSMakeRect(0,0,720,508);
     panel = [[Window alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
     panel.title = @"Flame";
@@ -339,7 +339,7 @@ void mac_start(bool background) {
         if (item.tag == 69) item.action = NULL;
     }
     status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
-    NSImage *symbol = flameMark(); symbol.size = NSMakeSize(20,20); symbol.template = NO;
+    NSImage *symbol = flame_mark(); symbol.size = NSMakeSize(20,20); symbol.template = NO;
     status.button.image = symbol;
     status.button.accessibilityLabel = @"Flame";
     status.button.toolTip = @"Flame";

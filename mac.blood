@@ -8,6 +8,12 @@ namespace flame
 @derive(Copy)
 @repr(transparent) priv struct Thing { priv raw: u64 }
 
+@repr(C) @derive(Copy)
+priv struct Point { x: f64, y: f64 }
+
+@repr(C) @derive(Copy)
+priv struct Rect { x: f64, y: f64, w: f64, h: f64 }
+
 priv const UTF8: u64 = 4
 
 extern service Mac {
@@ -96,6 +102,43 @@ extern service Mac {
     @objc("registerAndReturnError:") fn sign_up(item: Thing, error: u64) -> bool
     @objc("unregisterAndReturnError:") fn sign_off(item: Thing, error: u64) -> bool
     @objc("openSystemSettingsLoginItems") fn show_login_items(class: Thing)
+
+    fn room(size: u64) -> u64 = "malloc"
+    fn put(to: u64, @ptr from: [u64], size: u64) -> u64 = "memcpy"
+    fn address(library: i64, name: std.ffi.CStr) -> u64 = "dlsym"
+    @objc_class("NSArray") fn arrays() -> Thing
+    @objc("arrayWithObjects:count:") fn array(class: Thing, @ptr things: [Thing], count: u64) -> Thing
+    @objc_class("NSDictionary") fn dictionaries() -> Thing
+    @objc("release") fn drop(o: Thing)
+
+    @objc_class("NSColor") fn colours() -> Thing
+    @objc("colorWithSRGBRed:green:blue:alpha:") fn colour(class: Thing, red: f64, green: f64, blue: f64, alpha: f64) -> Thing
+    @objc_class("NSGradient") fn gradients() -> Thing
+    @objc("initWithColors:") fn blend(empty: Thing, colours: Thing) -> Option<Thing>
+    @objc("drawInBezierPath:angle:") fn pour(gradient: Thing, path: Thing, angle: f64)
+    @objc_class("NSBezierPath") fn paths() -> Thing
+    @objc("bezierPath") fn path(class: Thing) -> Thing
+    @objc("bezierPathWithRoundedRect:xRadius:yRadius:") fn rounded_path(class: Thing, move rect: Rect, x: f64, y: f64) -> Thing
+    @objc("moveToPoint:") fn start_at(path: Thing, move to: Point)
+    @objc("lineToPoint:") fn line_to(path: Thing, move to: Point)
+    @objc("curveToPoint:controlPoint1:controlPoint2:") fn curve_to(path: Thing, move to: Point, move first: Point, move second: Point)
+    @objc("closePath") fn close(path: Thing)
+    @objc_class("NSImage") fn images() -> Thing
+    @objc("imageWithSize:flipped:drawingHandler:") fn drawn_image(class: Thing, move size: Point, flipped: bool, block: u64) -> Thing
+    @objc("drawInRect:") fn draw_image(image: Thing, move rect: Rect)
+    @c_symbol("flame_draw_mark") fn mark_drawer() -> std.ffi.CFn<fn(u64) -> bool>
+    @objc_class("NSBitmapImageRep") fn bitmaps() -> Thing
+    @objc("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:")
+    fn bitmap(empty: Thing, planes: u64, wide: i64, high: i64, bits: i64, samples: i64, alpha: bool, planar: bool, space: Thing, row: i64, pixel: i64) -> Option<Thing>
+    @objc("representationUsingType:properties:") fn saved_as(bitmap: Thing, kind: u64, how: Thing) -> Option<Thing>
+    @objc("writeToFile:atomically:") fn write_out(data: Thing, path: Thing, whole: bool) -> bool
+    @objc_class("NSGraphicsContext") fn contexts() -> Thing
+    @objc("graphicsContextWithBitmapImageRep:") fn context_on(class: Thing, bitmap: Thing) -> Option<Thing>
+    @objc("setCurrentContext:") fn draw_on(class: Thing, context: Option<Thing>)
+    @objc_class("NSAffineTransform") fn transforms() -> Thing
+    @objc("transform") fn transform(class: Thing) -> Thing
+    @objc("scaleBy:") fn scale(transform: Thing, by: f64)
+    @objc("concat") fn apply(transform: Thing)
 }
 
 priv fn ns(text: str) -> Thing needs { Mac } {
@@ -123,4 +166,14 @@ priv fn version() -> str needs { Mac } {
 // The running Flame hears this and opens with the words in its search.
 priv fn summon(query: str) needs { Mac } {
     Mac.announce(Mac.center(Mac.between_apps()), ns("local.chirag.Flame.Show"), ns(query), 0, true)
+}
+
+priv fn list(things: Vec<Thing>) -> Thing needs { Mac } { Mac.array(Mac.arrays(), things, things.len()) }
+
+// Some calls want a block, the form Apple gives a function that remembers things. Ours remember nothing, so they hold only
+// what every block starts with: its class, that it lasts forever, the code to run and its own size.
+priv fn block(code: u64) -> u64 needs { Mac } {
+    let made = Mac.room(48)
+    let _ = Mac.put(made, [Mac.address(-2, c"_NSConcreteGlobalBlock"), 1 << 28, code, made + 32, 0, 32], 48)
+    made
 }

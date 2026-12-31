@@ -23,8 +23,7 @@ if commit=$(git rev-parse --short HEAD 2>/dev/null); then
     plutil -insert FlameCommit -string "$commit" "$app/Info.plist"
 fi
 mkdir -p build/Flame.iconset "$app/Resources"
-clang -fobjc-arc -framework Cocoa Mac/Icon.m -o build/icon
-build/icon
+"$app/MacOS/Flame" --icons build/Flame.iconset
 iconutil -c icns build/Flame.iconset -o "$app/Resources/Flame.icns"
 codesign --force --sign "${identity:--}" build/Flame.app
 codesign --verify --strict build/Flame.app

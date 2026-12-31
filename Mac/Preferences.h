@@ -513,7 +513,7 @@ void mac_widget(SLICE(role),uint64_t tag,SLICE(t),uint64_t x,uint64_t y,uint64_t
         }
     } else if (IS(style,"mark") || IS(style,"icon")) {
         BOOL mark = IS(style,"mark");
-        NSImageView *icon = [NSImageView imageViewWithImage:mark ? flameMark() : [NSImage imageWithSystemSymbolName:text accessibilityDescription:nil]];
+        NSImageView *icon = [NSImageView imageViewWithImage:mark ? flame_mark() : [NSImage imageWithSystemSymbolName:text accessibilityDescription:nil]];
         icon.imageScaling = NSImageScaleProportionallyUpOrDown;
         if (!mark) icon.contentTintColor = manila();
         icon.accessibilityElement = NO;
