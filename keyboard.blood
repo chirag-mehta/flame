@@ -66,13 +66,17 @@ priv const KEYS: u64 = 8
 priv const LOAN: u64 = 16
 priv const NOTES: u64 = 24
 priv const FINDER: u64 = 32
+priv const QUEUE_LOCK: u64 = 40
+priv const QUEUE: u64 = 48
 
 priv fn make_room() -> u64 needs { Mac } {
-    let room = Mac.blank_room(5, 8)
+    let room = Mac.blank_room(7, 8)
     let nothing: Option<Loan> = .None
     let boxes = [std.hot.box_new_shared(Keys {}), std.hot.box_new_shared(nothing), std.hot.box_new_shared(Notes {})
         Mac.make_queue(c"Flame.caret", Mac.queue_kind(0, 33, 0))] // 33 is for something on screen that you wait for.
     let _ = Mac.put(room + KEYS, boxes, 32)
+    let _ = Mac.put(room + QUEUE, [std.hot.box_new_shared(Waiting {})], 8)
+    Mac.share(main_queue(), Mac.selector(c"flame"), room, 0)
     room
 }
 
@@ -193,10 +197,10 @@ priv fn hear_press(mut k: Keys, event: Thing) -> bool needs { Mac } {
     k.seen += 1
     let slot = press(mut k.line, code_of(event), Mac.event_flags(event), key_text(event), k.triggers)
     match slot {
-        MENU_PICK => { Mac.deliver(84, hold_pick(mut k, event)); return false }
+        MENU_PICK => { deliver(84, hold_pick(mut k, event)); return false }
         MENU_UP | MENU_DOWN | MENU_SHUT => {
             keep_key(mut k, event)
-            if slot != MENU_SHUT { Mac.deliver(if slot == MENU_UP { 85 } else { 86 }, 0) }
+            if slot != MENU_SHUT { deliver(if slot == MENU_UP { 85 } else { 86 }, 0) }
             return false
         }
         _ => {}
@@ -207,7 +211,7 @@ priv fn hear_press(mut k: Keys, event: Thing) -> bool needs { Mac } {
     forget_line(mut k.line)
     let ticket = start_hold(mut k, event, k.line.erase, false)
     if emoji { k.emoji = text.clone() }
-    Mac.deliver(EXPAND, std.hot.box_new_shared(Expansion { text: text, ticket: ticket }))
+    deliver(EXPAND, std.hot.box_new_shared(Expansion { text: text, ticket: ticket }))
     false
 }
 
@@ -219,7 +223,7 @@ priv fn finish_held(mut k: Keys, room: u64, proxy: u64, ticket: u64) needs { Mac
     for _i in 0..k.erase { press_key(proxy, 51, 0) }
     press_key(proxy, 9, 0x100000) // Command V.
     k.sent += 1
-    if !k.emoji.is_empty() { Mac.deliver(USED, std.hot.box_new_shared(k.emoji.clone())) }
+    if !k.emoji.is_empty() { deliver(USED, std.hot.box_new_shared(k.emoji.clone())) }
     let waited = std.mem.take(mut k.held)
     for i in 0..waited.len() {
         if i == 0 { keep_key(mut k, waited[0]) } else if hear_press(mut k, waited[i]) { forward(proxy, waited[i]) } // These can hold the next trigger.
@@ -233,7 +237,7 @@ priv fn tell_name(mut k: Keys) needs { Mac } {
     if name == k.name { return }
     k.name = name.clone()
     k.turn += 1
-    Mac.deliver(NAMED, std.hot.box_new_shared(Name { text: name, app: k.app, turn: k.turn }))
+    deliver(NAMED, std.hot.box_new_shared(Name { text: name, app: k.app, turn: k.turn }))
 }
 
 // Whether the event goes on to the app.

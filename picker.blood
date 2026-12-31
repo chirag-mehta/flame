@@ -138,7 +138,7 @@ pub fn on_menu_event(me: Thing, name: u64, event: Thing) needs { Mac } {
 @c_fn("flame_menu_pointer")
 pub fn on_menu_pointer(me: Thing, name: u64, event: Thing) needs { Mac } {
     let down = Mac.point_in(Mac.content(me) ?? return, Mac.point_in_window(event), .None).y - 6.0
-    if down >= 0.0 && down < 240.0 { Mac.deliver(110 + (down / 40.0).to_u64(), 0) }
+    if down >= 0.0 && down < 240.0 { deliver(110 + (down / 40.0).to_u64(), 0) }
 }
 
 priv fn spread(view: Thing, body: Thing) needs { Mac } {
@@ -303,7 +303,7 @@ priv fn picker_event(mut s: State, event: u64) needs { Mac, std.sys.Fs } {
             s.picker.cursor = (s.picker.cursor + (if event == 86 { 1 } else { count - 1 })) % count
             s.picker.offset = scroll(s.picker.cursor, s.picker.offset, count, PICKER_ROWS)
         }
-        84 => { insert_choice(mut s, s.picker.cursor, Mac.delivered()); return }
+        84 => { insert_choice(mut s, s.picker.cursor, s.value); return }
         _ => {
             let chosen = s.picker.offset + event - 90
             if chosen < count { insert_choice(mut s, chosen, hold_click(s) ?? return) }

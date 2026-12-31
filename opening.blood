@@ -138,7 +138,7 @@ pub fn on_run_command(box: u64) needs { Mac } {
         Mac.wait_for(task)
         if Mac.exit_code(task) == 0 { Mac.close_pool(pool); return }
     }
-    Mac.deliver(REFUSED, std.hot.box_new_shared(command))
+    deliver(REFUSED, std.hot.box_new_shared(command))
     Mac.close_pool(pool)
 }
 

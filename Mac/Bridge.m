@@ -13,7 +13,6 @@ static NSTextField *input;
 static NSView *surface;
 static NSRunningApplication *target;
 static NSStatusItem *status;
-static NSMutableArray *events; // Numbers, or an event and its value.
 static NSArray<NSString *> *apps, *files;
 static NSMetadataQuery *lookup;
 static NSOperationQueue *searchQueue;
@@ -25,22 +24,8 @@ static NSCache *icons;
 static NSMutableDictionary *kinds;
 static double kindsUntil;
 static NSInteger boardVersion;
-static BOOL waitingForEvent;
-static uint64_t delivered, answers;
-static void queueEvent(id event) {
-    [events addObject:event];
-    if (waitingForEvent && events.count == 1) {
-        [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
-    }
-}
-
-static void emit(int code) { queueEvent(@(code)); }
-
-// From any thread: an event for Blood with a value to go with it.
-void mac_deliver(uint64_t event, uint64_t value) {
-    dispatch_async(dispatch_get_main_queue(), ^{ answers++; queueEvent(@[@(event),@(value)]); });
-}
-uint64_t mac_delivered(void) { return delivered; }
+extern void flame_deliver(uint64_t event, uint64_t value); // events.blood
+static void emit(int code) { flame_deliver(code,0); }
 
 // For windows.blood, until the launcher's own window and menu are in Blood too.
 void *mac_launcher(void) { return (__bridge void *)panel; }
@@ -243,9 +228,7 @@ static void setup(void) {
     [body addSubview:input];
 }
 
-static void dismissIntro(void);
 void mac_show(void) {
-    dismissIntro();
     if (!panel.visible) {
         kinds = nil;
         target = NSWorkspace.sharedWorkspace.frontmostApplication;
@@ -286,7 +269,6 @@ static void loadPreferences(void) {
 void mac_start(bool background) {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-    events = [NSMutableArray new];
     boardVersion = NSPasteboard.generalPasteboard.changeCount;
     BOOL paused = [NSUserDefaults.standardUserDefaults boolForKey:@"clipboardPaused"];
     loadPreferences();
@@ -338,25 +320,7 @@ void mac_start(bool background) {
     emit(13);
 }
 
-extern void *objc_autoreleasePoolPush(void);
-extern void objc_autoreleasePoolPop(void *);
-static void *pool; // What macOS lends Flame until the next event.
-uint64_t mac_event(void) {
-    if (pool) objc_autoreleasePoolPop(pool);
-    pool = objc_autoreleasePoolPush();
-    [NSApp updateWindows];
-    while (!events.count) @autoreleasepool {
-        waitingForEvent = YES;
-        NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantFuture inMode:NSDefaultRunLoopMode dequeue:YES];
-        waitingForEvent = NO;
-        if (e) [NSApp sendEvent:e];
-    }
-    id first = events.firstObject;
-    [events removeObjectAtIndex:0];
-    if ([first isKindOfClass:NSArray.class]) { answers--; delivered = [first[1] unsignedLongLongValue]; first = first[0]; }
-    if (![first unsignedLongLongValue] && folderTask.running) [folderTask terminate];
-    return [first unsignedLongLongValue];
-}
+void mac_stop_index(void) { if (folderTask.running) [folderTask terminate]; }
 
 static void cancelSearch(void) {
     if (queryToken) [NSNotificationCenter.defaultCenter removeObserver:queryToken];
@@ -452,16 +416,12 @@ bool mac_query(SLICE(q)) {
     return true;
 }
 
-#import "Preferences.h"
-
 uint64_t mac_app_points(uint64_t index) {
     return index < apps.count ? [counts[apps[index]] unsignedLongLongValue] : 0;
 }
 
 uint64_t mac_count(SLICE(f)) {
     NSString *key = STR(f);
-    if (IS(key,"preferencesOpen")) return prefs.visible;
-    if (IS(key,"replacement")) return [prefs.replacement.string lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     if ([key hasPrefix:@"project "]) return inProject([key substringFromIndex:8]);
     if (IS(key,"typed")) return [input.stringValue lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     if ([key hasPrefix:@"kind "]) {
@@ -492,12 +452,8 @@ static NSString *fold(NSString *s) {
 
 uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     NSString *key = STR(f), *s = @"";
-    if (IS(key,"recorded")) s = recorded;
-    else if (IS(key,"pressed")) s = pressedKeys;
+    if (IS(key,"pressed")) s = pressedKeys;
     else if (IS(key,"filter")) s = fold(actionsFilter.stringValue);
-    else if (IS(key,"pickedSnippet")) s = pickedSnippet;
-    else if (IS(key,"trigger")) s = prefs.trigger.stringValue;
-    else if (IS(key,"replacement")) s = prefs.replacement.string;
     else if ([key hasPrefix:@"fold "]) s = fold([key substringFromIndex:5]);
     else if (IS(key,"query") || IS(key,"raw")) {
         s = [input.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -521,14 +477,7 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
 }
 
 bool mac_run(SLICE(k),SLICE(v)) {
-    NSString *type = STR(k), *value = STR(v);
-    if (IS(type,"Show Settings")) { [NSApp activateIgnoringOtherApps:YES]; [prefs deminiaturize:nil]; [prefs makeKeyAndOrderFront:nil]; return true; }
-    if (IS(type,"Edit Snippet…") || IS(type,"Delete Snippet…")) {
-        pickedSnippet = value;
-        emit(IS(type,"Edit Snippet…") ? 52 : 51);
-        return false; // Blood opens Settings next, and that puts the launcher away.
-    }
-    if (IS(type,"Editor Error")) { tell(value,YES); return true; }
+    NSString *type = STR(k);
     if (IS(type,"Add Folder")) { addSearchFolder(); return true; }
     if (IS(type,"Refresh")) { catalog(); warmIndex(); return true; }
     return false;
@@ -539,10 +488,8 @@ void mac_more(void) {
 }
 
 bool mac_prepare(bool personal) {
-    pool = objc_autoreleasePoolPush();
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
-    events = [NSMutableArray new];
     if (personal) loadPreferences();
     else {
         counts = [NSMutableDictionary new];
@@ -556,20 +503,20 @@ bool mac_prepare(bool personal) {
     warmIndex();
     double deadline = CACurrentMediaTime()+30;
     double foldersDeadline = CACurrentMediaTime()+5;
-    while ((!spotlightPaths || !apps || (scanning && CACurrentMediaTime() < foldersDeadline)) && CACurrentMediaTime() < deadline) {
+    while ((!spotlightPaths || !apps || (scanning && CACurrentMediaTime() < foldersDeadline)) && CACurrentMediaTime() < deadline) @autoreleasepool {
         [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
     }
     if (folderTask.running) [folderTask terminate];
     return spotlightPaths && apps;
 }
 
-// Waits for Spotlight, or for an answer from another thread. False after eight seconds.
-bool mac_settle(bool answer) {
+// Waits for Spotlight. False after eight seconds.
+bool mac_settle(void) {
     double deadline = CACurrentMediaTime()+8;
-    while ((answer ? !answers : !!lookup) && CACurrentMediaTime() < deadline) {
+    while (lookup && CACurrentMediaTime() < deadline) @autoreleasepool {
         [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
     }
-    return answer ? answers : !lookup;
+    return !lookup;
 }
 
 void mac_fill(SLICE(q)) {
@@ -587,6 +534,4 @@ void mac_flush(void) {
     [panel.contentView layoutSubtreeIfNeeded];
     [panel.contentView displayIfNeeded];
     [CATransaction flush];
-    objc_autoreleasePoolPop(pool);
-    pool = objc_autoreleasePoolPush();
 }

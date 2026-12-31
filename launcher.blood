@@ -86,7 +86,9 @@ priv fn index_chunk(mut catalog: Catalog) -> bool needs { Mac } {
 }
 
 priv struct State {
-    room: u64 = 0 // What it shares with the keyboard thread. See keyboard.blood.
+    room: u64 = 0 // What it shares with other threads. See keyboard.blood.
+    pool: u64 = 0 // What macOS lends Flame until the next event.
+    value: u64 = 0 // What came with this one.
     trusted: bool = false
     prefs: Preferences = Preferences {}
     picker: Picker = Picker {}
@@ -308,6 +310,7 @@ priv fn show(mut s: State, mode: u64) needs { Mac, std.sys.Fs } {
     close_panel(mut s)
     s.browser = Browser {}
     s.preview = false
+    if s.prefs.page == 72 && settings_open(s.prefs) { close_settings(mut s) }
     let opened = !s.visible
     s.visible = true
     s.mode = mode
@@ -345,7 +348,7 @@ priv fn choose(mut s: State) needs { Mac } {
     if s.cursor < s.rows.len() {
         let row = s.rows[s.cursor].clone()
         if row.kind == "Window" {
-            if !Mac.trusted() { Mac.deliver(38, 0); return }
+            if !Mac.trusted() { deliver(38, 0); return }
             let slot = row.slot
             if arrange_window(mut s.windows, slot, true) { hide(mut s) }
             else { s.failure = "This window can’t move or resize."; draw(mut s) }
@@ -357,7 +360,7 @@ priv fn choose(mut s: State) needs { Mac } {
         }
         if row.kind == "Preferences" {
             hide(mut s)
-            Mac.deliver(35, 0)
+            deliver(35, 0)
             return
         }
         if carry_out(mut s, row.kind, row.value, row.clip) {
@@ -422,8 +425,8 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
         let home = std.sys.Env.var("HOME") ?? ""
         let path = "$home/Library/Application Support/Flame/snippets.json"
         provide { Mac } {
-            Mac.start(background)
             let room = make_room()
+            Mac.start(background)
             if !login_settled() { let _signed_up = open_at_login(true) }
             let s = State { catalog: load_index(), home: home.clone(), room: room }
             let lent = Mac.open_pool()
@@ -433,13 +436,15 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
             start_windows(mut s.windows)
             start_history(mut s.history, "$home/Library/Application Support/Flame/Clipboard")
             Mac.close_pool(lent)
+            let never = Mac.keep(Mac.never(Mac.dates()))
             loop {
-                let event = Mac.event()
-                if event == PRESSED { event = shortcut_pressed(mut s.shortcuts, Mac.delivered()) ?? continue }
+                let event = next_event(mut s, never) ?? continue
+                if event == PRESSED { event = shortcut_pressed(mut s, s.value) ?? continue }
                 if event == LAUNCHED { event = if s.shortcuts.spotlight { 72 } else if s.shortcuts.waiting[0] { 36 } else { 1 } }
                 if s.panel.open && panel_event(mut s, event) { continue }
                 match event {
                     0 => {
+                        Mac.stop_index()
                         stop_keyboard(room)
                         finish_history(mut s.history)
                         break
@@ -451,7 +456,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         let access = s.visible && s.mode != 0 && !Mac.can_paste()
                         preferences_event(mut s, if access { 38 } else { 35 }, "$home/Library/Application Support/Flame")
                     }
-                    36 | 37 | 38 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 72 | 79 => preferences_event(mut s, event, "$home/Library/Application Support/Flame")
+                    36 | 37 | 38 | 48 | 49 | 50 | 51 | 52 | 53 | 72 | 79 => preferences_event(mut s, event, "$home/Library/Application Support/Flame")
                     23 => show(mut s, 0)
                     4 => hide(mut s)
                     24 => run_action(mut s, "Preview")
@@ -466,7 +471,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     32 => enter_folder(mut s)
                     33 => go_back(mut s)
                     34 => {
-                        if take_folder(mut s, std.hot.box_into_inner<Folder>(Mac.delivered())) {
+                        if take_folder(mut s, std.hot.box_into_inner<Folder>(s.value)) {
                             update(mut s, true)
                             if !s.browser.restore.is_empty() {
                                 let selected = s.browser.restore.clone()
@@ -522,37 +527,41 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         update(mut s, true)
                         if s.awaiting_enter && !s.waiting { choose(mut s) }
                     }
-                    HISTORY => hear_history(mut s, std.hot.box_into_inner<News>(Mac.delivered()))
-                    PICTURE => hear_picture(mut s, std.hot.box_into_inner<Photo>(Mac.delivered()))
+                    HISTORY => hear_history(mut s, std.hot.box_into_inner<News>(s.value))
+                    PICTURE => hear_picture(mut s, std.hot.box_into_inner<Photo>(s.value))
                     TICK => watch_clipboard(mut s)
-                    EXPAND => expand(mut s, std.hot.box_into_inner<Expansion>(Mac.delivered()))
-                    USED => add_use(std.hot.box_into_inner<str>(Mac.delivered()), 1)
-                    NAMED => name_changed(mut s, std.hot.box_into_inner<Name>(Mac.delivered()))
-                    FOUND => caret_found(mut s, std.hot.box_into_inner<Found>(Mac.delivered()))
-                    PASTE => paste_when_ready(mut s, Mac.delivered())
-                    REOPEN => reopen(std.hot.box_into_inner<Leaving>(Mac.delivered()))
-                    REFUSED => command_refused(std.hot.box_into_inner<Command>(Mac.delivered()))
+                    EXPAND => expand(mut s, std.hot.box_into_inner<Expansion>(s.value))
+                    USED => add_use(std.hot.box_into_inner<str>(s.value), 1)
+                    NAMED => name_changed(mut s, std.hot.box_into_inner<Name>(s.value))
+                    FOUND => caret_found(mut s, std.hot.box_into_inner<Found>(s.value))
+                    PASTE => paste_when_ready(mut s, s.value)
+                    REOPEN => reopen(std.hot.box_into_inner<Leaving>(s.value))
+                    REFUSED => command_refused(std.hot.box_into_inner<Command>(s.value))
                     69 | 76 => {
                         if event == 69 || s.mode == 1 { unlock_history(mut s.history) }
                     }
-                    MOUSE => follow_drag(mut s.windows, unpack_mouse(Mac.delivered()), s.visible)
-                    FIT_AGAIN => { if Mac.delivered() == s.windows.turn { let _moved = fit_window(mut s.windows); note(room, s) } }
+                    MOUSE => follow_drag(mut s.windows, unpack_mouse(s.value), s.visible)
+                    FIT_AGAIN => { if s.value == s.windows.turn { let _moved = fit_window(mut s.windows); note(room, s) } }
                     78 => { toggle_windows(mut s.windows); note(room, s) }
-                    RECORDED => { if record_shortcut(mut s.shortcuts, Mac.delivered()) { shortcuts_changed(mut s) } }
-                    RESET => { if choose_shortcut(mut s.shortcuts, Mac.delivered(), standard_shortcut(Mac.delivered())) { shortcuts_changed(mut s) } }
-                    TRY_AGAIN => { if retry_shortcuts(mut s.shortcuts) { shortcuts_changed(mut s) } }
+                    HANDLED => handle(mut s, std.hot.box_into_inner<Handled>(s.value))
+                    FILTERED => filter_list(mut s.prefs, s.snippets)
+                    CLOSING => close_settings(mut s)
+                    FOCUSED => settings_focused(mut s)
+                    BLURRED => stop_recording(mut s)
+                    RESET => new_shortcut(mut s, s.value, standard_shortcut(s.value))
+                    TRY_AGAIN => { if s.prefs.recording is .None && retry_shortcuts(mut s.shortcuts) { shortcuts_changed(mut s) } }
                     13 => {
                         sync_windows(mut s.windows)
                         note(room, s)
-                        if retry_shortcuts(mut s.shortcuts) { shortcuts_changed(mut s) }
+                        if s.prefs.recording is .None && retry_shortcuts(mut s.shortcuts) { shortcuts_changed(mut s) }
                         let items = read_snippets(path) ?? []
                         let changed = std.json.encode(s.snippets) != std.json.encode(items)
-                        let refresh = changed && s.prefs.page == 37 && !s.prefs.editing && Mac.count("preferencesOpen") > 0
+                        let refresh = changed && s.prefs.page == 37 && !s.prefs.editing && settings_open(s.prefs)
                         s.snippets = items
-                        if refresh { preference_page(s) }
+                        if refresh { preference_page(mut s) }
                         watch_keys(room, s.snippets)
                         // Whoever is looking at the page about this access sees it change.
-                        if Mac.trusted() != s.trusted && Mac.count("preferencesOpen") > 0 && (s.prefs.page == 38 || (s.prefs.page == 37 && !s.prefs.editing)) { Mac.deliver(53, 0) }
+                        if Mac.trusted() != s.trusted && settings_open(s.prefs) && (s.prefs.page == 38 || (s.prefs.page == 37 && !s.prefs.editing)) { deliver(53, 0) }
                         s.trusted = Mac.trusted()
                         if s.visible && s.mode == 2 { update(mut s, true) }
                         if changed && !s.picker.rows.is_empty() { refresh_menu(mut s) }

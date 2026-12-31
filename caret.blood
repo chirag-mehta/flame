@@ -149,7 +149,7 @@ pub fn on_find_caret(box: u64) needs { Mac } {
     let lent = Mac.open_pool()
     let (spot, _role) = find_caret(look.app)
     Mac.close_pool(lent)
-    Mac.deliver(FOUND, std.hot.box_new_shared(Found { spot: spot, visit: look.visit }))
+    deliver(FOUND, std.hot.box_new_shared(Found { spot: spot, visit: look.visit }))
 }
 
 priv const MENU_WIDTH: f64 = 320.0

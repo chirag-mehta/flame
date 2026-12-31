@@ -1,58 +1,53 @@
 namespace flame
 
-priv struct Preferences {
-    page: u64 = 36
-    original: Snippet = Snippet { key: "", text: "" }
-    editing: bool = false
+priv fn tab(mut p: Preferences, event: u64, name: str, x: u64, width: u64) needs { Mac } {
+    widget(mut p, if event == p.page { "tab selected" } else { "tab" }, event, name, x, 40, width, 36)
 }
 
-priv fn tab(event: u64, page: u64, name: str, x: u64, width: u64) needs { Mac } {
-    Mac.widget(if event == page { "tab selected" } else { "tab" }, event, name, x, 40, width, 36)
-}
-
-priv fn spotlight_setup(k: Shortcuts) needs { Mac } {
-    Mac.widget("mark", 0, "", 191, 30, 58, 58)
+priv fn spotlight_setup(mut p: Preferences, k: Shortcuts) needs { Mac } {
+    widget(mut p, "mark", 0, "", 191, 30, 58, 58)
     if k.spotlight {
-        Mac.widget("hero", 0, "Spotlight is using ⌘Space", 16, 104, 408, 30)
-        Mac.widget("hint", 0, "Turn off “Show Spotlight search” to switch to Flame.", 16, 141, 408, 20)
-        Mac.widget("primary", 43, "Open Keyboard Settings", 110, 182, 220, 40)
+        widget(mut p, "hero", 0, "Spotlight is using ⌘Space", 16, 104, 408, 30)
+        widget(mut p, "hint", 0, "Turn off “Show Spotlight search” to switch to Flame.", 16, 141, 408, 20)
+        widget(mut p, "primary", 43, "Open Keyboard Settings", 110, 182, 220, 40)
         let alternate = if k.keys[0] != 0 { "Use ${shortcut_name(k.now[0])} for now" } else { "Open Flame" }
-        Mac.widget("quiet", 73, alternate, 98, 229, 244, 30)
+        widget(mut p, "quiet", 73, alternate, 98, 229, 244, 30)
     } else if k.waiting[0] || k.keys[0] == 0 {
-        Mac.widget("hero", 0, "⌘Space is still in use", 16, 112, 408, 32)
-        Mac.widget("primary", 36, "Choose a shortcut", 110, 183, 220, 40)
+        widget(mut p, "hero", 0, "⌘Space is still in use", 16, 112, 408, 32)
+        widget(mut p, "primary", 36, "Choose a shortcut", 110, 183, 220, 40)
     } else {
-        Mac.widget("hero", 0, "Press ⌘Space", 16, 110, 408, 32)
-        Mac.widget("hint", 0, "Flame is ready.", 16, 148, 408, 20)
-        Mac.widget("quiet", 73, "Open Flame", 110, 190, 220, 36)
+        widget(mut p, "hero", 0, "Press ⌘Space", 16, 110, 408, 32)
+        widget(mut p, "hint", 0, "Flame is ready.", 16, 148, 408, 20)
+        widget(mut p, "quiet", 73, "Open Flame", 110, 190, 220, 36)
     }
-    Mac.widget("ready", 0, "", 0, 0, 0, 0)
+    show_settings(p)
 }
 
-priv fn preference_page(s: State) needs { Mac } {
-    let p = s.prefs
-    let height: u64 = match p.page { 72 => 290, 36 => if s.shortcuts.spotlight { 458 } else { 368 }, 38 => 376, _ => 500 }
-    Mac.preferences(p.page, height, p.editing)
-    if p.page == 72 { spotlight_setup(s.shortcuts); return }
-    Mac.widget("mark", 0, "", 30, 42, 32, 32)
-    if p.editing { editor_page(p.original) }
+priv fn preference_page(mut s: State) needs { Mac } {
+    let height: u64 = match s.prefs.page { 72 => 290, 36 => if s.shortcuts.spotlight { 458 } else { 368 }, 38 => 376, _ => 500 }
+    settings_window(mut s.prefs, height)
+    if s.prefs.page == 72 { spotlight_setup(mut s.prefs, s.shortcuts); return }
+    widget(mut s.prefs, "mark", 0, "", 30, 42, 32, 32)
+    if s.prefs.editing { editor_page(mut s.prefs) }
     else {
-        tab(36, p.page, "General", 74, 100)
-        tab(37, p.page, "Snippets", 184, 106)
-        tab(38, p.page, "Access", 300, 90)
-        if p.page == 36 { general_page(s.shortcuts) }
-        else if p.page == 38 { access_page() }
-        else { snippets_page(s.snippets) }
+        tab(mut s.prefs, 36, "General", 74, 100)
+        tab(mut s.prefs, 37, "Snippets", 184, 106)
+        tab(mut s.prefs, 38, "Access", 300, 90)
+        match s.prefs.page {
+            36 => general_page(mut s.prefs, s.shortcuts)
+            38 => access_page(mut s.prefs)
+            _ => snippets_page(mut s.prefs, s.snippets)
+        }
     }
-    Mac.widget("ready", 0, "", 0, 0, 0, 0)
+    show_settings(s.prefs)
 }
 
-priv fn shortcut_row(k: Shortcuts, slot: u64, title: str, y: u64) needs { Mac } {
+priv fn shortcut_row(mut p: Preferences, k: Shortcuts, slot: u64, title: str, y: u64) needs { Mac } {
     let pending = k.waiting[slot] && k.keys[slot] != 0
-    Mac.widget("title", 0, title, 32, y + (if pending { 14 } else { 28 }), 250, 22)
-    if pending { Mac.widget("body", 0, "Temporary shortcut", 32, y + 39, 250, 20) }
-    if !pending { Mac.widget("reset", 41 + slot, "Reset", 288, y + 22, 72, 32) }
-    Mac.widget("shortcut", 39 + slot, shortcut_name(k.now[slot]), 364, y + 15, 284, 48)
+    widget(mut p, "title", 0, title, 32, y + (if pending { 14 } else { 28 }), 250, 22)
+    if pending { widget(mut p, "body", 0, "Temporary shortcut", 32, y + 39, 250, 20) }
+    if !pending { widget(mut p, if same_shortcut(k.now[slot], standard_shortcut(slot)) { "reset hidden" } else { "reset" }, 41 + slot, "Reset", 288, y + 22, 72, 32) }
+    shortcut_button(p, k, slot, Rect { x: 364.0, y: y.to_f64() + 15.0, w: 284.0, h: 48.0 })
 }
 
 // Off can be your choice in Flame or in System Settings. Only the second needs explaining, because Flame can't undo it.
@@ -65,76 +60,77 @@ test "only a login setting that Flame cannot change is explained" {
     assert !login_note(2).is_empty()
 }
 
-priv fn login_row(y: u64) needs { Mac } {
+priv fn login_row(mut p: Preferences, y: u64) needs { Mac } {
     let state = login_state()
     let note = login_note(state)
-    Mac.widget("title", 0, "Open at login", 32, y + (if note.is_empty() { 28 } else { 14 }), 250, 22)
-    if !note.is_empty() { Mac.widget("body", 0, note, 32, y + 39, 400, 20) }
-    Mac.widget(if state == 1 { "switch on" } else { "switch" }, 79, "Open at login", 548, y + 15, 100, 48)
+    widget(mut p, "title", 0, "Open at login", 32, y + (if note.is_empty() { 28 } else { 14 }), 250, 22)
+    if !note.is_empty() { widget(mut p, "body", 0, note, 32, y + 39, 400, 20) }
+    widget(mut p, if state == 1 { "switch on" } else { "switch" }, 79, "Open at login", 548, y + 15, 100, 48)
 }
 
-priv fn general_page(k: Shortcuts) needs { Mac } {
-    Mac.widget("aside", 0, "Flame ${version()}", 448, 50, 200, 20)
+priv fn general_page(mut p: Preferences, k: Shortcuts) needs { Mac } {
+    widget(mut p, "aside", 0, "Flame ${version()}", 448, 50, 200, 20)
     let start: u64 = if k.spotlight { 180 } else { 90 }
     if k.spotlight {
-        Mac.widget("title", 0, "Spotlight is using ⌘Space", 32, 98, 408, 22)
-        Mac.widget("body", 0, "Turn off “Show Spotlight search” to switch to Flame.", 32, 125, 408, 22)
-        Mac.widget("primary", 43, "Spotlight Shortcuts…", 463, 106, 185, 36)
-        Mac.widget("rule", 0, "", 32, 171, 616, 1)
+        widget(mut p, "title", 0, "Spotlight is using ⌘Space", 32, 98, 408, 22)
+        widget(mut p, "body", 0, "Turn off “Show Spotlight search” to switch to Flame.", 32, 125, 408, 22)
+        widget(mut p, "primary", 43, "Spotlight Shortcuts…", 463, 106, 185, 36)
+        widget(mut p, "rule", 0, "", 32, 171, 616, 1)
     }
-    shortcut_row(k, 0, "Open Flame", start)
-    Mac.widget("rule", 0, "", 32, start + 78, 616, 1)
-    shortcut_row(k, 1, "Clipboard history", start + 79)
-    Mac.widget("rule", 0, "", 32, start + 157, 616, 1)
-    login_row(start + 158)
-    Mac.widget("message", 0, shortcut_note(k), 32, start + 236, 616, 32)
+    shortcut_row(mut p, k, 0, "Open Flame", start)
+    widget(mut p, "rule", 0, "", 32, start + 78, 616, 1)
+    shortcut_row(mut p, k, 1, "Clipboard history", start + 79)
+    widget(mut p, "rule", 0, "", 32, start + 157, 616, 1)
+    login_row(mut p, start + 158)
+    widget(mut p, "message", 0, shortcut_note(k), 32, start + 236, 616, 32)
 }
 
-priv fn access_page() needs { Mac } {
+priv fn access_page(mut p: Preferences) needs { Mac } {
     let trusted = Mac.trusted()
-    Mac.widget("title", 0, "Paste, snippets and emoji", 32, 112, 424, 22)
-    Mac.widget("body", 0, if trusted { "Accessibility is on" } else { "Accessibility is off" }, 32, 138, 424, 22)
-    Mac.widget(if trusted { "button" } else { "primary" }, 45, if trusted { "Manage…" } else { "Enable…" }, 488, 117, 160, 36)
-    Mac.widget("rule", 0, "", 32, 184, 616, 1)
-    Mac.widget("title", 0, "Search folders", 32, 207, 424, 22)
-    Mac.widget("body", 0, "Include files Spotlight misses.", 32, 233, 424, 22)
-    Mac.widget("button", 29, "Add Folder…", 488, 212, 160, 36)
-    Mac.widget("rule", 0, "", 32, 279, 616, 1)
-    Mac.widget("title", 0, "Full Disk Access", 32, 302, 424, 22)
-    Mac.widget("body", 0, "Optional. Includes protected data like Mail and Messages.", 32, 328, 440, 22)
-    Mac.widget("button", 44, "Open Settings…", 488, 307, 160, 36)
+    widget(mut p, "title", 0, "Paste, snippets and emoji", 32, 112, 424, 22)
+    widget(mut p, "body", 0, if trusted { "Accessibility is on" } else { "Accessibility is off" }, 32, 138, 424, 22)
+    widget(mut p, if trusted { "button" } else { "primary" }, 45, if trusted { "Manage…" } else { "Enable…" }, 488, 117, 160, 36)
+    widget(mut p, "rule", 0, "", 32, 184, 616, 1)
+    widget(mut p, "title", 0, "Search folders", 32, 207, 424, 22)
+    widget(mut p, "body", 0, "Include files Spotlight misses.", 32, 233, 424, 22)
+    widget(mut p, "button", 29, "Add Folder…", 488, 212, 160, 36)
+    widget(mut p, "rule", 0, "", 32, 279, 616, 1)
+    widget(mut p, "title", 0, "Full Disk Access", 32, 302, 424, 22)
+    widget(mut p, "body", 0, "Optional. Includes protected data like Mail and Messages.", 32, 328, 440, 22)
+    widget(mut p, "button", 44, "Open Settings…", 488, 307, 160, 36)
 }
 
-priv fn snippets_page(snippets: Vec<Snippet>) needs { Mac } {
+priv fn snippets_page(mut p: Preferences, snippets: Vec<Snippet>) needs { Mac } {
     if snippets.is_empty() {
-        Mac.widget("key", 0, ":email", 236, 176, 0, 0)
-        Mac.widget("icon", 0, "arrow.right", 304, 179, 16, 16)
-        Mac.widget("body", 0, "sam@example.org", 334, 179, 140, 20)
-        Mac.widget("primary", 48, "New Snippet", 274, 238, 132, 34)
+        widget(mut p, "key", 0, ":email", 236, 176, 0, 0)
+        widget(mut p, "icon", 0, "arrow.right", 304, 179, 16, 16)
+        widget(mut p, "body", 0, "sam@example.org", 334, 179, 140, 20)
+        widget(mut p, "primary", 48, "New Snippet", 274, 238, 132, 34)
     } else {
-        Mac.widget("primary", 48, "New Snippet", 516, 41, 132, 34)
-        Mac.widget("list", 52, std.json.encode(snippets), 32, 96, 616, 334)
+        widget(mut p, "primary", 48, "New Snippet", 516, 41, 132, 34)
+        snippet_list(mut p, snippets, Rect { x: 32.0, y: 96.0, w: 616.0, h: 334.0 })
     }
     if snippets.is_empty() { return }
     if !Mac.trusted() {
-        Mac.widget("message", 0, "Auto-expansion is off", 32, 452, 460, 20)
-        Mac.widget("button", 45, "Enable…", 534, 444, 114, 34)
+        widget(mut p, "message", 0, "Auto-expansion is off", 32, 452, 460, 20)
+        widget(mut p, "button", 45, "Enable…", 534, 444, 114, 34)
     } else {
-        Mac.widget("message", 0, "", 32, 452, 616, 20)
+        widget(mut p, "message", 0, "", 32, 452, 616, 20)
     }
 }
 
-priv fn editor_page(original: Snippet) needs { Mac } {
+priv fn editor_page(mut p: Preferences) needs { Mac } {
+    let original = p.original.clone()
     let adding = original.key.is_empty()
-    Mac.widget("heading", 0, if adding { "New snippet" } else { "Edit snippet" }, 74, 43, 400, 30)
-    Mac.widget("caption", 0, "When you type", 32, 100, 616, 20)
-    Mac.widget("trigger", 0, original.key, 32, 125, 616, 42)
-    Mac.widget("caption", 0, "Flame inserts", 32, 186, 616, 20)
-    Mac.widget("text", 0, original.text, 32, 211, 616, 178)
-    Mac.widget("message", 0, "", 32, 399, 616, 34)
-    if !adding { Mac.widget("delete", 51, "Delete…", 32, 442, 100, 34) }
-    Mac.widget("button", 50, "Cancel", 432, 442, 100, 34)
-    Mac.widget("primary", 49, "Save", 540, 442, 108, 34)
+    widget(mut p, "heading", 0, if adding { "New snippet" } else { "Edit snippet" }, 74, 43, 400, 30)
+    widget(mut p, "caption", 0, "When you type", 32, 100, 616, 20)
+    widget(mut p, "trigger", 0, original.key, 32, 125, 616, 42)
+    widget(mut p, "caption", 0, "Flame inserts", 32, 186, 616, 20)
+    widget(mut p, "text", 0, original.text, 32, 211, 616, 178)
+    widget(mut p, "message", 0, "", 32, 399, 616, 34)
+    if !adding { widget(mut p, "delete", 51, "Delete…", 32, 442, 100, 34) }
+    widget(mut p, "button", 50, "Cancel", 432, 442, 100, 34)
+    widget(mut p, "primary", 49, "Save", 540, 442, 108, 34)
 }
 
 priv fn find_snippet(snippets: Vec<Snippet>, key: str) -> Snippet {
@@ -151,31 +147,26 @@ test "a snippet that is gone can be neither edited nor deleted" {
 }
 
 priv fn shortcuts_changed(mut s: State) needs { Mac } {
-    if Mac.count("preferencesOpen") > 0 && !s.prefs.editing && (s.prefs.page == 36 || s.prefs.page == 72) { preference_page(s) }
+    if settings_open(s.prefs) && !s.prefs.editing && (s.prefs.page == 36 || s.prefs.page == 72) { preference_page(mut s) }
     if s.visible { draw(mut s) }
 }
 
 priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.sys.Fs } {
-    let launched = s.visible && event != 53 && event != 54
+    let launched = s.visible && event != 53
     if launched { hide(mut s) }
-    if (launched && s.prefs.editing) || (event == 35 && Mac.count("preferencesOpen") > 0) {
-        let _shown = Mac.run("Show Settings", "")
+    if (launched && s.prefs.editing) || (event == 35 && settings_open(s.prefs)) {
+        front_settings(s.prefs)
         return
     }
-    if event == 54 {
-        if s.prefs.page == 72 { s.prefs.page = 36 }
-        s.prefs.editing = false
-        s.prefs.original = Snippet { key: "", text: "" }
-        return
-    } else if event == 53 {
-        if s.prefs.editing || Mac.count("preferencesOpen") == 0 { return }
+    if event == 53 {
+        if s.prefs.editing || !settings_open(s.prefs) { return }
     } else if event == 72 || (event >= 36 && event <= 38) {
         s.prefs.page = event
     } else if event == 48 || event == 52 {
         s.prefs.page = 37
         s.prefs.original = Snippet { key: "", text: "" }
         if event == 52 {
-            s.prefs.original = find_snippet(s.snippets, read("pickedSnippet", 0))
+            s.prefs.original = find_snippet(s.snippets, s.prefs.picked)
             if s.prefs.original.key.is_empty() { return }
         }
         s.prefs.editing = true
@@ -184,26 +175,21 @@ priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.s
         if event == 51 {
             if !s.prefs.editing {
                 s.prefs.page = 37
-                s.prefs.original = find_snippet(s.snippets, read("pickedSnippet", 0))
+                s.prefs.original = find_snippet(s.snippets, s.prefs.picked)
                 if launched {
-                    preference_page(s)
-                    let _front = Mac.run("Show Settings", "")
+                    preference_page(mut s)
+                    front_settings(s.prefs)
                 }
             }
             let name = s.prefs.original.key.clone()
-            if name.is_empty() || !Mac.confirm("Delete $name?", "Typing it will no longer insert anything.", "Delete") { return }
+            if name.is_empty() || !confirm(s.prefs, "Delete $name?", "Typing it will no longer insert anything.", "Delete") { return }
         }
-        let key = if event == 51 { s.prefs.original.key.clone() } else { read("trigger", 0) }
+        let key = if event == 51 { s.prefs.original.key.clone() } else { said(.Some(Mac.words_in(s.prefs.trigger ?? return))) }
         let text: Option<str> = .None
-        if event == 49 {
-            let n = Mac.count("replacement")
-            let buf = Vec.filled<u8>(n, 0)
-            let written = Mac.read("replacement", 0, mut buf.items.slice_mut(0, n))
-            text = .Some(std.bytes.to_str(buf.view_of()[0..written]) ?? "")
-        }
+        if event == 49 { text = .Some(said(.Some(Mac.text_in(s.prefs.text ?? return)))) }
         let error = save_editor(dir, s.prefs.original, key, text) ?? "Couldn’t save. Check the snippets file and try again."
         if !error.is_empty() {
-            let _reported = Mac.run("Editor Error", error)
+            tell(s.prefs, error, true)
             return
         }
         s.snippets = read_snippets("$dir/snippets.json") ?? []
@@ -217,6 +203,6 @@ priv fn preferences_event(mut s: State, event: u64, dir: str) needs { Mac, std.s
         s.prefs.editing = false
         s.prefs.original = Snippet { key: "", text: "" }
     }
-    preference_page(s)
-    if launched { let _front = Mac.run("Show Settings", "") }
+    preference_page(mut s)
+    if launched { front_settings(s.prefs) }
 }

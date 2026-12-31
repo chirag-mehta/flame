@@ -86,7 +86,7 @@ Flame first tried to read the text around the caret through Accessibility. Edito
 
 ### Settings and native controls
 
-[preferences.blood](preferences.blood) owns the pages, layout, editor state and save flow. The same [snippet store](snippets.blood) handles CLI and UI edits under a lock. Tests provide an in-memory filesystem to reproduce a stale edit without touching real snippets. [AppKit](Mac/Preferences.h) supplies standard controls, text editing, focus and permission links. [shortcuts.blood](shortcuts.blood) holds a new shortcut before it lets go of the old one, and [windows.blood](windows.blood) moves windows, both by calling macOS directly. The settings window still catches the keys you record.
+[preferences.blood](preferences.blood) owns the pages, layout, editor state and save flow. The same [snippet store](snippets.blood) handles CLI and UI edits under a lock. Tests provide an in-memory filesystem to reproduce a stale edit without touching real snippets. [prefs.blood](prefs.blood) makes the window from AppKit's standard controls, which bring text editing, focus and undo with them. [events.blood](events.blood) lets it look at each key before AppKit does, so it can record a shortcut. [shortcuts.blood](shortcuts.blood) holds a new shortcut before it lets go of the old one, and [windows.blood](windows.blood) moves windows, both by calling macOS directly.
 
 ### Search and indexing
 

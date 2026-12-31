@@ -1,0 +1,646 @@
+namespace flame
+
+// The Settings window. preferences.blood says what is on each page and what a change does. This puts it on screen.
+
+priv struct Preferences {
+    page: u64 = 36
+    original: Snippet = Snippet { key: "", text: "" }
+    editing: bool = false
+    picked: str = "" // The trigger to edit or delete.
+    recording: Option<u64> = .None // Which shortcut waits for new keys.
+    window: Option<Thing> = .None // It lasts, but what is in it is made again for every page.
+    trigger: Option<Thing> = .None
+    text: Option<Thing> = .None
+    message: Option<Thing> = .None
+    list: Option<Thing> = .None
+    filter: Option<Thing> = .None
+    matches: Vec<(Thing, str)> = [] // Each row the filter leaves, and its trigger.
+    cursor: u64 = 0
+    refresh: bool = false // When you come back from System Settings.
+}
+
+// A button, with the trigger of the snippet it is for.
+priv struct Handled { tag: u64, key: str }
+
+priv const HANDLED: u64 = 160
+priv const FILTERED: u64 = 161
+priv const CLOSING: u64 = 162
+priv const FOCUSED: u64 = 163
+priv const BLURRED: u64 = 164
+
+priv fn settings_ear() -> Thing needs { Mac } {
+    listener(own_class(c"FlameSettingsEar", c"NSObject", [(Mac.selector(c"handle:"), Mac.handle_hearer().raw(), c"v@:@"), (Mac.selector(c"filterList:"), Mac.filter_hearer().raw(), c"v@:@")
+        (Mac.selector(c"windowShouldClose:"), Mac.close_hearer().raw(), c"B@:@"), (Mac.selector(c"windowDidBecomeKey:"), Mac.focus_hearer().raw(), c"v@:@")
+        (Mac.selector(c"windowDidResignKey:"), Mac.blur_hearer().raw(), c"v@:@")]))
+}
+
+@c_fn("flame_handle")
+pub fn on_handle(me: Thing, name: u64, sender: Thing) needs { Mac } {
+    deliver(HANDLED, std.hot.box_new_shared(Handled { tag: Mac.tag(sender).to_u64(), key: said(Mac.name_of(sender)) }))
+}
+
+@c_fn("flame_filter")
+pub fn on_filter(me: Thing, name: u64, sender: Thing) needs { Mac } { deliver(FILTERED, 0) }
+
+// The main loop closes it, once it has asked about your changes.
+@c_fn("flame_closing")
+pub fn on_closing(me: Thing, name: u64, window: Thing) -> bool needs { Mac } { deliver(CLOSING, 0); false }
+
+@c_fn("flame_settings_focus")
+pub fn on_settings_focus(me: Thing, name: u64, note: Thing) needs { Mac } { deliver(FOCUSED, 0) }
+
+@c_fn("flame_settings_blur")
+pub fn on_settings_blur(me: Thing, name: u64, note: Thing) needs { Mac } { deliver(BLURRED, 0) }
+
+priv fn settings_open(p: Preferences) -> bool needs { Mac } { if p.window is .Some(window) { Mac.is_showing(window) } else { false } }
+
+priv fn front_settings(p: Preferences) needs { Mac } {
+    let window = p.window ?? return
+    Mac.come_forward(the_app(), true)
+    Mac.restore(window, .None)
+    Mac.make_key(window, .None)
+}
+
+priv fn page_view(p: Preferences) -> Option<Thing> needs { Mac } { Mac.content(p.window ?? return .None) }
+
+priv fn tell(p: Preferences, text: str, problem: bool) needs { Mac } {
+    let label = p.message ?? return
+    Mac.set_words(label, ns(text))
+    Mac.set_ink(label, if problem { ember() } else { ash() })
+    if p.window is .Some(window) { speak(window, text) }
+}
+
+// A shortcut, drawn as keys. While it waits for new ones, it shows the modifiers you hold.
+priv fn keycaps_class() -> Thing needs { Mac } {
+    own_class(c"FlameKeycaps", c"NSButton", [(Mac.selector(c"isFlipped"), Mac.yes().raw(), c"B@:"), (Mac.selector(c"wantsUpdateLayer"), Mac.no().raw(), c"B@:")
+        (Mac.selector(c"focusRingMaskBounds"), Mac.ring_bounds().raw(), c"{CGRect={CGPoint=dd}{CGSize=dd}}@:"), (Mac.selector(c"drawFocusRingMask"), Mac.ring_drawer().raw(), c"v@:")
+        (Mac.selector(c"drawRect:"), Mac.keycaps_drawer().raw(), DRAWS)])
+}
+
+@c_fn("flame_ring_bounds")
+pub fn on_ring_bounds(me: Thing, name: u64) -> Rect needs { Mac } { Mac.bounds(me) }
+
+@c_fn("flame_draw_ring")
+pub fn on_draw_ring(me: Thing, name: u64) needs { Mac } { Mac.fill_path(Mac.rounded_path(Mac.paths(), Mac.bounds(me), 9.0, 9.0)) }
+
+// `state` is "live" while it waits for new keys and "broken" when another app has them.
+priv fn show_keys(caps: Thing, keys: str, state: str) needs { Mac } {
+    pin(caps, c"keys", .Some(ns(keys)))
+    pin(caps, c"state", .Some(ns(state)))
+    Mac.set_spoken(caps, ns("${if Mac.tag(caps) == 39 { "Change Flame shortcut" } else { "Change clipboard shortcut" }}, $keys"))
+    Mac.redraw(caps, true)
+}
+
+// The modifiers one by one, then the rest as one key.
+priv fn keycaps(keys: str, live: bool) -> Vec<str> {
+    let caps: Vec<str> = []
+    let rest = keys.clone()
+    for mark in ["⌃", "⌥", "⇧", "⌘"] {
+        if rest.starts_with(mark) { caps.push(mark.clone()); rest = rest[mark.len..].clone() }
+    }
+    if live { caps.push(if caps.is_empty() { "Press new keys" } else { "…" }) } else if !rest.is_empty() { caps.push(rest) }
+    caps
+}
+
+test "a shortcut splits into its keys" {
+    assert keycaps("⌥⌘C", false) == ["⌥", "⌘", "C"] && keycaps("⌘Space", false) == ["⌘", "Space"]
+    assert keycaps("⌃⇧", true) == ["⌃", "⇧", "…"] && keycaps("", true) == ["Press new keys"]
+}
+
+@c_fn("flame_draw_keycaps")
+pub fn on_draw_keycaps(me: Thing, name: u64, move dirty: Rect) needs { Mac } {
+    let state = pinned(me, c"state")
+    let live = state == "live"
+    let area = Mac.bounds(me)
+    let edge = area.w - 1.0
+    let height = area.h - 4.0
+    let caps = keycaps(pinned(me, c"keys"), live)
+    for back in 0..caps.len() {
+        let i = caps.len() - 1 - back
+        let waiting = live && back == 0
+        let letters = lettering(font(if waiting { 14.0 } else { 17.0 }, MEDIUM), if waiting || state == "broken" { ember() } else { cream() }, paragraph(1, 0))
+        let text = ns(caps[i])
+        let size = Mac.extent_of(text, letters)
+        let width = std.f64.max(height, size.x.ceil() + 28.0)
+        let face = Rect { x: edge - width, y: 1.0, w: width, h: height }
+        if waiting {
+            let outline = Mac.rounded_path(Mac.paths(), Rect { x: face.x + 0.75, y: face.y + 0.75, w: face.w - 1.5, h: face.h - 1.5 }, 9.0, 9.0)
+            Mac.set_line(outline, 1.5)
+            Mac.draw_with(caret_red())
+            Mac.draw_path(outline)
+        } else {
+            Mac.fill_with(soot())
+            Mac.fill_path(Mac.rounded_path(Mac.paths(), Rect { y: face.y + 2.5, ..face }, 9.0, 9.0))
+            Mac.fill_with(if Mac.is_pressed(me) { plate() } else { rgb(58.0, 49.0, 45.0) })
+            Mac.fill_path(Mac.rounded_path(Mac.paths(), face, 9.0, 9.0))
+        }
+        Mac.write_text(text, Rect { y: face.y + ((height - size.y) / 2.0).floor(), h: size.y, ..face }, letters)
+        edge -= width + 6.0
+    }
+}
+
+priv fn finish_recording(mut s: State, problem: str) needs { Mac } {
+    s.prefs.recording = .None
+    let page = page_view(s.prefs) ?? return
+    for slot in 0..2 {
+        let k = s.shortcuts.now[slot]
+        if Mac.view_tagged(page, 39 + slot.to_i64()) is .Some(caps) { show_keys(caps, shortcut_name(k), if s.shortcuts.keys[slot] == 0 { "broken" } else { "" }) }
+        if Mac.view_tagged(page, 41 + slot.to_i64()) is .Some(reset) { Mac.set_hidden(reset, same_shortcut(k, standard_shortcut(slot))) }
+    }
+    tell(s.prefs, if problem.is_empty() { shortcut_note(s.shortcuts) } else { problem }, true)
+}
+
+priv fn stop_recording(mut s: State) needs { Mac } { if s.prefs.recording is .Some(_) { finish_recording(mut s, "") } }
+
+priv fn text_label(parent: Thing, text: str, place: Rect, size: f64, weight: f64, colour: Thing) -> Thing needs { Mac } {
+    let label = Mac.label_with(Mac.fields(), ns(text))
+    Mac.set_font(label, font(size, weight))
+    Mac.set_ink(label, colour)
+    Mac.set_view_place(label, place)
+    Mac.set_cut(label, 4)
+    Mac.add_view(parent, label)
+    label
+}
+
+priv fn push_button(parent: Thing, title: str, place: Rect, tag: u64) -> Thing needs { Mac } {
+    let button = Mac.button_with(Mac.buttons(), ns(title), .Some(settings_ear()), Mac.selector(c"handle:"))
+    Mac.set_tag(button, tag.to_i64())
+    Mac.set_view_place(button, place)
+    Mac.add_view(parent, button)
+    button
+}
+
+// Asks if what you typed would be lost.
+priv fn can_discard(p: Preferences) -> bool needs { Mac } {
+    let trigger = p.trigger ?? return true
+    let text = p.text ?? return true
+    if said(.Some(Mac.words_in(trigger))) == p.original.key && said(.Some(Mac.text_in(text))) == p.original.text { return true }
+    let alert = Mac.lend(Mac.new(Mac.alerts()))
+    Mac.set_message(alert, ns("Discard your changes?"))
+    let _keep = Mac.add_button(alert, ns("Keep Editing"))
+    Mac.set_destructive(Mac.add_button(alert, ns("Discard")), true)
+    Mac.run_alert(alert) == 1001
+}
+
+priv fn confirm(p: Preferences, question: str, detail: str, action: str) -> bool needs { Mac } {
+    let window = p.window ?? return false
+    let alert = Mac.lend(Mac.new(Mac.alerts()))
+    Mac.set_message(alert, ns(question))
+    Mac.set_detail(alert, ns(detail))
+    let go = Mac.add_button(alert, ns(action))
+    Mac.set_destructive(go, true)
+    let _cancel = Mac.add_button(alert, ns("Cancel"))
+    let answered = block(Mac.sheet_answer().raw())
+    Mac.show_sheet(alert, window, answered)
+    Mac.let_go(answered)
+    Mac.set_item_key(go, ns("\r")) // Opening the sheet leaves a destructive button without a key.
+    Mac.run_modal(the_app(), Mac.alert_window(alert)) == 1000
+}
+
+// The sheet can close outside an event, and the loop that waits for it only notices at the next one.
+@c_fn("flame_sheet_answer")
+pub fn on_sheet_answer(block: u64, answer: i64) needs { Mac } {
+    Mac.stop_modal(the_app(), answer)
+    nudge()
+}
+
+priv fn forget_page(mut p: Preferences) {
+    p.recording = .None
+    p.trigger = .None
+    p.text = .None
+    p.message = .None
+    p.list = .None
+    p.filter = .None
+    p.matches = []
+    p.cursor = 0
+}
+
+priv fn settings_window(mut p: Preferences, height: u64) needs { Mac } {
+    let frame = Rect { x: 0.0, y: 0.0, w: if p.page == 72 { 440.0 } else { 680.0 }, h: height.to_f64() }
+    let window = p.window ?? {
+        // A title bar with a close and a minimise button, and the page under all of it.
+        let made = Mac.window_at(Mac.alloc(Mac.window_class()), frame, 1 | 2 | 4 | 1 << 15, 2, false)
+        Mac.show_title(made, 1)
+        Mac.set_clear_bar(made, true)
+        Mac.set_gone_when_closed(made, false)
+        Mac.set_look(made, Mac.look_named(Mac.looks(), constant(c"NSAppearanceNameDarkAqua")))
+        Mac.set_back(made, coal())
+        Mac.set_delegate(made, .Some(settings_ear()))
+        Mac.centre(made)
+        made
+    }
+    p.window = .Some(window)
+    let last = Mac.place_on_screen(window)
+    if last.w != frame.w || last.h != frame.h { // Its top stays where it is.
+        let next = Rect { x: last.x + last.w / 2.0 - frame.w / 2.0, y: last.y + last.h - frame.h, ..frame }
+        Mac.set_place(window, Mac.kept_on(window, next, Mac.screen_of(window)), false)
+    }
+    Mac.set_title(window, ns(if p.editing { "Flame Snippet" } else { "Flame Settings" }))
+    forget_page(mut p)
+    Mac.set_content(window, new_canvas(frame))
+}
+
+priv fn close_settings(mut s: State) needs { Mac } {
+    let window = s.prefs.window ?? return
+    if !can_discard(s.prefs) { return }
+    Mac.shut(window)
+    forget_page(mut s.prefs)
+    Mac.set_content(window, new_canvas(NO_PLACE))
+    if s.prefs.page == 72 { s.prefs.page = 36 }
+    s.prefs.editing = false
+    s.prefs.original = Snippet { key: "", text: "" }
+}
+
+priv fn trigger_box(mut p: Preferences, parent: Thing, text: str, place: Rect) needs { Mac } {
+    let well = new_canvas(place)
+    round_off(well, plate(), 10.0)
+    let field = Mac.lend(Mac.new(Mac.fields()))
+    Mac.set_font(field, Mac.code_font(Mac.fonts(), 16.0, MEDIUM))
+    Mac.set_bordered(field, false)
+    Mac.fill_behind(field, false)
+    Mac.set_ring(field, 1) // None.
+    Mac.set_one_line(field, true)
+    Mac.set_ink(field, cream())
+    Mac.set_placeholder(field, ns(":email"))
+    Mac.set_words(field, ns(text))
+    Mac.set_spoken(field, ns("Trigger"))
+    let line = Mac.cell_size(Mac.cell(field) ?? return).y.ceil()
+    Mac.set_view_place(field, Rect { x: 12.0, y: ((place.h - line) / 2.0).floor(), w: place.w - 24.0, h: line })
+    p.trigger = .Some(field)
+    Mac.add_view(well, field)
+    Mac.add_view(parent, well)
+}
+
+priv fn text_box(mut p: Preferences, parent: Thing, text: str, place: Rect) needs { Mac } {
+    let scroll = Mac.scrolling_text(Mac.text_views())
+    Mac.set_view_place(scroll, place)
+    Mac.set_quiet_bars(scroll, true)
+    Mac.fill_behind(scroll, true)
+    Mac.set_back(scroll, plate())
+    let editor = Mac.inside_of(scroll) ?? return
+    Mac.set_rich(editor, false)
+    Mac.set_undo(editor, true)
+    Mac.set_smart_quotes(editor, false)
+    Mac.set_smart_dashes(editor, false)
+    Mac.set_smart_text(editor, false)
+    Mac.set_corrections(editor, false)
+    Mac.set_inset(editor, Point { x: 8.0, y: 11.0 })
+    Mac.fill_behind(editor, false)
+    Mac.set_text(editor, ns(text))
+    Mac.set_font(editor, font(15.0, REGULAR))
+    Mac.set_ink(editor, cream())
+    Mac.set_caret(editor, caret_red())
+    Mac.set_spoken(editor, ns("Replacement"))
+    p.text = .Some(editor)
+    round_off(scroll, plate(), 10.0)
+    if Mac.layer(scroll) is .Some(layer) { Mac.set_clipping(layer, true) }
+    Mac.add_view(parent, scroll)
+    if p.trigger is .Some(field) { Mac.set_next(field, .Some(editor)) }
+}
+
+priv fn snippet_list(mut p: Preferences, snippets: Vec<Snippet>, place: Rect) needs { Mac } {
+    let parent = page_view(p) ?? return
+    let filter = Mac.lend(Mac.framed(Mac.alloc(Mac.search_fields()), Rect { h: 30.0, ..place }))
+    Mac.set_placeholder(filter, ns("Find a snippet"))
+    Mac.set_target(filter, settings_ear())
+    Mac.set_action(filter, Mac.selector(c"filterList:"))
+    Mac.set_eager(filter, true)
+    Mac.add_view(parent, filter)
+    p.filter = .Some(filter)
+    let list = Mac.lend(Mac.framed(Mac.alloc(Mac.scroll_views()), Rect { x: place.x, y: place.y + 42.0, w: place.w, h: place.h - 42.0 }))
+    Mac.set_bar(list, true)
+    Mac.set_quiet_bars(list, true)
+    Mac.fill_behind(list, true)
+    Mac.set_back(list, plate())
+    round_off(list, plate(), 12.0)
+    if Mac.layer(list) is .Some(layer) { Mac.set_clipping(layer, true) }
+    Mac.add_view(parent, list)
+    p.list = .Some(list)
+    filter_list(mut p, snippets)
+}
+
+priv fn filter_list(mut p: Preferences, snippets: Vec<Snippet>) needs { Mac } {
+    let list = p.list ?? return
+    let filter = p.filter ?? return
+    let query = Mac.words_in(filter)
+    let area = Mac.content_size(list)
+    let width = area.x
+    let rows = new_canvas(Rect { x: 0.0, y: 0.0, w: width, h: area.y })
+    let y: f64 = 0.0
+    p.matches = []
+    p.cursor = 0
+    for item in snippets {
+        let key = ns(item.key)
+        let text = ns(item.text)
+        if Mac.length(query) > 0 && !Mac.finds(key, query) && !Mac.finds(text, query) { continue }
+        if y > 0.0 {
+            let line = Mac.lend(Mac.framed(Mac.alloc(Mac.views()), Rect { x: 16.0, y: y, w: width - 32.0, h: 1.0 }))
+            round_off(line, thin(cream(), 0.09), 0.0)
+            Mac.add_view(rows, line)
+        }
+        let name = text_label(rows, item.key, Rect { x: 16.0, y: y + 14.0, w: 160.0, h: 22.0 }, 14.0, SEMIBOLD, cream())
+        Mac.set_font(name, Mac.code_font(Mac.fonts(), 14.0, SEMIBOLD))
+        let _text = text_label(rows, item.text.replace("\n", " "), Rect { x: 188.0, y: y + 14.0, w: width - 236.0, h: 22.0 }, 14.0, REGULAR, ash())
+        let button = push_button(rows, "", Rect { x: 0.0, y: y, w: width, h: 48.0 }, 52)
+        Mac.set_bordered(button, false)
+        Mac.set_layered(button, true)
+        Mac.name_it(button, .Some(key))
+        Mac.set_spoken(button, ns("Edit ${item.key}"))
+        Mac.set_tip(button, .Some(key))
+        p.matches.push((button, item.key.clone()))
+        let trash = push_button(rows, "", Rect { x: width - 42.0, y: y + 8.0, w: 32.0, h: 32.0 }, 51)
+        Mac.set_image(trash, Mac.system_image(Mac.images(), ns("trash"), .None))
+        Mac.set_image_place(trash, 1) // Nothing but the image.
+        Mac.set_bordered(trash, false)
+        Mac.set_tint(trash, .Some(ash()))
+        Mac.name_it(trash, .Some(key))
+        Mac.set_spoken(trash, ns("Delete ${item.key}"))
+        Mac.set_tip(trash, .Some(ns("Delete  ⌘⌫")))
+        y += 48.0
+    }
+    if y == 0.0 { let _none = text_label(rows, "No snippets match", Rect { x: 16.0, y: 14.0, w: 380.0, h: 24.0 }, 14.0, REGULAR, ash()) }
+    Mac.set_view_place(rows, Rect { x: 0.0, y: 0.0, w: width, h: std.f64.max(y, area.y) })
+    Mac.set_inside(list, .Some(rows))
+    select_match(mut p, 0)
+}
+
+priv fn select_match(mut p: Preferences, to: u64) needs { Mac } {
+    if p.matches.is_empty() { return }
+    if Mac.layer(p.matches[p.cursor].0) is .Some(last) { Mac.set_fill(last, .None) }
+    p.cursor = to % p.matches.len()
+    let row = p.matches[p.cursor].0
+    if Mac.layer(row) is .Some(layer) { Mac.set_fill(layer, .Some(Mac.core_colour(thin(blood_red(), 0.23)))) }
+    let _ = Mac.scroll_to(row, Mac.bounds(row))
+}
+
+priv fn shortcut_button(p: Preferences, k: Shortcuts, slot: u64, place: Rect) needs { Mac } {
+    let parent = page_view(p) ?? return
+    let caps = Mac.lend(Mac.framed(Mac.alloc(keycaps_class()), place))
+    Mac.set_title(caps, ns(""))
+    Mac.set_bordered(caps, false)
+    Mac.set_tag(caps, 39 + slot.to_i64())
+    show_keys(caps, shortcut_name(k.now[slot]), if k.keys[slot] == 0 { "broken" } else { "" })
+    Mac.set_target(caps, settings_ear())
+    Mac.set_action(caps, Mac.selector(c"handle:"))
+    Mac.set_tip(caps, .Some(ns("Click, then press new keys")))
+    Mac.add_view(parent, caps)
+}
+
+priv fn page_button(parent: Thing, style: str, tag: u64, text: str, place: Rect) needs { Mac } {
+    let button = push_button(parent, text, place, tag)
+    if style.starts_with("tab") {
+        let selected = style.contains("selected")
+        Mac.set_bordered(button, false)
+        Mac.set_side(button, 0)
+        Mac.set_font(button, font(22.0, SEMIBOLD))
+        Mac.set_tint(button, .Some(if selected { cream() } else { cinder() }))
+        Mac.set_chosen(button, selected)
+        return
+    }
+    if style == "quiet" {
+        Mac.set_bordered(button, false)
+        Mac.set_tint(button, .Some(ash()))
+        Mac.set_font(button, font(13.0, MEDIUM))
+        return
+    }
+    Mac.set_control_size(button, 3) // Large.
+    match style {
+        "primary" => {
+            Mac.set_bordered(button, false)
+            Mac.set_font(button, font(13.0, SEMIBOLD))
+            Mac.set_tint(button, .Some(white()))
+            round_off(button, blood_red(), place.h / 2.0)
+        }
+        "delete" => Mac.set_tint(button, .Some(ember()))
+        "reset" | "reset hidden" => {
+            Mac.set_hidden(button, style == "reset hidden")
+            Mac.set_spoken(button, ns(if tag == 41 { "Reset Flame shortcut" } else { "Reset clipboard shortcut" }))
+        }
+        _ => {}
+    }
+}
+
+priv fn page_text(mut p: Preferences, parent: Thing, style: str, text: str, place: Rect) needs { Mac } {
+    let heading = style == "heading" || style == "hero"
+    let title = style == "title" || style == "center"
+    let strong = heading || title || style == "caption"
+    let label = text_label(parent, text, place, if heading { 22.0 } else if title { 16.0 } else { 13.0 }, if strong { SEMIBOLD } else { REGULAR }, if strong { cream() } else { ash() })
+    match style {
+        "hint" | "center" | "hero" => Mac.set_side(label, 1)
+        "aside" => { Mac.set_side(label, 2); Mac.set_selectable(label, true) }
+        "body" | "message" => {
+            Mac.set_one_line(label, false)
+            if Mac.cell(label) is .Some(cell) { Mac.set_wraps(cell, true) }
+            Mac.set_cut(label, 0) // Between words.
+            Mac.set_most_lines(label, 3)
+            if style == "message" { p.message = .Some(label); Mac.set_ink(label, ember()) }
+        }
+        _ => {}
+    }
+}
+
+// One thing on the page. Its style says what kind. With a tag it is a button.
+priv fn widget(mut p: Preferences, style: str, tag: u64, text: str, x: u64, y: u64, w: u64, h: u64) needs { Mac } {
+    let page = page_view(p) ?? return
+    let place = Rect { x: x.to_f64(), y: y.to_f64(), w: w.to_f64(), h: h.to_f64() }
+    match style {
+        "mark" | "icon" => {
+            let image = if style == "mark" { mark() } else { Mac.system_image(Mac.images(), ns(text), .None) ?? return }
+            let icon = Mac.image_view(Mac.image_views(), image)
+            Mac.set_fit(icon, 3) // Up or down, in proportion.
+            if style == "icon" { Mac.set_tint(icon, .Some(manila())) }
+            Mac.set_heard(icon, false)
+            Mac.set_view_place(icon, place)
+            Mac.add_view(page, icon)
+        }
+        "rule" => {
+            let line = Mac.lend(Mac.framed(Mac.alloc(Mac.views()), place))
+            round_off(line, thin(cream(), 0.1), 0.0)
+            Mac.add_view(page, line)
+        }
+        "switch" | "switch on" => {
+            let toggle = Mac.lend(Mac.new(Mac.switches()))
+            Mac.fit(toggle)
+            let size = Mac.place_on_screen(toggle)
+            Mac.set_view_place(toggle, Rect { x: right(place) - size.w, y: place.y + place.h / 2.0 - size.h / 2.0, ..size })
+            Mac.set_state(toggle, if style == "switch on" { 1 } else { 0 })
+            Mac.set_tag(toggle, tag.to_i64())
+            Mac.set_target(toggle, settings_ear())
+            Mac.set_action(toggle, Mac.selector(c"handle:"))
+            Mac.set_spoken(toggle, ns(text))
+            Mac.add_view(page, toggle)
+        }
+        "key" => {
+            let key = Mac.lend(Mac.framed(Mac.alloc(hint_class()), Rect { w: cap_width(text), h: 22.0, ..place }))
+            Mac.set_title(key, ns(""))
+            Mac.set_bordered(key, false)
+            Mac.set_shy(key, true)
+            pin(key, c"cap", .Some(ns(text)))
+            Mac.set_spoken(key, ns(text))
+            Mac.add_view(page, key)
+        }
+        "trigger" => trigger_box(mut p, page, text, place)
+        "text" => text_box(mut p, page, text, place)
+        _ => { if tag > 0 { page_button(page, style, tag, text, place) } else { page_text(mut p, page, style, text, place) } }
+    }
+}
+
+// The page is complete. Puts it in front the first time, and the caret where you would want it.
+priv fn show_settings(p: Preferences) needs { Mac } {
+    let window = p.window ?? return
+    if !Mac.is_showing(window) {
+        Mac.come_forward(the_app(), true)
+        Mac.make_key(window, .None)
+    }
+    if p.filter is .Some(filter) { let _ = Mac.focus_on(window, .Some(filter)) }
+    let trigger = p.trigger ?? return
+    let text = p.text ?? return
+    if !p.original.key.is_empty() {
+        let _ = Mac.focus_on(window, .Some(text))
+        Mac.select(text, Span { start: Mac.length(Mac.text_in(text)), size: 0 })
+        return
+    }
+    let _ = Mac.focus_on(window, .Some(trigger))
+    if Mac.editor_of(trigger) is .Some(editor) { Mac.set_caret(editor, caret_red()) }
+}
+
+priv fn privacy_pane(name: str) needs { Mac } {
+    let workspace = Mac.workspace(Mac.workspaces())
+    for address in ["x-apple.systempreferences:com.apple.preference.security?$name", "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"] {
+        if Mac.web_link(Mac.links(), ns(address)) is .Some(link) { if Mac.open_link(workspace, link) { return } }
+    }
+}
+
+// You pressed a button. What the page can't do by itself goes on to the main loop.
+priv fn handle(mut s: State, move pressed: Handled) needs { Mac } {
+    stop_recording(mut s)
+    match pressed.tag {
+        39 | 40 => {
+            s.prefs.recording = .Some(pressed.tag - 39)
+            if Mac.view_tagged(page_view(s.prefs) ?? return, pressed.tag.to_i64()) is .Some(caps) { show_keys(caps, "", "live") }
+            tell(s.prefs, "", false)
+        }
+        41 | 42 => deliver(RESET, pressed.tag - 41)
+        43 => {
+            let link = Mac.web_link(Mac.links(), ns("x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Spotlight")) ?? return
+            if !Mac.open_link(Mac.workspace(Mac.workspaces()), link) { tell(s.prefs, "Open Keyboard → Keyboard Shortcuts → Spotlight.", true) }
+        }
+        44 => { s.prefs.refresh = true; privacy_pane("Privacy_AllFiles") }
+        45 => {
+            s.prefs.refresh = false
+            if !Mac.trusted() { let _ = Mac.ask_for_trust(pairs([(constant(c"kAXTrustedCheckOptionPrompt"), Mac.a_flag(Mac.numbers(), true))])) }
+            privacy_pane("Privacy_Accessibility")
+        }
+        50 => { if can_discard(s.prefs) { deliver(50, 0) } }
+        51 | 52 => { s.prefs.picked = pressed.key.clone(); deliver(pressed.tag, 0) }
+        73 => deliver(1, 0)
+        _ => deliver(pressed.tag, 0)
+    }
+}
+
+priv fn settings_focused(mut s: State) needs { Mac } {
+    if s.prefs.refresh { s.prefs.refresh = false; deliver(31, 0) }
+    if !settings_open(s.prefs) || s.prefs.editing { return }
+    if s.prefs.page == 36 || s.prefs.page == 72 { deliver(TRY_AGAIN, 0) }
+    if s.prefs.page == 36 || s.prefs.page == 38 { deliver(53, 0) }
+}
+
+priv const COMMAND: u64 = 1 << 20
+priv const SHIFT: u64 = 1 << 17
+priv const MODIFIERS: u64 = 1 << 17 | 1 << 18 | 1 << 19 | 1 << 20
+
+priv fn press_tagged(p: Preferences, tag: i64) -> bool needs { Mac } {
+    let button = Mac.view_tagged(page_view(p) ?? return false, tag) ?? return false
+    Mac.click(button, .None)
+    true
+}
+
+// Looks at each event before macOS passes it on. True if that is all there is to do.
+priv fn settings_took(mut s: State, e: Thing) -> bool needs { Mac } {
+    let window = s.prefs.window ?? return false
+    let kind = Mac.kind_of(e)
+    if kind != 1 && kind != 10 && kind != 12 { return false } // A click, a key, or a modifier.
+    if (Mac.window_of(e) ?? return false).raw != window.raw { return false }
+    if kind == 1 { stop_recording(mut s); return false }
+    if kind == 12 {
+        let slot = s.prefs.recording ?? return false
+        if Mac.view_tagged(page_view(s.prefs) ?? return false, 39 + slot.to_i64()) is .Some(caps) { show_keys(caps, modifier_marks(Mac.modifiers(e)), "live") }
+        return false
+    }
+    if Mac.sheet_on(window) is .Some(_) { return false }
+    let code = Mac.key_code(e)
+    let flags = Mac.modifiers(e)
+    if s.prefs.recording is .Some(slot) {
+        if code == 53 { finish_recording(mut s, ""); return true }
+        s.prefs.recording = .None // One key press only.
+        let name = if code.to_u64() == SPACE { "Space" } else { said(Mac.bare_key(e, 0)).upper() }
+        let wanted = Shortcut { code: code.to_u64(), flags: key_flags(flags), name: name }
+        let problem = refusal(wanted)
+        if problem.is_empty() { new_shortcut(mut s, slot, wanted) } else { finish_recording(mut s, problem) }
+        return true
+    }
+    let focus = Mac.focused(window)
+    if focus is .Some(view) { if Mac.is_a(view, Mac.text_views()) && Mac.is_composing(view) { return false } }
+    let enter = code == 36 || code == 76
+    let plain = flags & MODIFIERS == 0
+    if plain && s.prefs.filter is .Some(filter) {
+        if Mac.editor_of(filter) is .Some(editor) && focus is .Some(view) && view.raw == editor.raw {
+            let count = s.prefs.matches.len()
+            if code == 125 || code == 126 {
+                if count > 0 { select_match(mut s.prefs, s.prefs.cursor + (if code == 125 { 1 } else { count - 1 })) }
+                return true
+            }
+            if enter {
+                if count > 0 { handle(mut s, Handled { tag: 52, key: s.prefs.matches[s.prefs.cursor].1.clone() }) }
+                return true
+            }
+        }
+    }
+    if plain && enter && s.prefs.page == 72 {
+        let _pressed = press_tagged(s.prefs, 43) || press_tagged(s.prefs, 36) || press_tagged(s.prefs, 73)
+        return true
+    }
+    let on_button = if focus is .Some(view) { Mac.is_a(view, Mac.buttons()) } else { false }
+    if plain && enter && s.prefs.page == 38 && !Mac.trusted() && !on_button { let _pressed = press_tagged(s.prefs, 45); return true }
+    if code == 53 {
+        if s.prefs.trigger is .None { close_settings(mut s) } else if can_discard(s.prefs) { deliver(50, 0) }
+        return true
+    }
+    flags & COMMAND != 0 && settings_command(mut s, code, flags & SHIFT != 0, focus)
+}
+
+// Does something to whatever has the keyboard.
+priv fn to_field(name: std.ffi.CStr) needs { Mac } { let _ = Mac.send_action(the_app(), Mac.selector(name), .None, .None) }
+
+// With Command held.
+priv fn settings_command(mut s: State, code: u16, shift: bool, focus: Option<Thing>) -> bool needs { Mac } {
+    let editing = s.prefs.trigger is .Some(_)
+    match code {
+        18 | 19 | 20 => { if !editing && s.prefs.page != 72 { deliver(18 + code.to_u64(), 0) } } // 1, 2 and 3 are the pages.
+        13 => close_settings(mut s) // W.
+        45 => { if !editing { deliver(48, 0) } } // N.
+        51 => { // Delete. With nothing to delete, it clears the search.
+            if s.prefs.matches.is_empty() { return false }
+            s.prefs.picked = s.prefs.matches[s.prefs.cursor].1.clone()
+            deliver(51, 0)
+        }
+        36 | 1 => { if editing { deliver(49, 0) } } // Return, or S.
+        0 => to_field(c"selectAll:")
+        7 => to_field(c"cut:")
+        9 => to_field(c"paste:")
+        8 => to_field(c"copy:")
+        6 => { if focus is .Some(view) { if Mac.undoing(view) is .Some(undo) { if shift { Mac.do_again(undo) } else { Mac.take_back(undo) } } } }
+        _ => { return false }
+    }
+    true
+}
+
+priv fn modifier_marks(flags: u64) -> str {
+    "${if flags & 1 << 18 != 0 { "⌃" } else { "" }}${if flags & 1 << 19 != 0 { "⌥" } else { "" }}${if flags & SHIFT != 0 { "⇧" } else { "" }}${if flags & COMMAND != 0 { "⌘" } else { "" }}"
+}
+
+priv fn new_shortcut(mut s: State, slot: u64, wanted: Shortcut) needs { Mac } {
+    let problem = choose_shortcut(mut s.shortcuts, slot, wanted)
+    finish_recording(mut s, problem)
+    if problem.is_empty() { shortcuts_changed(mut s) }
+}

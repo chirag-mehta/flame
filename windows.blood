@@ -401,7 +401,7 @@ pub fn on_mouse(_block: u64, event: Thing) needs { Mac } {
     let from = Mac.core_event(event) ?? return
     // Where the mouse was then, even if Flame is catching up.
     let mouse = Mouse { kind: Mac.kind_of(event), option: Mac.modifiers(event) & 1 << 19 != 0, at: Mac.place_of(from) }
-    Mac.deliver(MOUSE, pack_mouse(mouse))
+    deliver(MOUSE, pack_mouse(mouse))
 }
 
 priv fn follow_drag(mut w: Windows, mouse: Mouse, showing: bool) needs { Mac } {

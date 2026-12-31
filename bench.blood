@@ -28,10 +28,16 @@ priv fn report(name: str, mut times: Vec<u64>) needs { std.sys.Stdio } fails { s
     std.sys.Stdio.write_out("$name ($n) median ${times[(n - 1) / 2] / 1000} us, p95 ${times[(n * 95 - 1) / 100] / 1000} us.\n")?
 }
 
+priv fn flush(mut s: State) needs { Mac } {
+    Mac.flush()
+    fresh_pool(mut s)
+}
+
 priv fn bench_panel() needs { Mac, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let _room = make_room()
     if !Mac.prepare(false) { std.sys.Stdio.eprintln("Catalog unavailable"); return }
     let s = State { visible: true, catalog: load_index(), home: std.sys.Env.var("HOME") ?? "" }
-    while index_chunk(mut s.catalog) { Mac.flush() }
+    while index_chunk(mut s.catalog) { flush(mut s) }
     std.sys.Stdio.write_out("${s.catalog.paths.len()} entries. AppKit offscreen, 10 warmups.\n")?
     let queries: Vec<str> = ["c", "cha", "chat", "a", "ass", "assets", "assets football", ".sql", "displays", "saf"]
     let edits: Vec<u64> = []
@@ -41,13 +47,13 @@ priv fn bench_panel() needs { Mac, std.sys.Stdio, std.sys.Env, std.sys.Fs } fail
         let start = std.perf.now_ns()
         Mac.fill(q)
         edit(mut s)
-        Mac.flush()
+        flush(mut s)
         if i >= 10 { edits.push(std.perf.now_ns() - start) }
         if s.rows.len() > 1 {
             let tick = std.perf.now_ns()
             s.cursor = 1
             draw(mut s)
-            Mac.flush()
+            flush(mut s)
             if i >= 10 { arrows.push(std.perf.now_ns() - tick) }
         }
     }
@@ -63,25 +69,26 @@ priv struct SearchReport {
 }
 
 priv fn results(args: Vec<str>) -> u8 needs { Mac, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let _room = make_room()
     if !Mac.prepare(true) { std.sys.Stdio.eprintln("Catalog unavailable"); return 1 }
     let s = State { visible: true, catalog: load_index(), home: std.sys.Env.var("HOME") ?? "" }
-    while index_chunk(mut s.catalog) { Mac.flush() }
+    while index_chunk(mut s.catalog) { flush(mut s) }
     for i in 1..args.len() {
         Mac.fill(args[i])
         edit(mut s)
         let local = s.rows.clone()
-        if !Mac.settle(false) { std.sys.Stdio.eprintln("Spotlight timed out"); return 1 }
+        if !Mac.settle() { std.sys.Stdio.eprintln("Spotlight timed out"); return 1 }
         if browsing(s) {
             while s.waiting {
-                if !Mac.settle(true) { std.sys.Stdio.eprintln("The folder timed out"); return 1 }
-                if Mac.event() == FOLDER_READ { let _current = take_folder(mut s, std.hot.box_into_inner<Folder>(Mac.delivered())) }
+                let event = next_event(mut s, Mac.date_in(Mac.dates(), 8.0)) ?? { std.sys.Stdio.eprintln("The folder timed out"); return 1 }
+                if event == FOLDER_READ { let _current = take_folder(mut s, std.hot.box_into_inner<Folder>(s.value)) }
             }
         } else { merge_files(mut s) }
         update(mut s, true)
         let report = SearchReport { query: args[i].clone(), local: local, settled: s.rows.clone() }
         std.sys.Stdio.write_out(std.json.encode(report))?
         std.sys.Stdio.write_out("\n")?
-        Mac.flush()
+        flush(mut s)
     }
     0
 }

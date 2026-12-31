@@ -119,7 +119,7 @@ pub fn on_read_folder(box: u64) needs { Mac } {
     read_folder(mut folder)
     let answer = std.hot.box_new_shared(folder)
     Mac.close_pool(pool)
-    Mac.deliver(FOLDER_READ, answer)
+    deliver(FOLDER_READ, answer)
 }
 
 // False unless this is the last folder asked for. An earlier read can finish later, even one of the same folder.

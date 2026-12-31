@@ -234,7 +234,7 @@ priv fn load_entry(a: Archive, id: u64) -> Option<Thing> needs { Mac } {
     .Some(entry_dictionary(entry ?? return .None))
 }
 
-priv fn tell_launcher(move news: News) needs { Mac } { Mac.deliver(HISTORY, std.hot.box_new_shared(news)) }
+priv fn tell_launcher(move news: News) needs { Mac } { deliver(HISTORY, std.hot.box_new_shared(news)) }
 
 priv fn do_job(mut a: Archive, task: Request) -> Option<Thing> needs { Mac } {
     match task {
@@ -311,7 +311,7 @@ pub fn on_shrink(box: u64) needs { Mac } {
         Mac.drop(source)
     }
     Mac.drop(photo.data)
-    Mac.deliver(PICTURE, std.hot.box_new_shared(photo))
+    deliver(PICTURE, std.hot.box_new_shared(photo))
     Mac.close_pool(pool)
 }
 

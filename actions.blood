@@ -110,7 +110,10 @@ priv fn run_action(mut s: State, action: str, process: u64 = 0) needs { Mac, std
             update(mut s, false)
         }
         "Open" | "Use Clipboard Item" | "Use Snippet" | "Use Emoji" | "Copy" | "Run Command" => choose(mut s)
-        "Edit Snippet…" | "Delete Snippet…" => { let _opening = Mac.run(action, row.title) }
+        "Edit Snippet…" | "Delete Snippet…" => {
+            s.prefs.picked = row.title.clone()
+            deliver(if action == "Edit Snippet…" { 52 } else { 51 }, 0)
+        }
         "Hide" | "Restart" | "Quit" | "Force Quit" => {
             if tell_app(action, row.value, process) { hide(mut s); return }
             s.failure = "Couldn’t ${action.lower()} ${row.title}."
