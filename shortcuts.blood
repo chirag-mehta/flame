@@ -114,7 +114,7 @@ priv fn show_shortcuts(s: Shortcuts) needs { Mac } {
 pub fn on_pressed(_call: u64, event: u64, _data: u64) -> i32 needs { Mac } {
     let key = KeyName { owner: 0, id: 0 }
     // "----" is what the event is about, and "hkid" is the name a shortcut was taken with.
-    if Mac.key_of(event, 0x2d2d2d2d, 0x686b6964, 0, 8, 0, mut key) == 0 { Mac.deliver(PRESSED, key.id.to_u64()) }
+    if Mac.key_of(event, 0x2d2d2d2d, 0x686b6964, 0, 8, 0, mut key) == 0 { Mac.deliver(PRESSED, Mac.recording() << 32 | key.id.to_u64()) }
     0
 }
 
@@ -187,9 +187,10 @@ priv fn record_shortcut(mut s: Shortcuts, pressed: u64) -> bool needs { Mac } {
     choose_shortcut(mut s, pressed >> 48, wanted)
 }
 
-// A shortcut stands for the event with its number, unless the Settings window is waiting for new keys.
-priv fn shortcut_pressed(mut s: Shortcuts, id: u64) -> Option<u64> needs { Mac } {
-    let waiting = Mac.recording()
+// A shortcut stands for the event with its number, unless the Settings window was waiting for new keys when you pressed it.
+priv fn shortcut_pressed(mut s: Shortcuts, pressed: u64) -> Option<u64> needs { Mac } {
+    let waiting = pressed >> 32
+    let id = pressed & 0xffffffff
     if waiting > 0 {
         Mac.finish_recording(if waiting == id { "" } else { "That shortcut already belongs to Flame." })
         return .None

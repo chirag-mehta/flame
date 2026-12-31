@@ -1,6 +1,6 @@
 Package {
     name: "flame"
-    version: "0.6.4"
+    version: "0.6.5"
     ffi: Ffi {
         symbols: [
             "mac_*", "flame_*", "AXIsProcessTrusted", "AXUIElementCopyAttributeValue", "AXUIElementCreateApplication",

@@ -218,7 +218,9 @@ static NSURL *privacyPane(BOOL disk) {
         if (recording >= 0) {
             if (event.keyCode == kVK_Escape) { finishRecording(@""); return; }
             recorded = [event charactersByApplyingModifiers:0].uppercaseString ?: @"";
-            mac_deliver(56,(uint64_t)recording << 48 | (uint64_t)event.keyCode << 32 | (event.modifierFlags & 0xffffffff));
+            NSInteger slot = recording;
+            recording = -1; // One key press only. Blood calls mac_finish_recording with the outcome.
+            mac_deliver(56,(uint64_t)slot << 48 | (uint64_t)event.keyCode << 32 | (event.modifierFlags & 0xffffffff));
             return;
         }
         if ([self.firstResponder isKindOfClass:NSTextView.class] && [(NSTextView *)self.firstResponder hasMarkedText]) { [super sendEvent:event]; return; }

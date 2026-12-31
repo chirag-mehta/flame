@@ -284,6 +284,8 @@ pub fn on_fit_again(turn: u64) needs { Mac } { Mac.deliver(FIT_AGAIN, turn) }
 // size it again. Some apps answer late or resize in steps, so repeat until the window fits or stops changing.
 priv fn fit_window(mut w: Windows) -> bool needs { Mac } {
     let fit = w.fit.clone() ?? return false
+    // An alert can hold a retry back. By then you may have moved the window yourself.
+    if std.perf.now_ns() - fit.started > 2500000000 { forget_fit(mut w); return false }
     let window = fit.window
     let dest = fit.dest
     let resize = false
@@ -293,8 +295,8 @@ priv fn fit_window(mut w: Windows) -> bool needs { Mac } {
     if resize { let _ = set_pair(window, "AXSize", 2, size) }
     heard = set_pair(window, "AXPosition", 1, Point { x: dest.x, y: dest.y }) && heard
     if resize { heard = set_pair(window, "AXSize", 2, size) && heard }
-    let ms = (std.perf.now_ns() - fit.started) / 1000000
     let place = window_place(window)
+    let ms = (std.perf.now_ns() - fit.started) / 1000000
     let placed = false
     let settled = false
     if place is .Some(got) {

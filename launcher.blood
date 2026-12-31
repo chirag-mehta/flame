@@ -462,8 +462,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
             defer Mac.unwatch()
             if !login_settled() { let _signed_up = open_at_login(true) }
             let s = State { catalog: load_index(), home: home.clone(), paused: Mac.count("paused") > 0 }
+            let lent = Mac.open_pool()
             start_shortcuts(mut s.shortcuts)
             start_windows(mut s.windows)
+            Mac.close_pool(lent)
             loop {
                 let event = Mac.event()
                 if event == PRESSED { event = shortcut_pressed(mut s.shortcuts, Mac.delivered()) ?? continue }
