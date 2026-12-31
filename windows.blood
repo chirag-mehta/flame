@@ -214,6 +214,8 @@ priv fn displays() -> Vec<Display> needs { Mac } {
     found
 }
 
+priv fn top_of_screen() -> f64 needs { Mac } { bottom(Mac.screen_frame(Mac.item(Mac.screens(Mac.screen_class()), 0))) }
+
 priv fn attribute(el: Thing, name: str) -> Option<Thing> needs { Mac } {
     let value: u64 = 0
     if Mac.read_attribute(el, ns(name), mut value) != 0 || value == 0 { return .None }
@@ -256,10 +258,10 @@ priv fn active_window(showing: bool) -> Option<Thing> needs { Mac } {
 
 priv fn whole(n: f64) -> i64 { n.round().to_i64() }
 
-priv fn report_windows(w: Windows) needs { Mac } {
+priv fn windows_line(w: Windows) -> str {
     let on = 0u64
     for key in w.keys { if key != 0 { on += 1 } }
-    Mac.windows_note("$on of ${window_actions().len()} shortcuts on. Last move: ${w.last_move}")
+    "$on of ${window_actions().len()} shortcuts on. Last move: ${w.last_move}"
 }
 
 priv fn forget_fit(mut w: Windows) needs { Mac } {
@@ -300,7 +302,6 @@ priv fn fit_window(mut w: Windows) -> bool needs { Mac } {
         placed = close_to(got.x, dest.x) && close_to(got.y, dest.y) && (!resize || close_to(got.w, dest.w) && close_to(got.h, dest.h))
         if fit.before is .Some(before) { settled = heard && ms > 350 && same_place(got, before) }
         w.last_move = "asked for ${whole(dest.w)} × ${whole(dest.h)}, got ${whole(got.w)} × ${whole(got.h)} in $ms ms"
-        report_windows(w)
     }
     if !placed && !settled && ms < 2000 {
         w.fit = .Some(Fit { before: place, ..fit })
@@ -500,7 +501,6 @@ priv fn sync_windows(mut w: Windows) needs { Mac } {
         if Mac.watch_events(Mac.event_class(), 1 << 1 | 1 << 2 | 1 << 6, code) is .Some(watcher) { w.watcher = .Some(Mac.keep(watcher)) }
         Mac.let_go(code)
     }
-    report_windows(w)
 }
 
 priv fn held(keys: str) -> u64 { (if keys.contains("⌘") { 256 } else { 0 }) | (if keys.contains("⇧") { 512 } else { 0 }) }

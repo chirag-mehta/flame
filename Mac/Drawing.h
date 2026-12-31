@@ -368,6 +368,24 @@ static void dropUnused(void) {
     [unused removeAllObjects];
 }
 
+// For the menu in picker.blood, until all drawing is in Blood. Nothing means the launcher's own surface again.
+void mac_draw_on(NSView *view) {
+    static NSView *other;
+    static NSMutableDictionary *all;
+    static NSMutableSet *old;
+    if (view) {
+        highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+        if (!all) { all = [NSMutableDictionary new]; old = [NSMutableSet new]; }
+        other = view;
+        swapSurface(&other,&all,&old);
+        [unused addObjectsFromArray:controls.allKeys];
+    } else {
+        dropUnused();
+        swapSurface(&other,&all,&old);
+    }
+}
+void mac_unfold(CALayer *layer, double x, double y) { unfold(layer,x,y,NO); }
+
 void mac_box(SLICE(style),uint64_t x,uint64_t y,uint64_t width,uint64_t height) {
     NSString *look = STR(style);
     Shape *v = control(Shape.class,look,NSMakeRect(x,y,width,height));

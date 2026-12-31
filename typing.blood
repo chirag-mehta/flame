@@ -1,8 +1,7 @@
 namespace flame
 
-// The last few characters typed since a click, a shortcut or an app switch. The keyboard thread owns one.
-@repr(C)
-pub struct Typing {
+// The last few characters typed since a click, a shortcut or an app switch.
+priv struct Typing {
     len: u64
     erase: u64
     open: u64 // How long the unfinished :name at the end is, with its colon. 0 if there is none.
@@ -17,19 +16,14 @@ priv fn moves_caret(chars: [u8]) -> bool {
     chars.len() == 3 && chars[0] == 239 && chars[1] >= 156 && chars[1] <= 163
 }
 
-// Mac/Typing.h calls this for every key pressed in any app, so nothing below allocates or waits.
-@export("flame_typed")
-pub fn typed(mut line: Typing, key: u64, flags: u64, chars: [u8], triggers: [u8]) -> u64 {
-    press(mut line, key, flags, chars, triggers)
-}
-
-// Mac/Typing.h knows these too.
+// What a key can turn out to be, besides a snippet's place in the list.
 const EMOJI_SLOT: u64 = 0xFFFFFFFF
 const MENU_UP: u64 = 0xFFFFFFF1
 const MENU_DOWN: u64 = 0xFFFFFFF2
 const MENU_PICK: u64 = 0xFFFFFFF3
 const MENU_SHUT: u64 = 0xFFFFFFF4
 
+// keyboard.blood asks this about every key pressed in any app, so nothing here allocates or waits.
 // The menu takes a few keys, but only while it shows something for what you are typing.
 priv fn press(mut line: Typing, key: u64, flags: u64, chars: [u8], triggers: [u8]) -> u64 {
     if line.shown != 0 && line.open != 0 && flags & 0x1E0000 == 0 {

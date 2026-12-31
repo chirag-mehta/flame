@@ -552,7 +552,7 @@ priv fn thumbnail(mut h: History, id: u64) -> Option<Thing> needs { Mac } {
 }
 
 // For the doctor.
-priv fn report_clips(s: State) needs { Mac } {
-    let notice = if s.history.notice.is_empty() { "" } else { ". ${s.history.notice}" }
-    Mac.clips_note("${s.clips.len()} clips, ${if s.history.locked { "earlier ones locked" } else { "unlocked" }}$notice")
+priv fn clips_line(h: History, clips: u64) -> str {
+    let notice = if h.notice.is_empty() { "" } else { ". ${h.notice}" }
+    "$clips clips, ${if h.locked { "earlier ones locked" } else { "unlocked" }}$notice"
 }

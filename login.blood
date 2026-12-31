@@ -13,9 +13,9 @@ priv fn login_state() -> u64 needs { Mac } {
     }
 }
 
-// Mac/Doctor.h asks this.
-@export("flame_login")
-pub fn login_for_doctor() -> u64 needs { Mac } { login_state() }
+priv fn login_line() -> str needs { Mac } {
+    match login_state() { 0 => "off", 1 => "opens when you log in", _ => "turned off in System Settings, Login Items" }
+}
 
 priv fn open_at_login(on: bool) -> bool needs { Mac } {
     let item = Mac.login_item(Mac.login_items())

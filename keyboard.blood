@@ -1,0 +1,526 @@
+namespace flame
+
+// Snippets and emoji in every app. Each key passes through here, on a thread of its own. typing.blood remembers the last
+// few characters and says when they end in a trigger. Flame then holds that last key, gets the text onto the clipboard,
+// and only when everything is ready deletes the trigger and pastes. If anything is off, the held keys go through as typed.
+// It never reads the app you type in.
+
+priv const EXPAND: u64 = 87
+priv const USED: u64 = 88
+priv const NAMED: u64 = 83
+
+priv const KEY_DOWN: u32 = 10
+priv const KEY_UP: u32 = 11
+priv const FLAGS_CHANGED: u32 = 12
+priv const TAP_DISABLED: u32 = 0xFFFFFFFE // This one and the next.
+priv const KEY_CODE: u32 = 9
+priv const REPEATS: u32 = 8
+priv const SOURCE: u32 = 42 // A number macOS lets us write on an event. Ours say so with one of these.
+priv const OWN: u64 = 0x466C616D
+priv const SETTLE: u64 = 0x476F
+priv const SECOND: u64 = 1000000000
+
+// What the keyboard thread and the rest of Flame share. Whoever has it holds the lock, so be quick: every key waits.
+priv struct Keys {
+    line: Typing = blank()
+    triggers: str = ""
+    texts: Vec<str> = []
+    in_flame: bool = false
+    held: Vec<Thing> = [] // The trigger's last key and every key event after it, while the text gets ready.
+    kept: Set<u64> = Set.new() // Keys whose press Flame kept, so their release stays here too.
+    since: u64 = 0
+    app: i32 = 0 // Where the characters in `line` were typed.
+    erase: u64 = 0
+    emoji: str = "" // Counted as used once it is pasted.
+    picking: bool = false // The first held key chose from the menu, so no app should ever see it.
+    name: str = "" // The unfinished :name, as the menu last heard it.
+    turn: u64 = 0 // Counts changes to it.
+    menu: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    ticket: u64 = 0 // The latest expansion.
+    lent: u64 = 0 // The one whose text is on the clipboard.
+    seen: u64 = 0
+    sent: u64 = 0
+    skipped: u64 = 0
+    tap: u64 = 0
+    runs: u64 = 0 // The keyboard thread's loop.
+}
+
+// The clipboard, lent to a snippet until an app has asked for the text. Only the main thread uses it.
+@derive(Copy)
+priv struct Loan {
+    provider: Thing
+    original: Thing
+    version: i64
+    ticket: u64
+    since: u64
+    read: bool = false
+}
+
+priv struct Expansion { text: str, ticket: u64 }
+
+// What the menu needs to know about the :name being typed. Empty means there is none any more.
+priv struct Name { text: str, app: i32, turn: u64 }
+
+// The room is a few numbers in memory that every callback gets the address of: the lock, then these boxes.
+priv const KEYS: u64 = 8
+priv const LOAN: u64 = 16
+priv const NOTES: u64 = 24
+priv const FINDER: u64 = 32
+
+priv fn make_room() -> u64 needs { Mac } {
+    let room = Mac.blank_room(5, 8)
+    let nothing: Option<Loan> = .None
+    let boxes = [std.hot.box_new_shared(Keys {}), std.hot.box_new_shared(nothing), std.hot.box_new_shared(Notes {})
+        Mac.make_queue(c"Flame.caret", Mac.queue_kind(0, 33, 0))] // 33 is for something on screen that you wait for.
+    let _ = Mac.put(room + KEYS, boxes, 32)
+    room
+}
+
+priv fn take_keys(room: u64) -> Option<Keys> needs { Mac } {
+    Mac.lock(room)
+    let keys = std.hot.try_box_take<Keys>(number_at(room + KEYS))
+    if keys is .None { Mac.unlock(room) }
+    keys
+}
+
+priv fn give_keys(room: u64, move keys: Keys) needs { Mac } {
+    std.hot.box_put(number_at(room + KEYS), move keys)
+    Mac.unlock(room)
+}
+
+priv fn forget_line(mut line: Typing) { line.len = 0; line.open = 0 }
+
+priv fn front_pid() -> i32 needs { Mac } { // NSWorkspace only keeps up on the main thread.
+    let serial: u64 = 0
+    let pid: i32 = 0
+    if Mac.front_process(mut serial) == 0 { let _ = Mac.process_pid(mut serial, mut pid) }
+    pid
+}
+
+priv fn code_of(event: Thing) -> u64 needs { Mac } { Mac.event_number(event, KEY_CODE).to_u64() }
+
+// Characters, as the current keyboard types them. typing.blood starts over after more than 16 bytes at once.
+priv fn key_text(event: Thing) -> str needs { Mac } {
+    let letters: [u16; 32] = [0; 32]
+    let count: u64 = 0
+    Mac.typed_text(event, 32, mut count, mut letters)
+    if count == 0 { return "" }
+    said(.Some(Mac.letters(Mac.strings(), letters[0..std.num.min(count, 32)])))
+}
+
+priv fn forward(proxy: u64, event: Thing) needs { Mac } { if proxy != 0 { Mac.post_after(proxy, event) } else { Mac.post(1, event) } }
+
+priv fn press_key(proxy: u64, code: u16, flags: u64) needs { Mac } {
+    for down in [true, false] {
+        let event = Mac.key_event(0, code, down) ?? continue
+        Mac.set_event_flags(event, flags)
+        Mac.set_event_number(event, SOURCE, OWN.to_i64())
+        forward(proxy, event)
+        Mac.drop(event)
+    }
+}
+
+priv fn hold(mut k: Keys, event: Thing) needs { Mac } {
+    let copy = Mac.copy_event(event) ?? return
+    Mac.set_event_number(copy, SOURCE, OWN.to_i64())
+    k.held.push(copy)
+}
+
+// False for the rest of a key whose press Flame kept.
+priv fn passes(mut k: Keys, event: Thing) -> bool needs { Mac } {
+    let kind = Mac.event_kind(event)
+    if kind == FLAGS_CHANGED || !k.kept.contains(code_of(event)) { return true }
+    if kind == KEY_DOWN && Mac.event_number(event, REPEATS) != 0 { return false }
+    let _ = k.kept.remove(code_of(event))
+    kind == KEY_DOWN
+}
+
+priv fn keep_key(mut k: Keys, event: Thing) needs { Mac } { let _ = k.kept.insert(code_of(event)) }
+
+// Asks the keyboard thread to finish an expansion. Sending from there keeps the order: a key you press can't slip ahead.
+priv fn settle(ticket: u64) needs { Mac } {
+    let event = Mac.key_event(0, 0xFF, false) ?? return
+    Mac.set_event_number(event, SOURCE, (ticket << 32 | SETTLE).to_i64())
+    Mac.post(1, event)
+    Mac.drop(event)
+}
+
+@c_fn("flame_settle")
+pub fn on_settle(ticket: u64) needs { Mac } { settle(ticket) }
+
+priv fn start_hold(mut k: Keys, event: Thing, erase: u64, picking: bool) -> u64 needs { Mac } {
+    k.since = std.perf.now_ns()
+    k.erase = erase
+    k.picking = picking
+    k.emoji = ""
+    hold(mut k, event)
+    k.ticket += 1
+    Mac.start_later(Mac.moment(0, SECOND.to_i64()), Mac.queue(33, 0), k.ticket, Mac.settler())
+    k.ticket
+}
+
+// The menu says what to insert, and closes itself.
+priv fn hold_pick(mut k: Keys, event: Thing) -> u64 needs { Mac } {
+    let ticket = start_hold(mut k, event, k.line.open, true)
+    forget_line(mut k.line)
+    k.name = ""
+    ticket
+}
+
+priv fn cancel_held(mut k: Keys, room: u64, proxy: u64) needs { Mac } {
+    forget_line(mut k.line)
+    if k.held.is_empty() { return }
+    k.skipped += 1
+    let waited = std.mem.take(mut k.held)
+    // Keys typed for one app never go to another. Their releases do, so that Shift can't get stuck.
+    let moved = front_pid() != k.app
+    for i in 0..waited.len() {
+        let event = waited[i]
+        if (i == 0 && k.picking) || (moved && Mac.event_kind(event) == KEY_DOWN) { keep_key(mut k, event) }
+        else if passes(mut k, event) { forward(proxy, event) }
+        Mac.drop(event)
+    }
+    end_loan_soon(room, k.ticket)
+}
+
+// A key on its way to the app. False if it stays here, because it completes a trigger or waits behind one.
+priv fn hear_press(mut k: Keys, event: Thing) -> bool needs { Mac } {
+    if !k.held.is_empty() { hold(mut k, event); return false }
+    let down = Mac.event_kind(event) == KEY_DOWN
+    if !passes(mut k, event) && !(down && k.line.shown != 0 && k.line.open != 0) { return false } // Holding an arrow moves through the menu.
+    if !down { return true }
+    if k.in_flame { forget_line(mut k.line); return true }
+    k.seen += 1
+    let slot = press(mut k.line, code_of(event), Mac.event_flags(event), key_text(event), k.triggers)
+    match slot {
+        MENU_PICK => { Mac.deliver(84, hold_pick(mut k, event)); return false }
+        MENU_UP | MENU_DOWN | MENU_SHUT => {
+            keep_key(mut k, event)
+            if slot != MENU_SHUT { Mac.deliver(if slot == MENU_UP { 85 } else { 86 }, 0) }
+            return false
+        }
+        _ => {}
+    }
+    let emoji = slot == EMOJI_SLOT
+    if slot == 0 || (!emoji && slot > k.texts.len()) { return true }
+    let text = if emoji { std.bytes.to_str(k.line.text[0..k.line.len]) ?? "" } else { k.texts[slot - 1].clone() }
+    forget_line(mut k.line)
+    let ticket = start_hold(mut k, event, k.line.erase, false)
+    if emoji { k.emoji = text.clone() }
+    Mac.deliver(EXPAND, std.hot.box_new_shared(Expansion { text: text, ticket: ticket }))
+    false
+}
+
+priv fn late(k: Keys) -> bool { std.perf.now_ns() - k.since > SECOND }
+
+priv fn finish_held(mut k: Keys, room: u64, proxy: u64, ticket: u64) needs { Mac } {
+    if k.held.is_empty() || ticket != k.ticket { return }
+    if late(k) || k.lent != ticket || front_pid() != k.app { cancel_held(mut k, room, proxy); return }
+    for _i in 0..k.erase { press_key(proxy, 51, 0) }
+    press_key(proxy, 9, 0x100000) // Command V.
+    k.sent += 1
+    if !k.emoji.is_empty() { Mac.deliver(USED, std.hot.box_new_shared(k.emoji.clone())) }
+    let waited = std.mem.take(mut k.held)
+    for i in 0..waited.len() {
+        if i == 0 { keep_key(mut k, waited[0]) } else if hear_press(mut k, waited[i]) { forward(proxy, waited[i]) } // These can hold the next trigger.
+        Mac.drop(waited[i])
+    }
+}
+
+priv fn tell_name(mut k: Keys) needs { Mac } {
+    let start = k.line.len - std.num.min(k.line.open, k.line.len)
+    let name = std.bytes.to_str(k.line.text[start..k.line.len]) ?? ""
+    if name == k.name { return }
+    k.name = name.clone()
+    k.turn += 1
+    Mac.deliver(NAMED, std.hot.box_new_shared(Name { text: name, app: k.app, turn: k.turn }))
+}
+
+// Whether the event goes on to the app.
+priv fn hear_key(mut k: Keys, room: u64, proxy: u64, kind: u32, event: Thing, source: u64) -> bool needs { Mac } {
+    if source & 0xFFFFFFFF == SETTLE { finish_held(mut k, room, proxy, source >> 32); return false }
+    // A click moves the caret, and a second is long enough to wait for a busy Flame.
+    let click = kind != KEY_DOWN && kind != KEY_UP && kind != FLAGS_CHANGED
+    let app = front_pid()
+    let choosing = click && k.line.shown != 0 && holds(k.menu, Mac.place_of(event))
+    if (click && !choosing) || app != k.app || (!k.held.is_empty() && late(k)) { cancel_held(mut k, room, proxy) }
+    k.app = app
+    click || hear_press(mut k, event)
+}
+
+// macOS calls this for every key pressed in any app. Whatever goes wrong here, the key has to go on.
+@c_fn("flame_key")
+pub fn on_key(proxy: u64, kind: u32, event: u64, room: u64) -> u64 needs { Mac } {
+    let off = kind >= TAP_DISABLED
+    if event == 0 && !off { return event }
+    let source = if off { 0 } else { Mac.event_number(Thing { raw: event }, SOURCE).to_u64() }
+    if source == OWN { return event }
+    let lent = Mac.open_pool()
+    let passed = true
+    if take_keys(room) is .Some(k) {
+        if off {
+            cancel_held(mut k, room, 0)
+            if k.tap != 0 && Mac.trusted() { Mac.set_listening(Thing { raw: k.tap }, true) }
+        } else { passed = hear_key(mut k, room, proxy, kind, Thing { raw: event }, source) }
+        tell_name(mut k)
+        give_keys(room, move k)
+    }
+    Mac.close_pool(lent)
+    if passed { event } else { 0 }
+}
+
+@derive(Copy)
+priv struct Starting { room: u64, source: Thing, ready: u64 }
+
+priv fn start_listening(room: u64) needs { Mac } {
+    let kinds = 1 << 10 | 1 << 11 | 1 << 12 | 1 << 1 | 1 << 3 | 1 << 25 // Keys, then the three mouse buttons.
+    let tap = Mac.listen_to_keys(1, 0, 0, kinds, Mac.key_hearer(), room) ?? return
+    let k = take_keys(room) ?? return
+    k.tap = tap.raw
+    give_keys(room, move k)
+    let ready = Mac.signal(0)
+    let start = std.hot.box_new_shared(Starting { room: room, source: Mac.tap_source(0, tap, 0), ready: ready })
+    let work = block_with(Mac.keyboard_thread().raw(), start)
+    let thread = Mac.lend(Mac.thread_for(Mac.alloc(Mac.threads()), work))
+    Mac.let_go(work)
+    Mac.set_name(thread, ns("Flame.keyboard"))
+    Mac.set_quality(thread, 33)
+    Mac.begin(thread)
+    let _ = Mac.wait_signal(ready, FOREVER)
+    Mac.let_go_signal(ready)
+}
+
+priv const FOREVER: u64 = 0xFFFFFFFFFFFFFFFF
+
+@c_fn("flame_keyboard")
+pub fn on_keyboard(block: u64) needs { Mac } {
+    let start = std.hot.box_into_inner<Starting>(remembered(block))
+    let runs = Mac.keep(Mac.this_loop())
+    Mac.add_source(runs, start.source, constant(c"kCFRunLoopCommonModes"))
+    Mac.drop(start.source)
+    if take_keys(start.room) is .Some(k) { k.runs = runs.raw; give_keys(start.room, move k) }
+    let _ = Mac.send_signal(start.ready)
+    Mac.run_here()
+}
+
+@derive(Copy)
+priv struct Stopping { room: u64, done: u64 }
+
+priv fn stop_listening(room: u64) needs { Mac } {
+    let k = take_keys(room) ?? return
+    let runs = k.runs
+    k.runs = 0
+    give_keys(room, move k)
+    if runs == 0 { return }
+    let done = Mac.signal(0)
+    let work = block_with(Mac.keyboard_end().raw(), std.hot.box_new_shared(Stopping { room: room, done: done }))
+    Mac.do_on_loop(Thing { raw: runs }, constant(c"kCFRunLoopCommonModes"), work)
+    Mac.let_go(work)
+    Mac.wake_loop(Thing { raw: runs })
+    let _ = Mac.wait_signal(done, FOREVER)
+    Mac.let_go_signal(done)
+    Mac.drop(Thing { raw: runs })
+}
+
+@c_fn("flame_keyboard_end")
+pub fn on_keyboard_end(block: u64) needs { Mac } {
+    let stop = std.hot.box_into_inner<Stopping>(remembered(block))
+    if take_keys(stop.room) is .Some(k) {
+        cancel_held(mut k, stop.room, 0)
+        tell_name(mut k)
+        let tap = k.tap
+        k.tap = 0
+        give_keys(stop.room, move k)
+        if tap != 0 { Mac.stop_listening(Thing { raw: tap }); Mac.drop(Thing { raw: tap }) }
+    }
+    Mac.stop_loop(Mac.this_loop())
+    let _ = Mac.send_signal(stop.done)
+}
+
+// Every two seconds, so a new permission or an edited snippet takes effect without a restart.
+priv fn watch_keys(room: u64, snippets: Vec<Snippet>) needs { Mac } {
+    let triggers: Vec<str> = []
+    let texts: Vec<str> = []
+    for item in snippets {
+        triggers.push(item.key.replace("\n", " "))
+        texts.push(item.text.clone())
+    }
+    let k = take_keys(room) ?? return
+    k.triggers = std.text.join(triggers, "\n")
+    k.texts = move texts
+    let running = k.runs != 0
+    if running && k.tap != 0 && !Mac.is_listening(Thing { raw: k.tap }) && Mac.trusted() { Mac.set_listening(Thing { raw: k.tap }, true) }
+    give_keys(room, move k)
+    if !Mac.trusted() { stop_listening(room) } else if !running { start_listening(room) }
+}
+
+// The clipboard goes back before Flame leaves, whether Blood decides that or macOS asks for it.
+priv fn stop_keyboard(room: u64) needs { Mac } {
+    stop_listening(room)
+    return_clipboard(room)
+}
+
+@c_fn("flame_leaving")
+pub fn on_leaving(block: u64, note: u64) needs { Mac } { stop_keyboard(remembered(block)) }
+
+@c_fn("flame_focus_notice")
+pub fn on_focus_notice(block: u64, note: u64) needs { Mac } { Mac.start_work(main_queue(), remembered(block), Mac.focus_changer()) }
+
+@c_fn("flame_focus")
+pub fn on_focus(room: u64) needs { Mac } {
+    let k = take_keys(room) ?? return
+    k.in_flame = Mac.key_window(Mac.application(Mac.applications())) is .Some(_)
+    forget_line(mut k.line)
+    tell_name(mut k)
+    k.app = 0 // Keys meant for the last app must not land in this one.
+    let waiting = !k.held.is_empty()
+    let ticket = k.ticket
+    give_keys(room, move k)
+    if waiting { settle(ticket) }
+}
+
+priv fn hear_focus(room: u64) needs { Mac } {
+    let changed = block_with(Mac.focus_notice().raw(), room)
+    let leaving = block_with(Mac.leaving_notice().raw(), room)
+    let center = Mac.center(Mac.notices())
+    let _key = Mac.hear(center, constant(c"NSWindowDidBecomeKeyNotification"), .None, .None, changed)
+    let _other = Mac.hear(center, constant(c"NSWindowDidResignKeyNotification"), .None, .None, changed)
+    let _app = Mac.hear(Mac.app_notices(Mac.workspace(Mac.workspaces())), constant(c"NSWorkspaceDidActivateApplicationNotification"), .None, .None, changed)
+    let _quit = Mac.hear(center, constant(c"NSApplicationWillTerminateNotification"), .None, .None, leaving)
+    Mac.let_go(changed)
+    Mac.let_go(leaving)
+}
+
+priv fn loan_now(room: u64) -> Option<Loan> needs { Mac } {
+    let place = number_at(room + LOAN)
+    let loan = std.hot.box_take<Option<Loan>>(place)
+    std.hot.box_put(place, loan)
+    loan
+}
+
+// Whoever puts a loan here has kept what is in it.
+priv fn set_loan(room: u64, move next: Option<Loan>) needs { Mac } {
+    let last = loan_now(room)
+    let place = number_at(room + LOAN)
+    let _ = std.hot.box_take<Option<Loan>>(place)
+    std.hot.box_put(place, move next)
+    if last is .Some(old) { Mac.drop(old.provider); Mac.drop(old.original) }
+}
+
+// An app asks for the text when it pastes. This says so, which is how Flame knows when to give the clipboard back.
+priv fn provider_class() -> Thing needs { Mac } {
+    let class = own_class(c"FlameLoan", c"NSObject", [(Mac.selector(c"pasteboard:item:provideDataForType:"), Mac.text_lender().raw(), c"v@:@@@")])
+    if Mac.promise(c"NSPasteboardItemDataProvider") is .Some(provides) { let _ = Mac.make_promise(class, provides) } // macOS checks.
+    class
+}
+
+@c_fn("flame_lend_text")
+pub fn on_lend_text(me: Thing, name: u64, board: u64, item: Thing, kind: Thing) needs { Mac } {
+    let _ = Mac.give_text(item, Mac.attached(me, Mac.selector(c"text")) ?? return, kind)
+    let room = Mac.whole_number(Mac.attached(me, Mac.selector(c"room")) ?? return)
+    let loan = loan_now(room) ?? return
+    if loan.provider.raw != me.raw { return }
+    let _kept = [Mac.keep(loan.provider), Mac.keep(loan.original)]
+    set_loan(room, .Some(Loan { read: true, ..loan }))
+}
+
+@derive(Copy)
+priv struct Due { room: u64, ticket: u64, left: u64 }
+
+// A busy app can take seconds to paste. Giving the clipboard back early would paste what you copied before instead.
+priv fn end_loan_later(due: Due) needs { Mac } {
+    Mac.start_later(Mac.moment(0, 600000000), main_queue(), std.hot.box_new_shared(due), Mac.loan_ender())
+}
+
+priv fn end_loan_soon(room: u64, ticket: u64) needs { Mac } {
+    Mac.start_work(main_queue(), std.hot.box_new_shared(Due { room: room, ticket: ticket, left: 0 }), Mac.loan_ender())
+}
+
+@c_fn("flame_loan_due")
+pub fn on_loan_due(box: u64) needs { Mac } {
+    let due = std.hot.box_into_inner<Due>(box)
+    let loan = loan_now(due.room) ?? return
+    if loan.ticket != due.ticket { return }
+    if loan.read || due.left == 0 { return_clipboard(due.room) } else { end_loan_later(Due { left: due.left - 1, ..due }) }
+}
+
+priv fn return_clipboard(room: u64) needs { Mac } {
+    let loan = loan_now(room) ?? return
+    let version = loan.version
+    for _turn in 0..3 {
+        if Mac.changes(clipboard()) != version { set_loan(room, .None); return } // Someone copied something newer.
+        version = Mac.empty(clipboard())
+        Mac.saw_board(version)
+        let items = board_items(loan.original)
+        if Mac.size(items) == 0 || Mac.place(clipboard(), items) { set_loan(room, .None); return }
+    }
+    let _kept = [Mac.keep(loan.provider), Mac.keep(loan.original)]
+    set_loan(room, .Some(Loan { version: version, ..loan }))
+    end_loan_later(Due { room: room, ticket: loan.ticket, left: 0 })
+}
+
+// Everything on the clipboard, as board_items puts it back.
+priv fn whole_board(items: Thing) -> Option<Thing> needs { Mac } {
+    let copies: Vec<Thing> = []
+    for i in 0..Mac.size(items) {
+        let types = Mac.types(Mac.item(items, i)) ?? return .None
+        let parts: Vec<(Thing, Thing)> = []
+        for t in 0..Mac.size(types) {
+            let kind = Mac.item(types, t)
+            parts.push((kind, Mac.data_as(Mac.item(items, i), kind) ?? continue))
+        }
+        if parts.is_empty() { return .None }
+        copies.push(pairs(parts))
+    }
+    .Some(list(copies))
+}
+
+priv fn lend_clipboard(room: u64, text: str, ticket: u64) -> bool needs { Mac } {
+    let board = clipboard()
+    let before = Mac.changes(board)
+    let original: Option<Thing> = .None
+    if loan_now(room) is .Some(last) { if last.version == before { original = .Some(last.original) } }
+    if original is .None { original = whole_board(Mac.items_on(board) ?? return false) }
+    let kept = original ?? return false
+    if Mac.changes(board) != before { return false }
+    let provider = Mac.new(provider_class())
+    Mac.attach(provider, Mac.selector(c"text"), .Some(ns(text)), 1)
+    Mac.attach(provider, Mac.selector(c"room"), .Some(Mac.a_number(Mac.numbers(), room.to_i64())), 1)
+    let item = Mac.lend(Mac.new(Mac.board_item()))
+    let _ = Mac.set_data(item, Mac.lend(Mac.new(Mac.datas())), ns("org.nspasteboard.TransientType"))
+    let _ = Mac.set_provider(item, provider, list([constant(c"NSPasteboardTypeString")]))
+    let since = std.perf.now_ns()
+    let version = Mac.empty(board)
+    Mac.saw_board(version)
+    let written = Mac.place(board, list([item])) && Mac.changes(board) == version
+    set_loan(room, .Some(Loan { provider: provider, original: Mac.keep(kept), version: version, ticket: ticket, since: since }))
+    if written { end_loan_later(Due { room: room, ticket: ticket, left: 16 }) } else { return_clipboard(room) }
+    written
+}
+
+priv fn awaited(room: u64, ticket: u64) -> bool needs { Mac } {
+    let k = take_keys(room) ?? return false
+    let current = !k.held.is_empty() && k.ticket == ticket
+    give_keys(room, move k)
+    current
+}
+
+priv fn expand(mut s: State, move wanted: Expansion) needs { Mac, std.sys.Fs } {
+    let ticket = wanted.ticket
+    if !awaited(s.room, ticket) { return }
+    if loan_now(s.room) is .Some(loan) {
+        if loan.version != Mac.changes(clipboard()) { set_loan(s.room, .None) } // Someone copied something newer.
+        // The app may not have pasted the last snippet yet. A clipboard tool can read it first, so being read isn't enough.
+        else if !loan.read || std.perf.now_ns() - loan.since < 600000000 {
+            later(20, EXPAND, std.hot.box_new_shared(move wanted))
+            return
+        }
+    }
+    watch_clipboard(mut s) // Saves what you copied last, before it is lent.
+    if Mac.trusted() && lend_clipboard(s.room, wanted.text, ticket) {
+        let k = take_keys(s.room) ?? return
+        k.lent = ticket
+        give_keys(s.room, move k)
+    }
+    settle(ticket)
+}

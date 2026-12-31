@@ -76,11 +76,13 @@ The host uses Apple Security's [key encryption APIs](https://developer.apple.com
 
 ### Snippets as you type
 
-[typing.blood](typing.blood) decides when a trigger is complete. macOS calls [Typing.h](Mac/Typing.h) for every key on its own thread, and that calls Blood through `@export("flame_typed")`. Blood gets the key and a small `@repr(C)` struct that the host owns, and returns which trigger matched and how many characters to delete. The struct holds a fixed 64-byte buffer, so the function allocates nothing and is safe off the main thread.
+[typing.blood](typing.blood) decides when a trigger is complete. macOS calls [keyboard.blood](keyboard.blood) for every key, on a thread of its own, straight into a Blood function marked `@c_fn`. The state it shares with the main loop sits in a `std.hot` box behind an unfair lock. A box that is empty or busy is an answer and not a trap, so the key goes on to the app whatever happens. [caret.blood](caret.blood) asks the app where the caret is on a queue of its own, because a busy app answers late and typing must not wait.
 
-Three things about `@export` were not obvious. The symbol must be listed in [package.blood](package.blood). The exported function can only be called from C, `main` or the body of a test, so it is a thin wrapper around a private function that tests call. A function that declares no `needs` can be called from any C thread.
+macOS sometimes wants an object of yours to call. [mac.blood](mac.blood) makes those classes while Flame runs: `own_class` pairs a method's name with the address of a Blood function. The menu's window and the object that lends your snippet to the clipboard are both made this way.
 
-The host first tried to read the text around the caret through Accessibility. Editors such as Cursor and browsers such as Aside don't expose it reliably, so expansion failed there. Watching the keys instead needs nothing from the app. Ordering is the hard part: the last key of a trigger is held until the replacement is ready, and later keys queue behind it.
+A few things about being called from C were not obvious. The symbol must be listed in [package.blood](package.blood). The function can only be called from C, `main` or the body of a test, so it is a thin wrapper around a private function that tests call. macOS drains what Blood borrowed only on threads it runs itself, so every callback on another thread opens and closes a pool of its own.
+
+Flame first tried to read the text around the caret through Accessibility. Editors such as Cursor and browsers such as Aside don't expose it reliably, so expansion failed there. Watching the keys instead needs nothing from the app. Ordering is the hard part: the last key of a trigger is held until the replacement is ready, and later keys queue behind it.
 
 ### Settings and native controls
 

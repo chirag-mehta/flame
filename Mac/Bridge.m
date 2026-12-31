@@ -43,12 +43,9 @@ void mac_deliver(uint64_t event, uint64_t value) {
 uint64_t mac_delivered(void) { return delivered; }
 
 // For windows.blood, until the launcher's own window and menu are in Blood too.
-static NSString *windowsNote = @"", *clipsNote = @"";
 void *mac_launcher(void) { return (__bridge void *)panel; }
 void *mac_menu(void) { return (__bridge void *)status.menu; }
 void *mac_target(void) { return (__bridge void *)target; }
-void mac_windows_note(SLICE(text)) { windowsNote = STR(text); }
-void mac_clips_note(SLICE(text)) { clipsNote = STR(text); }
 void mac_forget_target(void) { target = nil; }
 void *mac_uses(void) { return (__bridge void *)counts; }
 void *mac_choices(void) { return (__bridge void *)choices; }
@@ -281,8 +278,6 @@ void mac_hide(void) {
     if (NSApp.active && target && !target.terminated) [target activateWithOptions:0];
 }
 
-static void watchFocus(void);
-static void answerDoctor(void);
 static void loadPreferences(void) {
     counts = [[NSUserDefaults.standardUserDefaults dictionaryForKey:@"launches"] mutableCopy] ?: [NSMutableDictionary new];
     choices = [[NSUserDefaults.standardUserDefaults dictionaryForKey:@"choices"] mutableCopy] ?: [NSMutableDictionary new];
@@ -335,8 +330,6 @@ void mac_start(bool background) {
         if (!openedAtLogin()) emit(59);
     }];
     [NSApp finishLaunching];
-    watchFocus();
-    answerDoctor();
     catalog();
     warmIndex();
     [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer){ emit(47); }];
@@ -497,11 +490,9 @@ static NSString *fold(NSString *s) {
     return [s stringByFoldingWithOptions:NSCaseInsensitiveSearch|NSDiacriticInsensitiveSearch|NSWidthInsensitiveSearch locale:NSLocale.currentLocale];
 }
 
-static NSString *pickerName(void);
 uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     NSString *key = STR(f), *s = @"";
     if (IS(key,"recorded")) s = recorded;
-    else if (IS(key,"typing")) s = pickerName();
     else if (IS(key,"pressed")) s = pressedKeys;
     else if (IS(key,"filter")) s = fold(actionsFilter.stringValue);
     else if (IS(key,"pickedSnippet")) s = pickedSnippet;
@@ -529,17 +520,6 @@ uint64_t mac_read(SLICE(f),uint64_t index,uint8_t *out,size_t cap) {
     return d.length;
 }
 
-static NSPasteboard *board(void) { return NSPasteboard.generalPasteboard; }
-
-static id attr(AXUIElementRef element, CFStringRef name) {
-    CFTypeRef value = NULL;
-    AXUIElementCopyAttributeValue(element,name,&value);
-    return CFBridgingRelease(value);
-}
-
-#import "Typing.h"
-#import "Picker.h"
-
 bool mac_run(SLICE(k),SLICE(v)) {
     NSString *type = STR(k), *value = STR(v);
     if (IS(type,"Show Settings")) { [NSApp activateIgnoringOtherApps:YES]; [prefs deminiaturize:nil]; [prefs makeKeyAndOrderFront:nil]; return true; }
@@ -557,8 +537,6 @@ bool mac_run(SLICE(k),SLICE(v)) {
 void mac_more(void) {
     dispatch_async(dispatch_get_main_queue(), ^{ emit(21); });
 }
-
-#import "Doctor.h"
 
 bool mac_prepare(bool personal) {
     pool = objc_autoreleasePoolPush();
