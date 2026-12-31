@@ -37,6 +37,7 @@ priv struct Index {
     whole: bool = false // The next scan may read every folder you chose, also where macOS asks you first.
     notice: str = ""
     missing: str = ""
+    early: Vec<str> = [] // The apps you switched to before Flame knew which ones there are.
     read_once: u64 = 0 // 1 once the apps have been read, and 2 more once the files have.
 }
 
@@ -123,27 +124,28 @@ priv fn placed_at(paths: Vec<str>) -> Vec<Place> needs { Mac } {
 
 // Reads everything again. What comes back replaces what was there.
 priv fn read_all(mut x: Index, home: str) needs { Mac } {
-    Mac.start_work(Mac.queue(25, 0), std.hot.box_new_shared(home.clone()), Mac.app_reader())
-    read_folders(mut x, home)
     x.turn += 1
+    Mac.start_work(Mac.queue(25, 0), std.hot.box_new_shared(AppJob { turn: x.turn, home: home.clone() }), Mac.app_reader())
+    read_folders(mut x, home)
     Mac.start_work(Mac.queue(17, 0), std.hot.box_new_shared(FileJob { turn: x.turn, home: home.clone(), known: x.uses.keys() }), Mac.file_reader())
 }
 
-priv struct AppsFound { apps: Vec<App> = [], history: Map<str, u64> = Map.new() }
+priv struct AppJob { turn: u64, home: str }
+priv struct AppsFound { turn: u64, apps: Vec<App> = [], history: Map<str, u64> = Map.new() }
 
 @c_fn("flame_read_apps")
 pub fn on_read_apps(box: u64) needs { Mac } {
     let pool = Mac.open_pool()
-    let found = find_apps(std.hot.box_into_inner<str>(box))
+    let found = find_apps(std.hot.box_into_inner<AppJob>(box))
     Mac.close_pool(pool)
     deliver(APPS_READ, std.hot.box_new_shared(found))
 }
 
-priv fn find_apps(home: str) -> AppsFound needs { Mac } {
+priv fn find_apps(job: AppJob) -> AppsFound needs { Mac } {
     let paths: Set<str> = Set.new()
     let _finder = paths.insert("/System/Library/CoreServices/Finder.app")
     let files = Mac.files(Mac.file_managers())
-    for root in ["/Applications", "/System/Applications", "/System/Library/CoreServices/Applications", "$home/Applications"] {
+    for root in ["/Applications", "/System/Applications", "/System/Library/CoreServices/Applications", "${job.home}/Applications"] {
         let steps = Mac.walk(files, Mac.file_link(Mac.links(), ns(root)), .None, 2 | 4, 0) ?? continue // Not into packages or hidden folders.
         loop {
             let link = Mac.next_step(steps) ?? break
@@ -157,7 +159,7 @@ priv fn find_apps(home: str) -> AppsFound needs { Mac } {
 
     let by_name = Mac.sort_by(Mac.sort_orders(), ns("lastPathComponent"), true, Mac.selector(c"localizedStandardCompare:"))
     let sorted = Mac.sorted_by(list([ns(path) for path in paths.items_view()]), list([by_name]))
-    let found = AppsFound {}
+    let found = AppsFound { turn: job.turn }
     for i in 0..Mac.size(sorted) {
         let path = said(.Some(Mac.item(sorted, i)))
         let title = std.text.strip_suffix(std.path.file_name_in(.Posix, path) ?? "", ".app") ?? ""
@@ -456,6 +458,7 @@ pub fn on_switched(block: u64, note: Thing) needs { Mac } {
 }
 
 priv fn count_switch(mut x: Index, path: str) needs { Mac } {
+    if x.read_once & 1 == 0 { x.early.push(path.clone()); return }
     if x.apps.any({ app => app.path == path }) { add_use(mut x, path, 1) }
 }
 
@@ -519,9 +522,11 @@ priv fn index_event(mut s: State, event: u64) -> Option<u64> needs { Mac } {
     match event {
         APPS_READ => {
             let found = std.hot.box_into_inner<AppsFound>(s.value)
+            if found.turn != s.index.turn { return .None }
             s.index.apps = found.apps
             s.index.history = found.history
             s.index.read_once |= 1
+            for path in std.mem.take(mut s.index.early) { count_switch(mut s.index, path) }
             .Some(INDEX_CHANGED)
         }
         FILES_READ => {
@@ -532,7 +537,7 @@ priv fn index_event(mut s: State, event: u64) -> Option<u64> needs { Mac } {
             s.index.read_once |= 2
             .Some(FILES_CHANGED)
         }
-        FOLDERS_READ => { take_folders(mut s, std.hot.box_into_inner<FoldersFound>(s.value)); .Some(FILES_CHANGED) }
+        FOLDERS_READ => { take_folders(mut s, std.hot.box_into_inner<FoldersFound>(s.value)); mark_chosen(mut s.catalog, s.index.chosen); .Some(FILES_CHANGED) }
         SEARCH_DUE => { if s.lookup.waiting && s.value == s.lookup.turn { look_now(mut s.lookup) }; .None }
         SEARCH_DONE => if take_search(mut s.lookup, std.hot.box_into_inner<SearchFound>(s.value)) { .Some(MATCHES_FOUND) } else { .None }
         SWITCHED => { count_switch(mut s.index, std.hot.box_into_inner<str>(s.value)); .None }

@@ -68,6 +68,19 @@ priv fn index_name(mut catalog: Catalog, x: Index, path: str, name: str) needs {
     })
 }
 
+// Spotlight can find a file before Flame has read the folder you chose, which ranks it higher.
+priv fn mark_chosen(mut catalog: Catalog, chosen: Set<str>) {
+    for i in 0..catalog.paths.len() { catalog.hints[i].project = chosen.contains(catalog.paths[i]) }
+}
+
+test "files in a folder you chose count as such, whoever found them first" {
+    let catalog = Catalog { paths: ["/a", "/b"], hints: [Hint {}, Hint { project: true }] }
+    let chosen: Set<str> = Set.new()
+    let _ = chosen.insert("/a")
+    mark_chosen(mut catalog, chosen)
+    assert catalog.hints[0].project && !catalog.hints[1].project
+}
+
 // A few hundred files at a time, so that keys you press in between don't wait. True if there are more.
 priv fn index_chunk(mut catalog: Catalog, x: Index) -> bool needs { Mac } {
     let folders = x.folders.len()
@@ -248,8 +261,12 @@ priv fn update(mut s: State, preserve: bool) needs { Mac, std.sys.Fs } {
 }
 
 priv fn merge_files(mut s: State) needs { Mac } {
-    for place in placed_at(s.lookup.files) { index_name(mut s.catalog, s.index, place.path, place.name) }
+    add_found(mut s.catalog, s.index, s.lookup.files)
     s.waiting = s.lookup.waiting
+}
+
+priv fn add_found(mut catalog: Catalog, x: Index, files: Vec<str>) needs { Mac } {
+    for place in placed_at(files) { index_name(mut catalog, x, place.path, place.name) }
 }
 
 priv fn follow_trigger(mut s: State) {
@@ -528,7 +545,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                         if event == INDEX_CHANGED { s.catalog = load_index(s.index) }
                         if event == FILES_CHANGED { s.catalog.warm_offset = 0 }
                         let pending = index_chunk(mut s.catalog, s.index)
-                        if pending { later(0, MORE_FILES, 0) }
+                        if pending { later(0, MORE_FILES, 0) } else { add_found(mut s.catalog, s.index, s.lookup.files) } // Or what you are looking at would go.
                         if s.visible && s.mode == 0 && !browsing(s) && (!pending || (event == INDEX_CHANGED && s.rows.is_empty())) { update(mut s, true) }
                     }
                     MATCHES_FOUND => {
