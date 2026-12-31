@@ -436,9 +436,8 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
             start_windows(mut s.windows)
             start_history(mut s.history, "$home/Library/Application Support/Flame/Clipboard")
             Mac.close_pool(lent)
-            let never = Mac.keep(Mac.never(Mac.dates()))
             loop {
-                let event = next_event(mut s, never) ?? continue
+                let event = next_event(mut s) ?? continue
                 if event == PRESSED { event = shortcut_pressed(mut s, s.value) ?? continue }
                 if event == LAUNCHED { event = if s.shortcuts.spotlight { 72 } else if s.shortcuts.waiting[0] { 36 } else { 1 } }
                 if s.panel.open && panel_event(mut s, event) { continue }

@@ -538,7 +538,6 @@ extern service Mac {
     @objc("updateWindows") fn keep_windows_current(app: Thing)
     @objc("nextEventMatchingMask:untilDate:inMode:dequeue:") fn next_event(app: Thing, kinds: u64, until: Thing, mode: Thing, take: bool) -> Option<Thing>
     @objc("sendEvent:") fn pass_on(app: Thing, event: Thing)
-    @objc("distantFuture") fn never(class: Thing) -> Thing
     @objc("dateWithTimeIntervalSinceNow:") fn date_in(class: Thing, seconds: f64) -> Thing
     @objc("tag") fn tag(o: Thing) -> i64
     @c_symbol("flame_nudge") fn nudger() -> std.ffi.CFn<fn(u64) -> ()>

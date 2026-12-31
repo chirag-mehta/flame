@@ -48,10 +48,11 @@ priv fn waiting_event() -> Option<(u64, u64)> needs { Mac } {
 
 priv fn the_app() -> Thing needs { Mac } { Mac.application(Mac.applications()) }
 
-// What macOS lends Flame lasts until this is called again.
-priv fn next_event(mut s: State, until: Thing) -> Option<u64> needs { Mac } {
+// What macOS lends Flame lasts until this is called again. .None if nothing happens in time.
+priv fn next_event(mut s: State, seconds: f64 = 1000000000.0) -> Option<u64> needs { Mac } {
     fresh_pool(mut s)
     let app = the_app()
+    let until = Mac.date_in(Mac.dates(), seconds)
     Mac.keep_windows_current(app)
     loop {
         if waiting_event() is .Some((event, value)) { s.value = value; return .Some(event) }
