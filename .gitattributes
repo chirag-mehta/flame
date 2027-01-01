@@ -1,0 +1,2 @@
+# GitHub doesn't know Blood yet, and would call this app Shell.
+*.sh linguist-detectable=false
