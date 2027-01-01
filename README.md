@@ -2,9 +2,9 @@
 
 A keyboard launcher for your Mac. It is free, and written entirely in [Blood](https://github.com/anomalyco/blood).
 
-[![Flame opening with Command Space, finding Calendar for “calender”, then a YouTube bookmark and a web address](docs/images/flame.webp)](docs/flame.mp4)
+[![Flame opening with Command Space, finding Calendar for “calender”, then a YouTube bookmark and a web address](docs/images/flame.webp)](docs/flame.mp4?raw=true)
 
-<p align="center"><a href="docs/flame.mp4">Watch the film</a> (41 seconds, with sound)</p>
+<p align="center"><a href="docs/flame.mp4?raw=true">Download the film</a> (41 seconds, with sound)</p>
 
 ## Install
 
