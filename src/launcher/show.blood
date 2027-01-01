@@ -9,15 +9,16 @@ priv fn show(mut s: State, tab: Tab) needs { Mac, std.sys.Fs } {
     leave_folders(mut s.browser)
     s.preview = false
     let opened = !s.visible
+    let prepared = opened && s.ready && tab == .Search && s.front.asked is .None
+    s.ready = false
     s.visible = true
     s.tab = tab
     s.borrowed_tab = false
     s.cursor = 0
-    if tab == .Search {
-        for i in 0..s.catalog.installed { s.catalog.uses[i] = times_used(s.index, s.catalog.paths[i]) }
-    }
+    if tab == .Search { count_uses(mut s) }
     if opened { s.index.checked.clear() }
     open_face(mut s.front)
+    if prepared { Mac.flush(Mac.screen_updates()) } // You see it now, and the list is checked after that.
     edit(mut s, opened)
     close_welcome(mut s) // It was in the same place, so now the launcher covers it.
 }
@@ -34,6 +35,32 @@ priv fn hide(mut s: State) needs { Mac } {
     s.history.asked.clear()
     stop_search(mut s.lookup)
     close_face(mut s.front)
+    get_ready_again(mut s)
+}
+
+priv fn count_uses(mut s: State) { for i in 0..s.catalog.installed { s.catalog.uses[i] = times_used(s.index, s.catalog.paths[i]) } }
+
+// Finding and drawing the first list takes longer than showing a window. So that happens while Flame is closed, and again
+// when something in the list may have changed.
+priv fn get_ready(mut s: State) needs { Mac, std.sys.Fs } {
+    if s.visible || s.ready { return }
+    s.tab = .Search
+    s.borrowed_tab = false
+    s.raw = ""
+    s.typed = ""
+    s.query = ""
+    s.waiting = false
+    count_uses(mut s)
+    update(mut s, false)
+    s.rows.clear()
+    show_now(s.front)
+    s.ready = true
+}
+
+priv fn get_ready_again(mut s: State) needs { Mac } {
+    if s.visible { return }
+    s.ready = false
+    deliver_later(300, .Rested)
 }
 
 // Escape closes one thing at a time.

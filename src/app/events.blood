@@ -12,6 +12,7 @@ priv enum Event {
     SearchTyped
     FilterTyped
     LeftLauncher // You clicked somewhere else.
+    Rested // Long enough after closing to get ready for the next time.
     CommandHeld(u64) // For a moment, without another key. The number says which press it was.
     CommandReleased
     Scrolled { down: bool }

@@ -1,0 +1,171 @@
+/// Command and Space on a dark keyboard, pressed once. The film plays this video twice, because tracing light takes a
+/// hundred times as long as drawing.
+namespace bloodshot.flame_keys
+
+const LASTS_MS: u64 = 4000
+pub const COMMAND_DOWN: u64 = 2400000000
+pub const SPACE_DOWN: u64 = 2500000000
+const TALL: f32 = 0.2 // A key. One unit is as far as from one key to the next.
+const TRAVEL: f32 = 0.085
+const GAP: f32 = 0.11
+
+priv fn at(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+priv fn between(a: f32, b: f32, u: f32) -> f32 { a + (b - a) * u }
+
+@derive(Copy)
+priv struct Cap { x: f32, row: f32, wide: f32, shape: u64, sign: u64 }
+
+pub struct Keyboard {
+    priv caps: Vec<Cap>
+    priv shapes: Vec<bloodshot.MeshId>
+    priv signs: Vec<bloodshot.Map3D>
+    priv panel: bloodshot.MeshId
+}
+
+const WIDTHS: [f32; 6] = [1.0f32, 1.25, 1.5, 1.75, 2.25, 4.0]
+const ROWS: [str; 4] = ["fn ⌃ ⌥ ⌘1.25 space4 ⌘1.25 ⌥ ← ↓ →", "⇧2.25 Z X C V B N M , . / ⇧2.25", "⇪1.75 A S D F G H J K L ; ' ↵1.75", "⇥1.5 Q W E R T Y U I O P [ ] \\1.5"]
+
+// A rectangle with round corners, from above.
+priv fn outline(wide: f32, deep: f32, round: f32) -> Vec<bloodshot.Point2> {
+    let points: Vec<bloodshot.Point2> = []
+    for corner in 0..4 {
+        let (sx, sy): (f32, f32) = [(1.0f32, 1.0f32), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)][corner]
+        for i in 0..9 {
+            let turn = (corner.to_f32() + i.to_f32() / 8.0) * std.f32.PI / 2.0
+            points.push(bloodshot.Point2 { x: sx * (wide / 2.0 - round) + round * std.f32.cos(turn), y: sy * (deep / 2.0 - round) + round * std.f32.sin(turn) })
+        }
+    }
+    points
+}
+
+// "⌘1.25" is a key with that sign, one and a quarter wide.
+priv fn read_key(words: str) -> (str, f32) {
+    for wide in WIDTHS {
+        let end = "$wide".strip_suffix(".0") ?? "$wide"
+        if wide > 1.0 && words.len > end.len && words.ends_with(end) { return (words[0..words.len - end.len].clone(), wide) }
+    }
+    (words.clone(), 1.0)
+}
+
+pub fn keyboard(mut shapes: bloodshot.Geometry3D) -> Keyboard needs { bloodshot.TextHost } fails { bloodshot.Error } {
+    let made = Keyboard { caps: [], shapes: [], signs: [], panel: shapes.add(bloodshot.Mesh3D.panel()) }
+    for wide in WIDTHS {
+        made.shapes.push(shapes.add(bloodshot.Mesh3D.extrude_polygon(outline(wide - GAP, 1.0 - GAP, 0.13), [], bloodshot.ExtrudeOptions { depth: TALL, bevel: 0.03, bevel_segments: 5u32 })))
+    }
+    for row in 0..ROWS.len() {
+        let x: f32 = if row == 0 { 0.5 } else { 0.0 }
+        for words in ROWS[row].split(" ") {
+            let (sign, wide) = read_key(words)
+            let size: f32 = if sign.len > 3 { 88.0 } else { 150.0 }
+            let ink = bloodshot.rasterize_text(512u32, 256u32, sign, bloodshot.TextRasterOptions {
+                size_px: size, face: ui.FACE_MEDIUM, align: .Center, x_px: 256.0, y_px: 128.0 - 0.6 * size
+                background: bloodshot.Rgba2D { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+            })?
+            made.signs.push(ink.upload_linear(mut shapes)?.clamp())
+            let shape = 0u64
+            for i in 0..WIDTHS.len() { if WIDTHS[i] == wide { shape = i } }
+            made.caps.push(Cap { x: x + wide / 2.0, row: row.to_f32(), wide, shape, sign: made.signs.len() - 1 })
+            x += wide
+        }
+    }
+    made
+}
+
+const COMMAND: f32 = 4.125 // Where the two keys are.
+const SPACE: f32 = 6.75
+
+// How far down a key is at `now`, from 0 to 1. It goes down fast and comes back with a little spring.
+priv fn pressed(now: u64, down: u64) -> f32 {
+    if now < down { return 0.0 }
+    let released = down + bloodshot.ms(300)
+    if now < released { return 1.0 - bloodshot.ease_at(.CubicOut, 1.0 - bloodshot.ramp(now, down, bloodshot.ms(70))) * 0.0 - (1.0 - bloodshot.ramp(now, down, bloodshot.ms(70))) }
+    1.0 - bloodshot.type_spring(bloodshot.secs(now - released), 0.22, 0.62)
+}
+
+// Light runs out from the two keys to all the others.
+priv fn glow(now: u64, cap: Cap) -> f32 {
+    let ours = cap.row == 0.0 && (cap.x == COMMAND || cap.x == SPACE)
+    let far = if ours { 0.0 } else { std.f32.sqrt((cap.x - 5.4) * (cap.x - 5.4) * 0.6 + cap.row * cap.row * 1.6) }
+    let starts = if ours { if cap.x == COMMAND { COMMAND_DOWN } else { SPACE_DOWN } } else { SPACE_DOWN + (far * 0.075 * 1.0e9).to_u64() }
+    if now < starts { return 0.0 }
+    let since = bloodshot.secs(now - starts)
+    let flash = std.f32.exp(-since * 3.2)
+    let share: f32 = if ours { 1.0 } else { 0.5 }
+    bloodshot.smoother(bloodshot.ramp(now, starts, bloodshot.ms(90))) * share * (0.42 + 1.0 * flash)
+}
+
+priv fn camera(now: u64) -> bloodshot.Camera3D {
+    let u = bloodshot.ramp(now, 0, bloodshot.ms(LASTS_MS))
+    let drift = u * (2.0 - u) // It slows down and never stops.
+    let knock = if now < SPACE_DOWN { 0.0 } else { std.f32.exp(-bloodshot.secs(now - SPACE_DOWN) * 9.0) * std.f32.sin(bloodshot.secs(now - SPACE_DOWN) * 46.0) }
+    let eye = at(between(1.6, 3.35, drift), between(3.0, 2.25, drift) - 0.02 * knock, between(4.7, 4.25, drift))
+    let aim = at(between(5.0, 5.35, drift), 0.0 - 0.03 * knock, between(-0.15, -0.3, drift))
+    let forward = aim.sub(eye).unit()
+    let sharp = at(5.0, TALL, 0.1).sub(eye).dot(forward)
+    bloodshot.Camera3D.photograph(eye, aim, sharp, 0.24, 0.47, 3.4)
+}
+
+impl bloodshot.Painter for Keyboard {
+    fn draw(keys: Keyboard, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
+        view.stack("keys", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _view =>
+            let now = sample.t_ns
+            stage.scene3d.begin(camera(now), bloodshot.Trace3D {
+                sample_key: .Some(911u64), spp: 24u32, bounces: 4u32, denoise_passes: 4u32, coverage_filter: 0.6, filter_glossy: 1.0
+                environment: at(0.004, 0.0035, 0.0035), exposure: 1.0
+            })
+            let lit = bloodshot.smoother(bloodshot.ramp(now, bloodshot.ms(0), bloodshot.ms(1500)))
+            let flat = bloodshot.Transform3D { x: at(1.0, 0.0, 0.0), y: at(0.0, 0.0, -1.0), z: at(0.0, 1.0, 0.0) }
+            stage.scene3d.instance(keys.panel, bloodshot.Transform3D { x: at(60.0, 0.0, 0.0), y: at(0.0, 0.0, -60.0), z: at(0.0, 1.0, 0.0), origin: at(6.0, -0.2, 0.0) }
+                bloodshot.Material3D { albedo: at(0.03, 0.026, 0.026), roughness: 0.42, metallic: 0.3 })
+            for cap in keys.caps {
+                let ours = cap.row == 0.0 && (cap.x == COMMAND || cap.x == SPACE)
+                let down = if !ours { 0.0 } else { pressed(now, if cap.x == COMMAND { COMMAND_DOWN } else { SPACE_DOWN }) }
+                let hot = glow(now, cap)
+                let top = TALL - TRAVEL * down
+                let z = -cap.row
+                stage.scene3d.instance(keys.shapes[cap.shape], bloodshot.Transform3D { origin: at(cap.x, top - TALL / 2.0, z), ..flat }, bloodshot.Material3D {
+                    albedo: at(0.022, 0.019, 0.019), roughness: 0.46, clearcoat: 0.25, coat_roughness: 0.28
+                })
+                let bright = between(if ours { 0.5 } else { 0.16 }, 2.4, ui.clamp01(hot)) * lit
+                let ink = if hot > 0.0 { at(bright, bright * between(0.9, 0.34, ui.clamp01(hot * 1.4)), bright * between(0.86, 0.3, ui.clamp01(hot * 1.4))) } else { at(bright, bright * 0.93, bright * 0.88) }
+                stage.scene3d.instance(keys.panel, bloodshot.Transform3D { x: at(1.0, 0.0, 0.0), y: at(0.0, 0.0, -0.5), z: at(0.0, 1.0, 0.0), origin: at(cap.x, top + 0.002, z) }
+                    bloodshot.Material3D { albedo: at(0.0, 0.0, 0.0), emission: ink, alpha_map: keys.signs[cap.sign] })
+                if hot > 0.001 {
+                    let size = at((cap.wide - 0.16) / 1.0, 0.0, 0.0)
+                    stage.scene3d.softbox(keys.panel, at(cap.x, -0.12, z), size, at(0.0, 0.0, 0.84), at(13.0 * hot, 0.85 * hot, 0.75 * hot))
+                }
+            }
+            let up = at(0.0, 1.0, 0.0)
+            let sweep = between(-3.0, 9.0, bloodshot.smoother(bloodshot.ramp(now, 0, bloodshot.ms(LASTS_MS))))
+            stage.scene3d.area_light(keys.panel, at(sweep, 3.6, -6.5), at(5.0, 0.0, -0.5), up, 5.0, 0.9, at(70.0 * lit, 62.0 * lit, 58.0 * lit))
+            stage.scene3d.area_light(keys.panel, at(-3.0, 2.2, 1.0), at(4.5, 0.0, 0.0), up, 0.7, 2.6, at(16.0 * lit, 9.0 * lit, 8.0 * lit))
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { log_contrast: 1.08, bloom_threshold: 1.1, bloom_intensity: 0.09, bloom_radius_px: 30.0, vignette: 0.28 })
+        }
+    }
+}
+
+pub fn keys_scene() -> bloodshot.Scene<Keyboard> needs { bloodshot.TextHost } fails { bloodshot.Error } {
+    let shapes = bloodshot.Geometry3D {}
+    let keys = keyboard(mut shapes)?
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Still")
+    seq.seek(COMMAND_DOWN)
+    let _ = seq.beat("Pressed")
+    seq.seek(bloodshot.ms(LASTS_MS))
+    bloodshot.Scene<Keyboard> {
+        title: "Keys", duration_ns: bloodshot.ms(LASTS_MS), rig: move keys, geometry: move shapes, tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec { deep: true, ..bloodshot.CanvasSpec.hd1080p60() }, audio: []
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let params = try { bloodshot.FilmParams.parse(std.os.args())? } catch { problem => return cli.report(problem) }
+        try {
+            let .Some(options) = params.finish()? else { return 0u8 }
+            bloodshot.run_scene_cli(keys_scene()?, options)
+        } catch {
+            problem => { std.sys.Stdio.eprintln("Keys: ${problem.detail}"); 1u8 }
+        }
+    }
+}

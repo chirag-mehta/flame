@@ -113,6 +113,7 @@ priv fn ignite(mut s: State) needs { Mac } {
 priv fn hand_over(mut s: State, turn: u64) needs { Mac, std.sys.Fs } {
     if turn != s.welcome.turn || !s.welcome.leaving { return }
     s.welcome.lesson = true
+    s.ready = false
     show(mut s, .Search)
 }
 

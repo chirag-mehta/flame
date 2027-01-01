@@ -13,11 +13,12 @@ priv fn hear(mut s: State, move event: Event) needs { Mac, std.sys.Fs } {
         .SearchTyped => edit(mut s)
         .FilterTyped | .ActionKeys(_) | .PointerOnAction(_) => {} // The actions have closed since.
         .LeftLauncher => hide(mut s)
+        .Rested => get_ready(mut s)
         .CommandHeld(press) => show_hints(mut s, press)
         .CommandReleased => hide_hints(mut s)
         .Scrolled { down } => wheel(mut s, down)
 
-        .Index(news) => { let change = take_news(mut s, news); show_change(mut s, change) }
+        .Index(news) => { let change = take_news(mut s, news); show_change(mut s, change); get_ready_again(mut s) }
         .MoreFiles => index_more(mut s, false)
         .FolderRead(folder) => show_folder(mut s, folder)
         .History(news) => hear_history(mut s, news)

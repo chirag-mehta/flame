@@ -5,6 +5,7 @@ namespace flame
 priv struct State {
     // What you are looking at.
     visible: bool = false
+    ready: bool = false // The first list is drawn, and the window only has to appear.
     tab: Tab = .Search
     borrowed_tab: bool = false // A colon in the search opened Snippets, so deleting it goes back.
     rows: Vec<Row> = []
