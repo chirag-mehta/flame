@@ -1,0 +1,21 @@
+# The other tabs
+open clipboard
+picture clipboard
+press down down down
+picture clipboard-down
+type git
+picture clipboard-filter
+press cmd+k
+picture clipboard-actions
+press esc cmd+delete down cmd+k
+type remove
+press return
+picture clipboard-forgotten
+open snippets
+press down
+picture snippets
+press cmd+k up
+picture snippets-actions
+press esc
+type meet
+picture snippets-filter

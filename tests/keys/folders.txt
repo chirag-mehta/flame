@@ -1,0 +1,22 @@
+# Folders
+type orch
+press right
+picture folder
+type des
+picture folder-filter
+press delete delete delete left
+picture folder-back
+press right down right
+picture folder-deeper
+press delete
+picture folder-up
+press esc
+picture folder-escape
+press cmd+a delete
+type ~/Projects/
+picture folder-typed
+press down right
+picture folder-typed-deeper
+
+press cmd+a delete
+picture folder-left

@@ -1,0 +1,12 @@
+open emoji
+press down down tab tab tab tab
+picture emoji
+type rocket
+picture emoji-filter
+open search
+type :mee
+picture colon
+press cmd+a delete
+type : par
+picture colon-emoji
+

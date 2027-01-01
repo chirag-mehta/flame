@@ -1,0 +1,139 @@
+namespace flame
+
+// flame play presses real keys in a launcher that nobody sees, on made-up data, and saves pictures along the way. They
+// show whether a change broke a key, and the launch video is made of them. A script has one step on each line:
+//
+//     type orch                 each letter, like a person would
+//     press down cmd+k          keys, with what is held before a +
+//     hold cmd                  a key that stays down
+//     let go                    until here
+//     wait 300                  milliseconds
+//     open clipboard            a tab, or a page of Settings
+//     picture actions           saved as actions.png
+//
+// The keys do what they always do, so a script should not open, copy or paste anything.
+
+priv const KEY_NAMES: [(str, u64, str); 29] = [
+    ("return", KEY_RETURN, "\r"), ("tab", KEY_TAB, "\t"), ("space", KEY_SPACE, " "), ("delete", KEY_DELETE, "\u{7f}"), ("esc", KEY_ESCAPE, "\u{1b}")
+    ("left", KEY_LEFT, "\u{f702}"), ("right", KEY_RIGHT, "\u{f703}"), ("down", KEY_DOWN, "\u{f701}"), ("up", KEY_UP, "\u{f700}"), ("comma", KEY_COMMA, ",")
+    ("1", KEY_1, "1"), ("2", KEY_2, "2"), ("3", KEY_3, "3"), ("a", KEY_A, "a"), ("c", KEY_C, "c"), ("e", KEY_E, "e"), ("f", KEY_F, "f"), ("g", KEY_G, "g")
+    ("i", KEY_I, "i"), ("k", KEY_K, "k"), ("n", KEY_N, "n"), ("r", KEY_R, "r"), ("s", KEY_S, "s"), ("u", KEY_U, "u"), ("v", KEY_V, "v"), ("w", KEY_W, "w")
+    ("x", KEY_X, "x"), ("y", KEY_Y, "y"), ("z", KEY_Z, "z")
+]
+
+priv const HELD: [(str, u64); 4] = [("cmd", COMMAND), ("shift", SHIFT), ("alt", OPTION), ("ctrl", CONTROL)]
+
+priv struct KeyPress {
+    code: u64
+    flags: u64
+    text: str
+}
+
+// Like cmd+shift+c. .None if there is no such key here.
+priv fn key_press(name: str) -> Option<KeyPress> {
+    let parts = name.split("+")
+    let flags: u64 = 0
+    for part in parts.slice(0, parts.len() - 1) { flags |= held_flag(part)? }
+    for (key, code, text) in KEY_NAMES { if key == parts[parts.len() - 1] { return .Some(KeyPress { code: code, flags: flags, text: text.clone() }) } }
+    .None
+}
+
+priv fn held_flag(name: str) -> Option<u64> {
+    for (held, flag) in HELD { if held == name { return .Some(flag) } }
+    .None
+}
+
+test "keys are written as they are said" {
+    let it = key_press("cmd+shift+c") ?? KeyPress { code: 0, flags: 0, text: "" }
+    assert it.code == KEY_C && it.flags == COMMAND | SHIFT && it.text == "c"
+    assert key_press("cmd+nothing") is .None && key_press("down") is .Some(_)
+}
+
+priv fn play(script: str, folder: str) -> u8 needs { Mac, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let s = State { visible: true, room: make_room() }
+    let shoot = Shoot { folder: folder.clone(), names: [] }
+    let window = hidden_launcher(mut s)
+    let steps = std.sys.Fs.read_text(script)?.split("\n")
+    demo_clips(mut s, "$folder/demo-history")
+    look_up(mut s, "")
+    for i in 0..steps.len() {
+        let step = steps[i].trim()
+        if step.is_empty() || step.starts_with("#") { continue }
+        let gap = step.find(" ") ?? step.len()
+        let word = step[0..gap]
+        let rest = step[gap..].trim()
+        let known = match word {
+            "type" => { type_text(mut s, window, rest); true }
+            "press" => press_all(mut s, window, rest.split(" "))
+            "hold" => if held_flag(rest) is .Some(flag) { change_held(mut s, window, flag); true } else { false }
+            "let" => { change_held(mut s, window, 0); true }
+            "wait" => { let_time_pass(mut s, std.num.parse_u64(rest) ?? 0); true }
+            "open" => { if open_demo(mut s, rest) is .Some(opened) { window = opened; true } else { false } }
+            "picture" => { let_time_pass(mut s, 200); shoot.take(mut s, window, rest); true }
+            _ => false
+        }
+        if Mac.key_window(the_app()) is .Some(_) { std.sys.Stdio.eprintln("Stopped: this would have taken your keyboard"); return 1 }
+        if !known { std.sys.Stdio.eprintln("Line ${i + 1} is not a step: $step"); return 1 }
+    }
+    finish_history(mut s.history)
+    std.sys.Fs.remove_tree("$folder/demo-history")?
+    shoot.ended()
+}
+
+priv fn type_text(mut s: State, window: Thing, words: str) needs { Mac, std.sys.Fs } {
+    let at: u64 = 0
+    while at < words.len() {
+        let next = std.text.next_grapheme(words, at)
+        send_key(mut s, window, KeyPress { code: NO_KEY, flags: 0, text: words[at..next].clone() })
+        at = next
+    }
+}
+
+priv fn press_all(mut s: State, window: Thing, names: Vec<str>) -> bool needs { Mac, std.sys.Fs } {
+    for name in names { send_key(mut s, window, key_press(name) ?? return false) }
+    true
+}
+
+priv fn change_held(mut s: State, window: Thing, flags: u64) needs { Mac, std.sys.Fs } {
+    send(mut s, window, EVENT_MODIFIER, KeyPress { code: NO_KEY, flags: flags, text: "" })
+}
+
+priv fn send_key(mut s: State, window: Thing, key: KeyPress) needs { Mac, std.sys.Fs } { send(mut s, window, EVENT_KEY, key) }
+
+// What next_event does with a key, except that the field gets it directly. A window without the keyboard throws it away.
+priv fn send(mut s: State, window: Thing, kind: u64, key: KeyPress) needs { Mac, std.sys.Fs } {
+    let text = ns(key.text)
+    let e = Mac.made_key(Mac.event_class(), kind, Point { x: 0.0, y: 0.0 }, key.flags, 0.0, Mac.window_number(window), .None, text, text, false, key.code.to_u16()) ?? return
+    if !settings_took(mut s, e) && !launcher_took(mut s, e) && kind == EVENT_KEY && Mac.focused(window) is .Some(field) { Mac.key_down(field, e) }
+    let_time_pass(mut s, 30)
+}
+
+// The real main loop, except that nothing of yours gets in.
+priv fn let_time_pass(mut s: State, ms: u64) needs { Mac, std.sys.Fs } {
+    let since = std.perf.now_ns()
+    while std.perf.now_ns() - since < ms * 1000000 {
+        match next_event(mut s, 0.01) ?? continue {
+            .Index(_) => { if s.waiting && !browsing(s) { s.waiting = false; update(mut s, true) } }
+            .FolderRead(read) => show_folder(mut s, Folder { path: read.path.clone(), turn: read.turn, entries: demo_children(s.index, read.path) })
+            .Signal(_) => {}
+            event => hear(mut s, event)
+        }
+    }
+}
+
+priv fn open_demo(mut s: State, name: str) -> Option<Thing> needs { Mac, std.sys.Fs } {
+    let tabs: Vec<(str, Tab)> = [("search", .Search), ("clipboard", .Clipboard), ("snippets", .Snippets), ("emoji", .Emoji)]
+    for (known, tab) in tabs {
+        if known != name { continue }
+        s.tab = tab
+        look_up(mut s, "")
+        return .Some((s.front.face ?? return .None).window)
+    }
+    let pages: Vec<(str, Page)> = [("settings", .General), ("settings-snippets", .Snippets), ("settings-access", .Access), ("setup", .Spotlight)]
+    for (known, page) in pages {
+        if known != name { continue }
+        s.settings.page = page
+        return hidden_settings(mut s)
+    }
+    .None
+}

@@ -1,0 +1,13 @@
+# Settings
+open settings-snippets
+picture settings-snippets
+press down down up
+picture settings-down
+type re
+picture settings-filter
+press down down down
+picture settings-filter-down
+press cmd+a delete
+picture settings-cleared
+open settings
+picture settings-general

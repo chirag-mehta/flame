@@ -505,6 +505,9 @@ extern service Mac {
     fn shared(queue: u64, key: u64) -> u64 = "dispatch_queue_get_specific"
     @objc("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:") fn 
         made_event(class: Thing, kind: u64, move at: Point, flags: u64, time: f64, window: i64, context: Option<Thing>, detail: i16, one: i64, two: i64) -> Option<Thing>
+    @objc("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:") fn 
+        made_key(class: Thing, kind: u64, move at: Point, flags: u64, time: f64, window: i64, context: Option<Thing>, text: Thing, plain: Thing, again: bool, code: u16) -> Option<Thing>
+    @objc("keyDown:") fn key_down(view: Thing, event: Thing)
     @objc("postEvent:atStart:") fn queue_event(app: Thing, event: Thing, first: bool)
     @objc("updateWindows") fn keep_windows_current(app: Thing)
     @objc("nextEventMatchingMask:untilDate:inMode:dequeue:") fn next_event(app: Thing, kinds: u64, until: Thing, mode: Thing, take: bool) -> Option<Thing>

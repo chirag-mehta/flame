@@ -1,0 +1,40 @@
+# Search
+type cal
+picture search-typed
+press down down
+picture search-down
+press up up up
+picture search-up
+press delete delete
+picture search-deleted
+press cmd+delete
+picture search-cleared
+type launch
+hold cmd
+wait 300
+picture search-hints
+let go
+picture search-let-go
+press cmd+1
+picture search-failed
+type x
+press delete
+picture search-after-failure
+
+# Actions
+press cmd+k
+picture actions-open
+press down tab
+picture actions-down
+press shift+tab up up
+picture actions-up
+type pa
+picture actions-filtered
+press delete delete esc
+picture actions-closed
+press cmd+k cmd+k
+picture actions-toggled
+press cmd+k cmd+1
+picture actions-number
+press esc
+

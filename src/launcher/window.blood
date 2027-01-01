@@ -103,16 +103,16 @@ priv fn prompt_text(text: str, letters: Thing, colour: Thing) -> Thing needs { M
 // A path is longer than a search, so it gets smaller letters.
 priv fn draw_field(mut f: Front, prompt: str, size: u64) needs { Mac } {
     let field = (f.face ?? return).field
-    if f.size != size {
-        Mac.set_font(field, font(size.to_f64(), MEDIUM))
-        f.line = Mac.cell_size(Mac.cell(field) ?? return).y.ceil()
-        f.size = size
-        f.prompt = ""
-    }
-    if f.prompt != prompt {
-        f.prompt = prompt.clone()
+    let resized = f.size != size
+    if resized { Mac.set_font(field, font(size.to_f64(), MEDIUM)) }
+    if resized || f.prompt != prompt {
         Mac.set_prompt_text(field, prompt_text(prompt, font(size.to_f64(), MEDIUM), cinder()))
         Mac.set_spoken(field, ns(prompt))
+        f.prompt = prompt.clone()
+    }
+    if resized { // An empty field is as tall as its prompt.
+        f.line = Mac.cell_size(Mac.cell(field) ?? return).y.ceil()
+        f.size = size
     }
     let place = Rect { x: 68.0, y: 16.0 + ((48.0 - f.line) / 2.0).floor(), w: 466.0, h: f.line }
     if !same_place(Mac.place_on_screen(field), place) { Mac.set_view_place(field, place) }

@@ -3,10 +3,11 @@ namespace flame
 // flame screenshots draws the pages from made-up data and saves pictures of them. The README uses them, and comparing
 // two sets shows whether a change moved anything.
 
-priv struct Shoot {
+struct Shoot {
     folder: str
     names: Vec<str> // Only these, or all of them if there are none.
     taken: u64 = 0
+    missed: Vec<str> = [] // The window was closed.
 }
 
 // Far from every screen, so nobody sees the windows while they are drawn.
@@ -15,20 +16,47 @@ priv const AWAY: Point = Point { x: -9000.0, y: 0.0 }
 priv fn screenshots(folder: str, names: Vec<str>) -> u8 needs { Mac, std.sys.Fs, std.sys.Stdio } {
     let shoot = Shoot { folder: folder.clone(), names: names.clone() }
     let s = State { visible: true, room: make_room() }
-    let _ = Mac.set_app_kind(the_app(), 1)
+    let window = hidden_launcher(mut s)
+    search_pages(mut s, mut shoot, window)
+    clipboard_pages(mut s, mut shoot, window)
+    snippet_pages(mut s, mut shoot, window)
+    settings_pages(mut s, mut shoot)
+    menu_pages(mut s, mut shoot)
+    shoot.ended()
+}
+
+// 0 if every picture was taken.
+pub fn Shoot.ended(shoot: Shoot) -> u8 needs { std.sys.Stdio } {
+    if !shoot.missed.is_empty() { std.sys.Stdio.eprintln("Nothing was open for ${std.text.join(shoot.missed, ", ")}"); return 1 }
+    if shoot.taken == 0 { std.sys.Stdio.eprintln("No pictures taken"); return 1 }
+    0
+}
+
+// You may be typing somewhere else while this runs, so it must never get the keyboard. This kind of app can't come to the
+// front, and a launcher of this class, made before the real one, says no to keys.
+priv fn hidden_launcher(mut s: State) -> Thing needs { Mac, std.sys.Fs } {
+    let _ = Mac.set_app_kind(the_app(), 2)
+    let _quiet = own_class(c"FlameLauncher", c"NSPanel", [(Mac.selector(c"canBecomeKeyWindow"), Mac.no().raw(), c"B@:")])
     let face = make_face()
     s.front.face = .Some(face)
     Mac.set_spaces(face.window, 1 | 16) // It stays put while you swipe to another space.
     Mac.set_corner_place(face.window, AWAY)
     Mac.bring_up(face.window)
+    type_into(face.window, face.field, end_of(face.field))
     fill_demo(mut s)
-    search_pages(mut s, mut shoot, face.window)
-    clipboard_pages(mut s, mut shoot, face.window)
-    snippet_pages(mut s, mut shoot, face.window)
-    settings_pages(mut s, mut shoot)
-    menu_pages(mut s, mut shoot)
-    if shoot.taken == 0 { std.sys.Stdio.eprintln("No pictures taken"); return 1 }
-    0
+    face.window
+}
+
+priv fn hidden_settings(mut s: State) -> Option<Thing> needs { Mac } {
+    draw_settings(mut s)
+    let window = s.settings.window?
+    // macOS puts a window with a title bar on a screen first, so nothing of it may show yet.
+    Mac.set_alpha(window, 0.0)
+    Mac.set_spaces(window, 1 | 16)
+    Mac.bring_up(window)
+    Mac.set_corner_place(window, AWAY)
+    Mac.set_alpha(window, 1.0)
+    .Some(window)
 }
 
 priv fn search_pages(mut s: State, mut shoot: Shoot, window: Thing) needs { Mac, std.sys.Fs } {
@@ -41,16 +69,9 @@ priv fn search_pages(mut s: State, mut shoot: Shoot, window: Thing) needs { Mac,
         look_up(mut s, words)
         shoot.take(mut s, window, name)
     }
-    s.browser.location = Location { dir: "$DEMO_HOME/Projects/Orchid" }
-    s.browser.trail = [Step { raw: "orch", selected: "$DEMO_HOME/Projects/Orchid", offset: 0 }]
-    fill_field(s.front, "~/Projects/Orchid/")
-    for (name, folder) in [("design", true), ("research", true), ("call-notes.md", false), ("index.html", false), ("launch-plan.md", false)] {
-        s.browser.entries.push(Child { name: name.clone(), key: name.clone(), folder: folder })
-    }
-    s.raw = "~/Projects/Orchid/"
-    s.query = ""
-    update(mut s, false)
+    look_up(mut s, "~/Projects/Orchid/")
     shoot.take(mut s, window, "browse")
+    leave_folders(mut s.browser)
     look_up(mut s, "launch")
     s.hints = true
     draw(mut s)
@@ -113,14 +134,7 @@ priv fn snippet_pages(mut s: State, mut shoot: Shoot, window: Thing) needs { Mac
 }
 
 priv fn settings_pages(mut s: State, mut shoot: Shoot) needs { Mac } {
-    settings_window(mut s.settings, 368)
-    let window = s.settings.window ?? return
-    // macOS puts a window with a title bar on a screen first, so nothing of it may show yet.
-    Mac.set_alpha(window, 0.0)
-    Mac.set_spaces(window, 1 | 16)
-    Mac.bring_up(window)
-    Mac.set_corner_place(window, AWAY)
-    Mac.set_alpha(window, 1.0)
+    let window = hidden_settings(mut s) ?? return
     let pages: Vec<(str, Page)> = [("settings", .General), ("settings-snippets", .Snippets), ("settings-access", .Access), ("setup", .Spotlight)]
     for (name, page) in pages {
         s.settings.page = page
@@ -154,6 +168,7 @@ priv fn look_up(mut s: State, words: str) needs { Mac, std.sys.Fs } {
     edit(mut s)
     stop_search(mut s.lookup) // Spotlight would answer with your own files.
     s.waiting = false
+    if browsing(s) { s.browser.entries = demo_children(s.index, s.browser.location.dir) }
     update(mut s, false)
 }
 
@@ -165,7 +180,7 @@ pub fn Shoot.take(mut shoot: Shoot, mut s: State, window: Thing, name: str) need
         if next_event(mut s, 0.05) is .Some(.Picture(photo)) { hear_picture(mut s, photo) }
     }
     flush(mut s)
-    if save_picture(window, "${shoot.folder}/$name.png") { shoot.taken += 1 }
+    if save_picture(window, "${shoot.folder}/$name.png") { shoot.taken += 1 } else { shoot.missed.push(name.clone()) }
 }
 
 pub fn Shoot.take_settings(mut shoot: Shoot, mut s: State, window: Thing, name: str) needs { Mac } {

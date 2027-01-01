@@ -35,7 +35,7 @@ priv fn demo_apps(mut x: Index) {
 }
 
 priv fn demo_files(mut x: Index) {
-    let folders: Vec<str> = ["Projects/Orchid", "Projects/Orchid/design", "Projects/Lighthouse", "Projects/Lighthouse/design", "Trips/California", "Trips/Kyoto"]
+    let folders: Vec<str> = ["Projects/Orchid", "Projects/Orchid/design", "Projects/Orchid/research", "Projects/Lighthouse", "Projects/Lighthouse/design", "Trips/California", "Trips/Kyoto"]
     for path in folders { x.folders.push(demo_place(mut x.kinds, path, .Folder)) }
     let files: Vec<str> = [
         "Projects/Orchid/launch-plan.md", "Projects/Orchid/call-notes.md", "Projects/Orchid/design/logo.png", "Projects/Orchid/design/poster.pdf"
@@ -49,6 +49,18 @@ priv fn demo_place(mut kinds: Map<str, Kind>, path: str, kind: Kind) -> Place {
     let whole = "$DEMO_HOME/$path"
     kinds.insert(whole.clone(), kind)
     Place { path: whole, name: (std.path.file_name_in(.Posix, path) ?? "").lower() }
+}
+
+priv fn demo_children(x: Index, dir: str) -> Vec<Child> {
+    let found: Vec<Child> = []
+    for (places, folder) in [(x.folders.clone(), true), (x.files.clone(), false)] {
+        for place in places {
+            let name = place.path.strip_prefix("$dir/") ?? continue
+            if !name.contains("/") { found.push(Child { name: name.clone(), key: name.lower(), folder: folder }) }
+        }
+    }
+    found.sort_by { a, b => if a.folder == b.folder { a.key.cmp(b.key) } else { b.folder.cmp(a.folder) } }
+    found
 }
 
 // The files don't exist, so macOS can only know their icons by how their names end.
