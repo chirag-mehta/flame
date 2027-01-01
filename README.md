@@ -11,7 +11,7 @@ A keyboard launcher for your Mac. It is fast, free, and written entirely in [Blo
 Paste this into Claude Code, Codex, Cursor or another assistant on your Mac:
 
 ```text
-Install Flame on this Mac. Follow https://github.com/chirag-mehta/flame/blob/main/docs/install.md
+Install Flame on this Mac from https://github.com/chirag-mehta/flame
 ```
 
 Or run one line yourself:
@@ -22,7 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/chirag-mehta/flame/main/install.sh 
 
 Or download [Flame.dmg](https://github.com/chirag-mehta/flame/releases/latest/download/Flame.dmg). macOS makes you [allow it once](docs/install.md#or-download-it).
 
-Flame then shows you around in a minute. You need a Mac with Apple silicon and macOS 15 or later.
+Flame then shows you around in a minute. [Everything about installing](docs/install.md), also for assistants. You need a Mac with Apple silicon and macOS 15 or later.
 
 ## What it does
 
@@ -67,7 +67,6 @@ From [Alfred's own pages](https://www.alfredapp.com/help/) about version 6.0.6, 
 - [Shortcuts, settings and windows](docs/shortcuts.md)
 - [Searching, browsing, websites and answers](docs/search.md)
 - [Clipboard, snippets and emoji](docs/clipboard-and-snippets.md), and what Flame keeps about you
-- [Installing, updating and removing](docs/install.md)
 - [Working on Flame](docs/contributing.md)
 - [What a desktop app in Blood is like](docs/blood.md), with measurements
 - [How the film and these pictures are made](film/README.md)

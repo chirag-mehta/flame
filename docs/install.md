@@ -7,7 +7,7 @@ You need a Mac with Apple silicon and macOS 15 or later. Nothing else.
 Paste this into Claude Code, Codex, Cursor or anything else that can run commands on your Mac:
 
 ```text
-Install Flame on this Mac. Follow https://github.com/chirag-mehta/flame/blob/main/docs/install.md
+Install Flame on this Mac from https://github.com/chirag-mehta/flame
 ```
 
 ## Or run one line
