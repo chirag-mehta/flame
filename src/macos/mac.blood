@@ -135,6 +135,11 @@ extern service Mac {
     @objc("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:")
     fn bitmap(empty: Thing, planes: u64, wide: i64, high: i64, bits: i64, samples: i64, alpha: bool, planar: bool, space: Thing, row: i64, pixel: i64) -> Option<Thing>
     @objc("representationUsingType:properties:") fn saved_as(bitmap: Thing, kind: u64, how: Thing) -> Option<Thing>
+    @objc("initWithCGImage:") fn bitmap_of(empty: Thing, image: Thing) -> Thing
+    @objc("bitmapImageRepByConvertingToColorSpace:renderingIntent:") fn in_space(bitmap: Thing, space: Thing, how: i64) -> Option<Thing>
+    @objc("sRGBColorSpace") fn web_space(class: Thing) -> Thing
+    @objc("windowNumber") fn window_number(window: Thing) -> i64
+    fn picture_of(move place: Rect, which: u32, window: u32, how: u32) -> Option<Thing> = "CGWindowListCreateImage"
     @objc("writeToFile:atomically:") fn write_out(data: Thing, path: Thing, whole: bool) -> bool
     @objc_class("NSGraphicsContext") fn contexts() -> Thing
     @objc("graphicsContextWithBitmapImageRep:") fn context_on(class: Thing, bitmap: Thing) -> Option<Thing>
@@ -724,6 +729,7 @@ extern service Mac {
     @objc("image") fn image_in(view: Thing) -> Option<Thing>
     @objc("imageScaling") fn fit_of(view: Thing) -> u64
     @objc("contentTintColor") fn tint_of(view: Thing) -> Option<Thing>
+    @objc("iconForFileType:") fn icon_for_type(workspace: Thing, ending: Thing) -> Thing
     @objc("iconForFile:") fn icon_of(workspace: Thing, path: Thing) -> Thing
     @objc("isTransparent") fn is_clear(button: Thing) -> bool
     @objc("setTransparent:") fn set_clear(button: Thing, on: bool)

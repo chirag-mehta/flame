@@ -1,0 +1,101 @@
+namespace flame
+
+// The made-up person whose things are in the screenshots. Nothing here is read from your Mac.
+
+priv const DEMO_HOME: str = "/Users/sam"
+
+priv fn fill_demo(mut s: State) needs { Mac, std.sys.Fs } {
+    s.home = DEMO_HOME
+    s.shortcuts.keys = [1, 1]
+    s.shortcuts.used = true
+    demo_apps(mut s.index)
+    demo_files(mut s.index)
+    demo_icons(s)
+    s.catalog = load_index(s.index, s.home)
+    while index_chunk(mut s.catalog, s.index) {}
+    s.snippets = [
+        Snippet { key: ":addr", text: "Sam Rivera\n12 Garden Lane\nPortland, OR 97205" }
+        Snippet { key: ":email", text: "sam@example.org" }
+        Snippet { key: ":hello", text: "Hi there,\n\nThanks for getting in touch. I’ll read this properly today and come back to you tomorrow.\n\nSam" }
+        Snippet { key: ":meet", text: "Here is a link to find a time that suits you: example.org/sam" }
+        Snippet { key: ":review", text: "Looks good to me. Two small comments inside, nothing that blocks the release." }
+        Snippet { key: ":shrug", text: "¯\\_(ツ)_/¯" }
+        Snippet { key: ":standup", text: "Yesterday:\nToday:\nIn the way:" }
+    ]
+}
+
+priv fn demo_apps(mut x: Index) {
+    // The ones that come with every Mac, used most first.
+    let names: Vec<str> = ["Safari", "Mail", "Calendar", "Notes", "Music", "Maps", "Photos", "Reminders", "Calculator", "Preview", "Messages", "Weather", "Podcasts"]
+    for name in names {
+        let path = if name == "Safari" { "/Applications/Safari.app" } else { "/System/Applications/$name.app" }
+        x.uses.insert(path.clone(), 100 - x.apps.len() * 5)
+        x.apps.push(App { path: path, title: name.clone(), name: name.lower() })
+    }
+}
+
+priv fn demo_files(mut x: Index) {
+    let folders: Vec<str> = ["Projects/Orchid", "Projects/Orchid/design", "Projects/Lighthouse", "Projects/Lighthouse/design", "Trips/California", "Trips/Kyoto"]
+    for path in folders { x.folders.push(demo_place(mut x.kinds, path, 2)) }
+    let files: Vec<str> = [
+        "Projects/Orchid/launch-plan.md", "Projects/Orchid/call-notes.md", "Projects/Orchid/design/logo.png", "Projects/Orchid/design/poster.pdf"
+        "Projects/Orchid/index.html", "Projects/Lighthouse/index.html", "Projects/Lighthouse/budget.csv", "Projects/Lighthouse/launch-video.mov"
+        "Trips/California/packing.txt", "Trips/Kyoto/tickets.pdf", "Trips/Kyoto/temples.pdf"
+    ]
+    for path in files { x.files.push(demo_place(mut x.kinds, path, 1)) }
+}
+
+priv fn demo_place(mut kinds: Map<str, u64>, path: str, kind: u64) -> Place {
+    let whole = "$DEMO_HOME/$path"
+    kinds.insert(whole.clone(), kind)
+    Place { path: whole, name: (std.path.file_name_in(.Posix, path) ?? "").lower() }
+}
+
+// The files don't exist, so macOS can only know their icons by how their names end.
+priv fn demo_icons(s: State) needs { Mac } {
+    let on = (s.front.face ?? return).paper
+    for file in s.index.files {
+        let parts = file.name.split(".")
+        Mac.set_entry(on.icons, Mac.icon_for_type(shared_workspace(), ns(parts[parts.len() - 1])), ns(file.path))
+    }
+}
+
+priv fn demo_clips(mut s: State, folder: str) needs { Mac } {
+    start_history(mut s.history, folder)
+    s.history.paused = false
+    let text = constant(c"NSPasteboardTypeString")
+    let words: Vec<(u64, str)> = [
+        (1, "The launch moves to Thursday. Everything else stays as planned.")
+        (4, "git rebase --interactive origin/main")
+        (55, "https://example.org/orchid/press-kit")
+        (130, "Flour 500 g\nWater 350 g\nSalt 10 g\nStarter 100 g")
+        (1500, "“Simplicity is a great virtue, but it requires hard work to achieve it.”")
+        (3100, "SELECT name, city FROM visitors ORDER BY city;")
+    ]
+    for (minutes, words) in words { demo_clip(mut s, minutes, [(text, Mac.encoded(ns(words), UTF8) ?? return)]) }
+    demo_clip(mut s, 12, [(constant(c"NSPasteboardTypePNG"), sunset() ?? return)])
+    let rich = "{\\rtf1\\ansi\\f0\\fs30 Ship it when the \\b last test\\b0  is green, \\i not before\\i0 .}"
+    demo_clip(mut s, 21, [(constant(c"NSPasteboardTypeRTF"), Mac.encoded(ns(rich), UTF8) ?? return), (text, Mac.encoded(ns("Ship it when the last test is green, not before."), UTF8) ?? return)])
+    demo_clip(mut s, 70, [(constant(c"NSPasteboardTypeFileURL"), Mac.encoded(ns("file://$DEMO_HOME/Trips/Kyoto/tickets.pdf"), UTF8) ?? return), (text, Mac.encoded(ns("tickets.pdf"), UTF8) ?? return)])
+    s.clips.sort_by { a, b => b.id.cmp(a.id) }
+}
+
+// It goes through the code that reads a real clipboard, and stays in memory.
+priv fn demo_clip(mut s: State, minutes: u64, parts: Vec<(Thing, Thing)>) needs { Mac } {
+    let (found, _) = snapshot(board_items(list([pairs(parts)])))
+    let entry = found ?? return
+    let id = micros() - minutes * 60000000
+    cache_entry(s.history, id, entry_dictionary(entry))
+    s.clips.push(Clip { id: id, title: entry.title, kind: entry.kind, bytes: entry.bytes })
+}
+
+// Something to copy: the sun going down behind hills.
+priv fn sunset() -> Option<Thing> needs { Mac } {
+    let picture = start_picture(1200, 900, 1.0) ?? return .None
+    let whole = Rect { x: 0.0, y: 0.0, w: 1200.0, h: 900.0 }
+    fill(Mac.rounded_path(Mac.paths(), whole, 0.0, 0.0), [shade(1.0, 0.72, 0.42), shade(0.96, 0.42, 0.4), shade(0.36, 0.2, 0.44)], 90.0)
+    fill(Mac.rounded_path(Mac.paths(), Rect { x: 690.0, y: 330.0, w: 230.0, h: 230.0 }, 115.0, 115.0), [shade(1.0, 0.78, 0.45), shade(1.0, 0.95, 0.8)], 90.0)
+    fill(trace([[0.0, 360.0], [420.0, 470.0, 140.0, 420.0, 260.0, 560.0], [1200.0, 380.0, 640.0, 350.0, 900.0, 420.0], [1200.0, 0.0], [0.0, 0.0]]), [shade(0.3, 0.16, 0.34), shade(0.56, 0.27, 0.4)], 90.0)
+    fill(trace([[0.0, 210.0], [600.0, 250.0, 180.0, 300.0, 380.0, 180.0], [1200.0, 290.0, 800.0, 320.0, 1000.0, 370.0], [1200.0, 0.0], [0.0, 0.0]]), [shade(0.12, 0.08, 0.17), shade(0.27, 0.14, 0.29)], 90.0)
+    finish_picture(picture)
+}

@@ -146,7 +146,7 @@ priv fn index_event(mut s: State, event: u64) -> Option<u64> needs { Mac } {
 }
 
 // Waits until there is something to search, for the commands that print or measure. False if it takes too long.
-priv fn index_ready(mut s: State) -> bool needs { Mac, std.sys.Fs, std.sys.Env } {
+priv fn index_ready(mut s: State) -> bool needs { Mac, std.sys.Fs } {
     s.index.whole = true
     read_all(mut s.index, s.home)
     let since = std.perf.now_ns()
@@ -155,7 +155,7 @@ priv fn index_ready(mut s: State) -> bool needs { Mac, std.sys.Fs, std.sys.Env }
         let event = next_event(mut s, 0.05) ?? continue
         let _shown = index_event(mut s, event)
     }
-    s.catalog = load_index(s.index)
+    s.catalog = load_index(s.index, s.home)
     while index_chunk(mut s.catalog, s.index) { fresh_pool(mut s) }
     true
 }

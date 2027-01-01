@@ -14,6 +14,9 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
         if args.len() == 1 && args[0] == "doctor" {
             provide { Mac } { return if ask_doctor()? { 0 } else { 1 } }
         }
+        if args.len() > 1 && args[0] == "screenshots" {
+            provide { Mac } { return screenshots(args[1], args.slice(2, args.len())) }
+        }
         if args.len() == 2 && args[0] == "--icons" {
             provide { Mac } { return if icons(args[1]) { 0 } else { 1 } }
         }
@@ -43,7 +46,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
             start_history(mut s.history, "$home/Library/Application Support/Flame/Clipboard")
             load_uses(mut s.index)
             hear_switches()
-            s.catalog = load_index(s.index)
+            s.catalog = load_index(s.index, s.home)
             read_all(mut s.index, home)
             Mac.close_pool(lent)
             loop {
@@ -130,7 +133,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std
                     10 => show(mut s, (s.mode + 1) % 4)
                     22 => show(mut s, (s.mode + 3) % 4)
                     FILES_CHANGED | INDEX_CHANGED | MORE_FILES => {
-                        if event == INDEX_CHANGED { s.catalog = load_index(s.index) }
+                        if event == INDEX_CHANGED { s.catalog = load_index(s.index, s.home) }
                         if event == FILES_CHANGED { s.catalog.warm_offset = 0 }
                         let pending = index_chunk(mut s.catalog, s.index)
                         if pending { later(0, MORE_FILES, 0) } else { add_found(mut s.catalog, s.index, s.lookup.files) } // Or what you are looking at would go.

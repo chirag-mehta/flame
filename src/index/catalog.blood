@@ -16,7 +16,7 @@ priv struct Catalog {
     warm_offset: u64 = 0
 }
 
-priv fn load_index(x: Index) -> Catalog needs { Mac, std.sys.Fs, std.sys.Env } {
+priv fn load_index(x: Index, home: str) -> Catalog needs { Mac, std.sys.Fs } {
     let catalog = Catalog {}
     catalog.installed = x.apps.len()
     for i in 0..x.apps.len() {
@@ -31,7 +31,7 @@ priv fn load_index(x: Index) -> Catalog needs { Mac, std.sys.Fs, std.sys.Env } {
         catalog.hints[idx].aliases = " ${pair[2]} "
     }
     catalog.apps = catalog.paths.len()
-    let saved = root_paths(saved_folders(std.sys.Env.var("HOME") ?? ""))
+    let saved = root_paths(saved_folders(home))
     for path in saved.items_view() {
         let name = std.path.file_name_in(.Posix, path) ?? continue
         index_name(mut catalog, x, path, name.lower())

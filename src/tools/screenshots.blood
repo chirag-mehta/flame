@@ -1,0 +1,183 @@
+namespace flame
+
+// flame screenshots draws the pages from made-up data and saves pictures of them. The README uses them, and comparing
+// two sets shows whether a change moved anything.
+
+priv struct Shoot {
+    folder: str
+    names: Vec<str> // Only these, or all of them if there are none.
+    taken: u64 = 0
+}
+
+// Far from every screen, so nobody sees the windows while they are drawn.
+priv const AWAY: Point = Point { x: -9000.0, y: 0.0 }
+
+priv fn screenshots(folder: str, names: Vec<str>) -> u8 needs { Mac, std.sys.Fs, std.sys.Stdio } {
+    let shoot = Shoot { folder: folder.clone(), names: names.clone() }
+    let s = State { visible: true, room: make_room() }
+    let _ = Mac.set_app_kind(the_app(), 1)
+    let face = make_face()
+    s.front.face = .Some(face)
+    Mac.set_spaces(face.window, 1 | 16) // It stays put while you swipe to another space.
+    Mac.set_corner_place(face.window, AWAY)
+    Mac.bring_up(face.window)
+    fill_demo(mut s)
+    search_pages(mut s, mut shoot, face.window)
+    clipboard_pages(mut s, mut shoot, face.window)
+    snippet_pages(mut s, mut shoot, face.window)
+    settings_pages(mut s, mut shoot)
+    menu_pages(mut s, mut shoot)
+    if shoot.taken == 0 { std.sys.Stdio.eprintln("No pictures taken"); return 1 }
+    0
+}
+
+priv fn search_pages(mut s: State, mut shoot: Shoot, window: Thing) needs { Mac, std.sys.Fs } {
+    let pages: Vec<(str, str)> = [
+        ("home", ""), ("search", "cal"), ("folders", "design"), ("files", "index"), ("typo", "calender"), ("sum", "(1200 + 340) * 15%"), ("temperature", "72f to c")
+        ("time", "9am tokyo to london"), ("colour", "#c61d33"), ("command", "> git status"), ("command-empty", ">"), ("google", "how to fold a paper crane")
+        ("windows", "snap"), ("window", "left half"), ("setting", "wifi"), ("preferences", "flame settings"), ("nothing", "~/nowhere/")
+    ]
+    for (name, words) in pages {
+        look_up(mut s, words)
+        shoot.take(mut s, window, name)
+    }
+    s.browser.location = Location { dir: "$DEMO_HOME/Projects/Orchid" }
+    s.browser.trail = [Step { raw: "orch", selected: "$DEMO_HOME/Projects/Orchid", offset: 0 }]
+    fill_field(s.front, "~/Projects/Orchid/")
+    for (name, folder) in [("design", true), ("research", true), ("call-notes.md", false), ("index.html", false), ("launch-plan.md", false)] {
+        s.browser.entries.push(Child { name: name.clone(), key: name.clone(), folder: folder })
+    }
+    s.raw = "~/Projects/Orchid/"
+    s.query = ""
+    update(mut s, false)
+    shoot.take(mut s, window, "browse")
+    look_up(mut s, "launch")
+    s.command = true
+    draw(mut s)
+    shoot.take(mut s, window, "hints")
+    s.command = false
+    open_panel(mut s)
+    shoot.take(mut s, window, "actions")
+    s.panel.shown = narrowed(s.panel.all, "copy")
+    s.panel.filtering = true
+    draw_panel(mut s.front, s.panel)
+    shoot.take(mut s, window, "actions-filtered")
+    close_panel(mut s)
+    s.failure = "Couldn’t open launch-plan.md. Check its location or access."
+    draw(mut s)
+    shoot.take(mut s, window, "failure")
+}
+
+priv fn clipboard_pages(mut s: State, mut shoot: Shoot, window: Thing) needs { Mac, std.sys.Fs } {
+    s.mode = 1
+    look_up(mut s, "")
+    shoot.take(mut s, window, "clipboard-empty")
+    s.history.paused = true
+    look_up(mut s, "")
+    shoot.take(mut s, window, "clipboard-paused")
+    s.history.paused = false
+    s.history.locked = true
+    look_up(mut s, "")
+    shoot.take(mut s, window, "clipboard-locked")
+    s.history.locked = false
+    demo_clips(mut s, "${shoot.folder}/demo-history")
+    look_up(mut s, "")
+    shoot.take(mut s, window, "clipboard-text")
+    for (name, kind) in [("clipboard", "Image"), ("clipboard-rich", "Rich text"), ("clipboard-file", "File")] {
+        for i in 0..s.clips.len() { if s.clips[i].kind == kind { s.cursor = i } }
+        draw(mut s)
+        shoot.take(mut s, window, name)
+    }
+    finish_history(mut s.history)
+}
+
+priv fn snippet_pages(mut s: State, mut shoot: Shoot, window: Thing) needs { Mac, std.sys.Fs } {
+    s.mode = 2
+    look_up(mut s, "")
+    s.cursor = 2
+    draw(mut s)
+    shoot.take(mut s, window, "snippets")
+    open_panel(mut s)
+    shoot.take(mut s, window, "snippets-actions")
+    close_panel(mut s)
+    let saved = std.mem.take(mut s.snippets)
+    look_up(mut s, "")
+    shoot.take(mut s, window, "snippets-empty")
+    s.snippets = saved
+    s.mode = 3
+    look_up(mut s, "")
+    shoot.take(mut s, window, "emoji-home")
+    look_up(mut s, "party")
+    shoot.take(mut s, window, "emoji")
+    s.mode = 0
+}
+
+priv fn settings_pages(mut s: State, mut shoot: Shoot) needs { Mac } {
+    settings_window(mut s.prefs, 368)
+    let window = s.prefs.window ?? return
+    // macOS puts a window with a title bar on a screen first, so nothing of it may show yet.
+    Mac.set_alpha(window, 0.0)
+    Mac.set_spaces(window, 1 | 16)
+    Mac.bring_up(window)
+    Mac.set_corner_place(window, AWAY)
+    Mac.set_alpha(window, 1.0)
+    for (name, page) in [("settings", 36u64), ("settings-snippets", 37), ("settings-access", 38), ("setup", 72)] {
+        s.prefs.page = page
+        shoot.take_settings(mut s, window, name)
+    }
+    s.shortcuts.spotlight = true
+    s.shortcuts.waiting[0] = true
+    s.shortcuts.now[0] = temporary_shortcut(0)
+    shoot.take_settings(mut s, window, "setup-spotlight")
+    s.prefs.page = 36
+    shoot.take_settings(mut s, window, "settings-spotlight")
+    s.prefs.page = 37
+    s.prefs.editing = true
+    s.prefs.original = s.snippets[2].clone()
+    shoot.take_settings(mut s, window, "settings-editor")
+}
+
+priv fn menu_pages(mut s: State, mut shoot: Shoot) needs { Mac } {
+    s.picker.typed = ":h"
+    s.picker.at = .Some(MenuPlace { x: AWAY.x, edge: 100.0, above: false })
+    for (name, typed) in [("emoji-menu", ":he"), ("emoji-menu-one", ":tada")] {
+        s.picker.typed = typed.clone()
+        refresh_menu(mut s)
+        let (window, _) = s.picker.panel ?? return
+        shoot.take(mut s, window, name)
+    }
+}
+
+priv fn look_up(mut s: State, words: str) needs { Mac, std.sys.Fs } {
+    fill_field(s.front, words)
+    edit(mut s)
+    stop_search(mut s.lookup) // Spotlight would answer with your own files.
+    s.waiting = false
+    update(mut s, false)
+}
+
+pub fn Shoot.take(mut shoot: Shoot, mut s: State, window: Thing, name: str) needs { Mac } {
+    if !shoot.names.is_empty() && !shoot.names.contains(name) { return }
+    // macOS draws everything first. Pictures arrive a moment later.
+    let since = std.perf.now_ns()
+    while std.perf.now_ns() - since < SECOND / 4 {
+        let event = next_event(mut s, 0.05) ?? continue
+        if event == PICTURE { hear_picture(mut s, std.hot.box_into_inner<Photo>(s.value)) }
+    }
+    flush(mut s)
+    if save_picture(window, "${shoot.folder}/$name.png") { shoot.taken += 1 }
+}
+
+pub fn Shoot.take_settings(mut shoot: Shoot, mut s: State, window: Thing, name: str) needs { Mac } {
+    preference_page(mut s)
+    Mac.set_corner_place(window, AWAY)
+    shoot.take(mut s, window, name)
+}
+
+// Only this window, without its shadow, and in every pixel it has.
+priv fn save_picture(window: Thing, file: str) -> bool needs { Mac } {
+    let anywhere = Rect { x: std.f64.INFINITY, y: std.f64.INFINITY, w: 0.0, h: 0.0 }
+    let image = Mac.lend(Mac.picture_of(anywhere, 8, Mac.window_number(window).to_u32(), 1 | 8) ?? return false)
+    let bitmap = Mac.in_space(Mac.lend(Mac.bitmap_of(Mac.alloc(Mac.bitmaps()), image)), Mac.web_space(Mac.colour_spaces()), 0) ?? return false
+    Mac.write_out(png(bitmap) ?? return false, ns(file), true)
+}

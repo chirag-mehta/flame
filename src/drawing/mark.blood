@@ -48,20 +48,28 @@ priv fn mark() -> Thing needs { Mac } {
 
 // Draws the app icon at one size in pixels. build.sh turns them into Flame.icns.
 priv fn icon(pixels: u64, file: str) -> bool needs { Mac } {
-    let side = pixels.to_i64()
-    let bitmap = Mac.bitmap(Mac.alloc(Mac.bitmaps()), 0, side, side, 8, 4, true, false, ns("NSDeviceRGBColorSpace"), 0, 0) ?? return false
-    defer Mac.drop(bitmap)
-    let context = Mac.context_on(Mac.contexts(), bitmap) ?? return false
-    Mac.draw_on(Mac.contexts(), .Some(context))
-    let sized = Mac.transform(Mac.transforms())
-    Mac.scale(sized, pixels.to_f64() / 128.0)
-    Mac.apply(sized)
+    let bitmap = start_picture(pixels, pixels, pixels.to_f64() / 128.0) ?? return false
     fill(Mac.rounded_path(Mac.paths(), Rect { x: 6.0, y: 6.0, w: 116.0, h: 116.0 }, 27.0, 27.0), [shade(0.04, 0.04, 0.04), shade(0.23, 0.09, 0.1)], 60.0)
     Mac.draw_image(mark(), Rect { x: 19.0, y: 20.0, w: 90.0, h: 90.0 })
-    Mac.draw_on(Mac.contexts(), .None)
-    let png = Mac.saved_as(bitmap, 4, Mac.dictionary(Mac.dictionaries())) ?? return false
-    Mac.write_out(png, ns(file), true)
+    Mac.write_out(finish_picture(bitmap) ?? return false, ns(file), true)
 }
+
+// Everything drawn until finish_picture goes into this one, with its bottom at 0.
+priv fn start_picture(width: u64, height: u64, scale: f64) -> Option<Thing> needs { Mac } {
+    let bitmap = Mac.lend(Mac.bitmap(Mac.alloc(Mac.bitmaps()), 0, width.to_i64(), height.to_i64(), 8, 4, true, false, ns("NSDeviceRGBColorSpace"), 0, 0) ?? return .None)
+    Mac.draw_on(Mac.contexts(), .Some(Mac.context_on(Mac.contexts(), bitmap) ?? return .None))
+    let sized = Mac.transform(Mac.transforms())
+    Mac.scale(sized, scale)
+    Mac.apply(sized)
+    .Some(bitmap)
+}
+
+priv fn finish_picture(bitmap: Thing) -> Option<Thing> needs { Mac } {
+    Mac.draw_on(Mac.contexts(), .None)
+    png(bitmap)
+}
+
+priv fn png(bitmap: Thing) -> Option<Thing> needs { Mac } { Mac.saved_as(bitmap, 4, Mac.dictionary(Mac.dictionaries())) }
 
 priv fn icons(folder: str) -> bool needs { Mac } {
     let pool = Mac.open_pool()
