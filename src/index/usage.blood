@@ -1,0 +1,68 @@
+namespace flame
+
+// How often you use each app and what you chose for a search, which decides what comes first.
+
+priv fn saved_group(name: str) -> Vec<(str, Thing)> needs { Mac } {
+    let group = Mac.saved_group(Mac.standard(Mac.defaults()), ns(name)) ?? return []
+    let names = Mac.names(group)
+    let found: Vec<(str, Thing)> = []
+    for i in 0..Mac.size(names) {
+        let key = Mac.item(names, i)
+        found.push((said(.Some(key)), Mac.entry(group, key) ?? continue))
+    }
+    found
+}
+
+// Counts and choices are saved, and kept here while Flame runs.
+priv fn load_uses(mut x: Index) needs { Mac } {
+    for (name, times) in saved_group("launches") { x.uses.insert(name.clone(), Mac.whole_number(times)) }
+    for (words, path) in saved_group("choices") { x.choices.insert(words.clone(), said(.Some(path))) }
+}
+
+// What you open most comes first.
+priv fn add_use(mut x: Index, name: str, times: u64) needs { Mac } {
+    x.uses.insert(name.clone(), (x.uses.lookup(name) ?? 0) + times)
+    let all = [(ns(key), Mac.a_number(Mac.numbers(), count.to_i64())) for (key, count) in x.uses.entries()]
+    Mac.save_setting(Mac.standard(Mac.defaults()), pairs(all), ns("launches"))
+}
+
+// The same words open the same thing next time.
+priv fn add_choice(mut x: Index, words: str, path: str) needs { Mac } {
+    if words.is_empty() { return }
+    x.choices.insert(words.clone(), path.clone())
+    let all = [(ns(key), ns(value)) for (key, value) in x.choices.entries()]
+    Mac.save_setting(Mac.standard(Mac.defaults()), pairs(all), ns("choices"))
+}
+
+priv fn times_used(x: Index, name: str) -> u64 { (x.uses.lookup(name) ?? 0) + (x.history.lookup(name) ?? 0) }
+
+// macOS remembers how often and when you opened an app. Old use counts for less.
+priv fn past_uses(path: str) -> Option<u64> needs { Mac } {
+    let item = Mac.lend(Mac.about_file(0, ns(path)) ?? return .None)
+    let times = Mac.fact(item, ns("kMDItemUseCount"))
+    let last = Mac.fact(item, constant(c"kMDItemLastUsedDate"))
+    if times is .None && last is .None { return .None }
+    let count = if times is .Some(n) { std.num.min(Mac.whole_number(Mac.lend(n)), 100) } else { 0 }
+    let days = if last is .Some(date) { std.f64.max(0.0, (seconds().to_f64() - Mac.since_1970(Mac.lend(date))) / 86400.0) } else { 90.0 }
+    .Some(((count * 14).to_f64() / (14.0 + days) + 12.0 / (1.0 + days)).to_u64())
+}
+
+// Counts the apps you switch to, however you do that.
+priv fn hear_switches() needs { Mac } {
+    let code = block(Mac.switch_hearer().raw())
+    let _ear = Mac.hear(Mac.app_notices(shared_workspace()), constant(c"NSWorkspaceDidActivateApplicationNotification"), .None, .Some(Mac.main_work(Mac.work_queues())), code)
+    Mac.let_go(code)
+}
+
+@c_fn("flame_switched")
+pub fn on_switched(block: u64, note: Thing) needs { Mac } {
+    let app = Mac.entry(Mac.note_facts(note) ?? return, constant(c"NSWorkspaceApplicationKey")) ?? return
+    if Mac.app_kind(app) != 0 { return }
+    let path = said(Mac.link_path(Mac.bundle_link(app) ?? return))
+    if !path.is_empty() { deliver(SWITCHED, std.hot.box_new_shared(path)) }
+}
+
+priv fn count_switch(mut x: Index, path: str) needs { Mac } {
+    if x.read_once & 1 == 0 { x.early.push(path.clone()); return }
+    if x.apps.any({ app => app.path == path }) { add_use(mut x, path, 1) }
+}

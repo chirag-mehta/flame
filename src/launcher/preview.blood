@@ -1,0 +1,80 @@
+namespace flame
+
+// A look at what is selected: a file with Quick Look, or a clip beside the list.
+
+priv fn close_file(mut f: Front) needs { Mac } {
+    let view = f.file ?? return
+    Mac.shut(view)
+    Mac.remove_view(view)
+    Mac.drop(view)
+    f.file = .None
+}
+
+priv fn draw_file(mut f: Front, path: str, place: Rect) needs { Mac } {
+    let surface = (f.face ?? return).paper.surface
+    f.file_drawn = true
+    let view = f.file ?? {
+        let made = Mac.previewer(Mac.alloc(Mac.previewers()), place, 1) ?? return // The compact kind.
+        Mac.add_view(surface, made)
+        f.file = .Some(made)
+        made
+    }
+    let link = Mac.file_link(Mac.links(), ns(path))
+    if !same_thing(Mac.previewed(view), .Some(link)) { Mac.set_previewed(view, .Some(link)) }
+}
+
+priv fn close_beside(mut f: Front) needs { Mac } {
+    let view = f.clip ?? return
+    Mac.remove_view(view)
+    Mac.drop(view)
+    f.clip = .None
+    f.clip_name = ""
+}
+
+priv fn is_beside(mut f: Front, name: str) -> bool {
+    f.clip_drawn = true
+    f.clip is .Some(_) && f.clip_name == name
+}
+
+priv fn put_beside(mut f: Front, name: str, view: Thing) needs { Mac } {
+    close_beside(mut f)
+    f.clip = .Some(Mac.keep(view))
+    f.clip_name = name.clone()
+    Mac.add_view((f.face ?? return).paper.surface, view)
+}
+
+priv const BESIDE: Rect = Rect { x: 340.0, y: 98.0, w: 366.0, h: 350.0 }
+
+priv fn draw_image_beside(mut f: Front, name: str, image: Option<Thing>) needs { Mac } {
+    if is_beside(mut f, name) { return }
+    let view = Mac.lend(Mac.framed(Mac.alloc(Mac.image_views()), BESIDE))
+    Mac.set_image(view, image)
+    Mac.set_fit(view, SHRINK)
+    Mac.set_spoken(view, ns("Copied image"))
+    put_beside(mut f, name, view)
+}
+
+// Rich text keeps its fonts, but Flame's own colours, or black text would vanish.
+priv fn draw_text_beside(mut f: Front, name: str, text: Thing, rich: Option<Thing> = .None) needs { Mac } {
+    if is_beside(mut f, name) { return }
+    let scroll = Mac.scrolling_text(Mac.text_views())
+    Mac.set_view_place(scroll, BESIDE)
+    Mac.fill_behind(scroll, false)
+    Mac.set_quiet_bars(scroll, true)
+    let view = Mac.inside_of(scroll) ?? return
+    Mac.set_editable(view, false)
+    Mac.fill_behind(view, false)
+    if Mac.text_room(view) is .Some(room) { Mac.set_padding(room, 0.0) }
+    Mac.set_text(view, text)
+    Mac.set_font(view, font(15.0, REGULAR))
+    Mac.set_ink(view, cream())
+    if rich is .Some(data) && Mac.length(data) > 0 && Mac.length(data) < 1000000 {
+        if Mac.rich_text(Mac.alloc(Mac.writings()), data, 0) is .Some(writing) && Mac.text_store(view) is .Some(store) {
+            let whole = Span { start: 0, size: Mac.length(writing) }
+            Mac.set_writing(store, Mac.lend(writing))
+            Mac.remove_look(store, constant(c"NSBackgroundColorAttributeName"), whole)
+            Mac.add_look(store, constant(c"NSForegroundColorAttributeName"), cream(), whole)
+        }
+    }
+    put_beside(mut f, name, scroll)
+}

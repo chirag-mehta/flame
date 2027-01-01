@@ -1,0 +1,118 @@
+namespace flame
+
+// The drawer that Command K opens over the list.
+
+priv struct ActionPanel {
+    open: bool = false
+    target: str = "" // The result it was opened for. Search can still move the list underneath.
+    all: Vec<Action> = []
+    shown: Vec<Action> = []
+    cursor: u64 = 0
+    process: u64 = 0 // The running app it was opened for. If that has quit, a new copy must not be the one to go.
+    filtering: bool = false
+    pressed: str = "" // The last keys that weren’t for typing.
+}
+
+// Only real movement counts, so a panel that opens under the pointer keeps its first row.
+@c_fn("flame_actions_pointer")
+pub fn on_actions_pointer(me: Thing, name: u64, event: Thing) needs { Mac } {
+    let content = Mac.content(Mac.window_of(event) ?? return) ?? return
+    let under = Mac.view_at(content, Mac.point_in_window(event)) ?? return
+    if !Mac.is_a(under, Mac.buttons()) { return }
+    let tag = Mac.tag(under)
+    if tag >= 120 && tag < 140 { deliver(tag.to_u64() + 20, 0) }
+}
+
+priv fn drawer_class() -> Thing needs { Mac } {
+    own_class(c"FlameActions", c"NSView", [(Mac.selector(c"isFlipped"), Mac.yes().raw(), c"B@:"), (Mac.selector(c"mouseMoved:"), Mac.actions_pointer().raw(), c"v@:@")])
+}
+
+priv const DRAWER_WIDTH: f64 = 300.0
+
+priv fn make_drawer(window: Thing) -> Drawer needs { Mac } {
+    let whole = Rect { x: 0.0, y: 0.0, w: DRAWER_WIDTH, h: 100.0 }
+    let view = Mac.framed(Mac.alloc(drawer_class()), whole)
+    Mac.set_layered(view, true)
+    Mac.set_hidden(view, true)
+    if Mac.layer(view) is .Some(layer) {
+        Mac.set_shadow_colour(layer, .Some(Mac.core_colour(rgb(0.0, 0.0, 0.0))))
+        Mac.set_shadow_strength(layer, 0.7f32)
+        Mac.set_shadow_size(layer, 26.0)
+        Mac.set_shadow_place(layer, Point { x: 0.0, y: 0.0 })
+    }
+    // The pointer moving, anywhere you can see it.
+    Mac.add_tracking(view, Mac.lend(Mac.track(Mac.alloc(Mac.tracking()), NO_PLACE, 2 | 128 | 512, view, .None)))
+    let card = new_canvas(whole)
+    Mac.set_layered(card, true)
+    if Mac.layer(card) is .Some(layer) {
+        Mac.set_corner(layer, POPUP_ROUND)
+        Mac.set_clipping(layer, true)
+    }
+    Mac.set_stretch(card, 2 | 16) // Both ways.
+    Mac.add_view(view, card)
+    let surface = popup(card, Rect { h: 508.0, ..whole }, rgb(47.0, 39.0, 36.0), rgb(33.0, 27.0, 25.0))
+    let filter = bare_field(117)
+    let letters = font(14.0, REGULAR)
+    Mac.set_font(filter, letters)
+    Mac.set_prompt_text(filter, prompt_text("Filter actions…", letters, ash()))
+    Mac.set_spoken(filter, ns("Filter actions"))
+    Mac.add_view(card, filter)
+    spread(new_view(rim_class()), card)
+    if Mac.content(window) is .Some(body) { Mac.add_view(body, view) }
+    Drawer { view: view, filter: filter, paper: Paper.on(surface) }
+}
+
+// Lays it in the launcher's bottom right corner, and opens it if it isn't yet.
+priv fn place_drawer(mut f: Front, drawer: Drawer, height: f64) needs { Mac } {
+    let face = f.face ?? return
+    let room = Mac.bounds(Mac.content(face.window) ?? return)
+    Mac.set_view_place(drawer.view, Rect { x: room.w - DRAWER_WIDTH - 10.0, y: room.h - height - 10.0, w: DRAWER_WIDTH, h: height })
+    let layer = Mac.layer(drawer.view) ?? return
+    let edge = Mac.round_edge(Mac.bounds(drawer.view), POPUP_ROUND, POPUP_ROUND, 0)
+    Mac.set_shadow_edge(layer, .Some(edge))
+    Mac.drop(edge)
+    Mac.set_view_place(drawer.filter, Rect { x: 16.0, y: height - 30.0, w: DRAWER_WIDTH - 32.0, h: 20.0 })
+    if !Mac.is_hidden(drawer.view) { return }
+    f.typing_at = if Mac.editor_of(face.field) is .Some(editor) { Mac.selection(editor) } else { end_of(face.field) }
+    Mac.set_words(drawer.filter, ns(""))
+    Mac.set_hidden(drawer.view, false)
+    type_into(face.window, drawer.filter, Span { start: 0, size: 0 })
+    unfold(layer, DRAWER_WIDTH - 32.0, height, true)
+}
+
+priv fn draw_panel(mut f: Front, p: ActionPanel) needs { Mac } {
+    let drawer = f.drawer ?? make_drawer((f.face ?? return).window)
+    f.drawer = .Some(drawer)
+    let on = drawer.paper
+    on.begin()
+    let y: u64 = 6
+    for i in 0..p.shown.len() {
+        let item = p.shown[i]
+        if i > 0 && item.group != p.shown[i - 1].group { y += 10 }
+        let chosen = i == p.cursor
+        let tone = if chosen { "title hot" } else if item.harsh { "title alert" } else { "title" }
+        if chosen { on.shape("pick", 6, y, 288, 34) }
+        on.symbol(item.symbol, 14, y + 3, 28, 28, 14, tone)
+        on.label(item.name, 50, y + 7, 150, 14, tone)
+        let caps = item.keys.split(" ")
+        let x: u64 = 286
+        let k = caps.len()
+        while k > 0 {
+            k -= 1
+            // Return always runs the chosen row, so only that one may say so.
+            if caps[k].is_empty() || (item.keys == "↵" && !chosen) { continue }
+            // These belong to the filter once it has text in it.
+            if p.filtering && (item.keys == "→" || item.keys.ends_with("⌫")) { continue }
+            x -= on.hint(0, "", caps[k], x, y + 6, if chosen { "hot" } else { "" }) + 4
+        }
+        on.button(120 + i, item.name, 6, y, 288, 34, chosen)
+        y += 34
+    }
+    if p.shown.is_empty() {
+        on.label("No matching actions", 18, y + 8, 260, 13, "quiet")
+        y += 34
+    }
+    on.shape("rule", 14, y + 8, 272, 1)
+    on.finish()
+    place_drawer(mut f, drawer, (y + 48).to_f64())
+}

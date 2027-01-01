@@ -1,0 +1,87 @@
+namespace flame
+
+// How well a name fits what you typed.
+
+priv fn boundary(c: u8) -> bool {
+    c == 32 || c == 45 || c == 46 || c == 47 || c == 95
+}
+
+priv fn literal_match(name: [u8], query: [u8]) -> u64 {
+    if query.is_empty() || query.len() > name.len() { return 0 }
+    for start in 0..=(name.len() - query.len()) {
+        if name[start] != query[0] { continue }
+        let same = for j in 1..query.len() {
+            if name[start + j] != query[j] { break false }
+        } else { true }
+        if same {
+            if name.len() == query.len() { return 1000 }
+            if start == 0 { return 600 }
+            if boundary(name[start - 1]) { return 460 }
+            return 340
+        }
+    }
+    0
+}
+
+priv fn relevance(name: [u8], query: [u8]) -> u64 {
+    if query.is_empty() { return 1 }
+    if query.len() > name.len() { return 0 }
+    let matched: u64 = 0
+    let consecutive: u64 = 0
+    let initials: u64 = 0
+    let best: u64 = 0
+    for i in 0..name.len() {
+        if name[i] == query[matched] {
+            if i == 0 || boundary(name[i - 1]) { initials += 1 }
+            if i > 0 && matched > 0 && name[i - 1] == query[matched - 1] { consecutive += 1 }
+            matched += 1
+            if matched == query.len() {
+                best = 80 + initials * 25 + consecutive * 10
+                break
+            }
+        }
+    }
+    if best == 0 { return 0 }
+    let direct = literal_match(name, query)
+    if direct > 0 { return direct }
+    if query.len() < 2 { return 0 }
+    std.num.min(best, 300)
+}
+
+priv fn home_weight(combined: u64, observed: u64) -> u64 {
+    let local = std.num.min(observed, 30000)
+    let estimate = combined - std.num.min(combined, observed)
+    local * 32 + std.num.min(estimate, 112)
+}
+
+pub fn score(name: [u8], query: [u8], uses: u64, app: bool) -> u64 {
+    if query.is_empty() { return 1 + std.num.min(uses, 1000000) }
+    let base = if app { relevance(name, query) } else { literal_match(name, query) }
+    if base == 0 { return 0 }
+    let frequency = std.num.min(uses, 40)
+    let bonus = 300 * frequency / (frequency + 5)
+    base + bonus + (if app && base >= 460 { 450 } else if app { 45 } else { 0 })
+}
+
+test "usage promotes often opened matches but cannot create one" {
+    assert score("notes", "no", 7, true) > score("notion", "no", 0, true)
+    assert score("notes", "no", 40, false) < score("no", "no", 0, false)
+    assert score("notes", "abc", 80, true) == 0
+}
+
+test "prefix beats word, substring and initials" {
+    assert relevance("spotlight", "sp") > relevance("my space", "sp")
+    assert relevance("my space", "sp") > relevance("asp", "sp")
+    assert relevance("asp", "sp") > relevance("system preferences", "sp")
+    assert relevance("system preferences", "sp") > 0
+    assert relevance("aaab", "aab") == 340
+}
+
+test "invisible characters and typographic punctuation do not block a trigger" {
+    for before in ["\u{200B}", "\u{FEFF}", "\u{FFFC}", "\u{A0}", "\u{3000}", "“", "—", "Hi\u{A0}", "line\n"] {
+        assert matches("$before:hi", ":hi")
+    }
+    for before in ["é", "ß", "日", "か", "👋", "x"] {
+        assert !matches("$before:hi", ":hi")
+    }
+}

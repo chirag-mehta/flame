@@ -1,0 +1,74 @@
+namespace flame
+
+// The card that menus and drawers are drawn on, and how it opens.
+
+// What the actions and the emoji menu have in common: a rounded card, lit from above.
+priv const POPUP_ROUND: f64 = 16.0
+
+priv fn ground_class() -> Thing needs { Mac } {
+    own_class(c"FlameGround", c"NSView", [(Mac.selector(c"hitTest:"), Mac.untouched().raw(), FINDS), (Mac.selector(c"drawRect:"), Mac.ground_drawer().raw(), DRAWS)])
+}
+
+@c_fn("flame_draw_ground")
+pub fn on_draw_ground(me: Thing, name: u64, move dirty: Rect) needs { Mac } {
+    let top = Mac.attached(me, Mac.selector(c"top")) ?? return
+    let bottom = Mac.attached(me, Mac.selector(c"bottom")) ?? return
+    let light = Mac.lend(Mac.blend(Mac.alloc(Mac.gradients()), list([bottom, top])) ?? return)
+    Mac.pour_in(light, Mac.bounds(me), 90.0)
+}
+
+// The edge of a popup catches light from above. A plain border is as strong all the way round and looks drawn on.
+priv fn rim_class() -> Thing needs { Mac } {
+    own_class(c"FlameRim", c"NSView", [(Mac.selector(c"hitTest:"), Mac.untouched().raw(), FINDS), (Mac.selector(c"drawRect:"), Mac.rim_drawer().raw(), DRAWS)])
+}
+
+@c_fn("flame_draw_rim")
+pub fn on_draw_rim(me: Thing, name: u64, move dirty: Rect) needs { Mac } {
+    let whole = Mac.bounds(me)
+    let edge = Mac.rounded_path(Mac.paths(), whole, POPUP_ROUND, POPUP_ROUND)
+    Mac.add_rounded(edge, Rect { x: whole.x + 1.0, y: whole.y + 1.0, w: whole.w - 2.0, h: whole.h - 2.0 }, POPUP_ROUND - 1.0, POPUP_ROUND - 1.0)
+    Mac.set_winding(edge, 1) // Only what is between the two.
+    let colours = list([thin(cream(), 0.16), thin(cream(), 0.2), thin(cream(), 0.42)])
+    let light = Mac.lend(Mac.blend_at(Mac.alloc(Mac.gradients()), colours, [0.0, 0.6, 1.0], Mac.plain_space(Mac.colour_spaces())) ?? return)
+    Mac.pour(light, edge, 90.0)
+}
+
+priv fn spread(view: Thing, body: Thing) needs { Mac } {
+    Mac.set_view_place(view, Mac.bounds(body))
+    Mac.set_stretch(view, 2 | 16) // Both ways.
+    Mac.set_layered(view, true)
+    Mac.set_redraw(view, 2) // While it changes size.
+    Mac.add_view(body, view)
+}
+
+priv fn new_view(class: Thing) -> Thing needs { Mac } { Mac.lend(Mac.framed(Mac.alloc(class), NO_PLACE)) }
+
+// Lays the card on the body, and gives back what to draw on, in between its ground and its edge.
+priv fn popup(body: Thing, place: Rect, top: Thing, bottom: Thing) -> Thing needs { Mac } {
+    let ground = new_view(ground_class())
+    pin(ground, c"top", .Some(top))
+    pin(ground, c"bottom", .Some(bottom))
+    spread(ground, body)
+    let surface = new_canvas(place)
+    Mac.add_view(body, surface)
+    surface
+}
+
+// Opens a popup out of one of its corners, quickly enough not to hold up a fast typist.
+priv fn unfold(layer: Thing, x: f64, y: f64, fade: bool) needs { Mac } {
+    if fade {
+        let show = Mac.motion_of(Mac.motions(), ns("opacity"))
+        Mac.set_from(show, fraction(0.0))
+        Mac.set_duration(show, 0.11)
+        Mac.set_timing(show, Mac.timing(Mac.timings(), constant(c"kCAMediaTimingFunctionEaseOut")))
+        Mac.move_layer(layer, show, ns("show"))
+    }
+    if Mac.wants_stillness(Mac.workspace(Mac.workspaces())) { return }
+    // A little smaller, but with that corner where it is.
+    let small = Turn { a: 0.95, f: 0.95, k: 1.0, m: x - x * 0.95, n: y - y * 0.95, p: 1.0 }
+    let grow = Mac.motion_of(Mac.motions(), ns("transform"))
+    Mac.set_from(grow, Mac.a_turn(Mac.boxed_values(), small))
+    Mac.set_duration(grow, 0.16)
+    Mac.set_timing(grow, Mac.curve(Mac.timings(), 0.2f32, 0.9f32, 0.3f32, 1.0f32))
+    Mac.move_layer(layer, grow, ns("grow"))
+}

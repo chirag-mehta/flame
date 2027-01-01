@@ -1,0 +1,178 @@
+namespace flame
+
+// The history on disk. Only its own queue touches the database, one request at a time.
+
+priv struct Archive {
+    folder: str
+    database: u64 = 0
+    keys: Vec<Thing> = [] // The first one saves new clips, all of them open old ones.
+}
+
+priv enum Request {
+    Restore { cutoff: u64, unlock: bool, turn: u64 }
+    Save { clip: Clip, entry: Thing, turn: u64 }
+    Read { id: u64 }
+    Shrink { id: u64, edge: u64 }
+    Remove { id: u64 }
+    Clear
+    Close
+}
+
+priv struct Job { archive: u64, task: Request, found: Option<Thing> = .None }
+
+priv enum News {
+    Restored { turn: u64, opened: bool, locked: bool, unread: u64, clips: Vec<Clip> }
+    Saved { turn: u64, clip: Clip, entry: Thing, failure: str }
+    Loaded { id: u64, entry: Option<Thing> }
+    NotRemoved
+}
+
+priv fn open_archive(mut a: Archive) -> bool needs { Mac } {
+    if a.database != 0 { return true }
+    let private_folder = pairs([(constant(c"NSFilePosixPermissions"), Mac.a_number(Mac.numbers(), 448))]) // 700, only this account.
+    if !Mac.make_folder(Mac.files(Mac.file_managers()), ns(a.folder), true, private_folder, 0) { return false }
+    let place = Mac.folder_link(Mac.links(), ns(a.folder), true)
+    let _ = Mac.set_fact(place, Mac.a_flag(Mac.numbers(), true), constant(c"NSURLIsExcludedFromBackupKey"), 0)
+    let real = Vec.filled<u8>(1024, 0)
+    if Mac.real_path("${a.folder}\0", mut real.items.slice_mut(0, 1024)) == 0 { return false }
+    let end: u64 = 0
+    while end < 1024 && real[end] != 0 { end += 1 }
+    let folder = std.bytes.to_str(real.view_of()[0..end]) ?? return false
+    if Mac.open_database("$folder/history.sqlite\0", mut a.database, 0x01000006, 0) != 0 { return false } // Read, write, make, follow no links.
+    Mac.run_sql(a.database, "PRAGMA auto_vacuum=FULL; CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY, info BLOB NOT NULL, data BLOB NOT NULL)\0", 0, 0, 0) == 0
+}
+
+priv const ROW: i32 = 100
+priv const DONE: i32 = 101
+
+priv fn statement(a: Archive, sql: str) -> Option<u64> needs { Mac } {
+    let made: u64 = 0
+    if a.database == 0 || Mac.prepare_sql(a.database, "$sql\0", -1, mut made, 0) != 0 { .None } else { .Some(made) }
+}
+
+priv fn erase(a: Archive, sql: str, id: u64) -> bool needs { Mac } {
+    let made = statement(a, sql) ?? return false
+    let _ = Mac.give_number(made, 1, id.to_i64())
+    let done = Mac.step(made) == DONE
+    let _ = Mac.end_sql(made)
+    done
+}
+
+priv fn save_clip(a: Archive, clip: Clip, items: Thing) -> bool needs { Mac } {
+    let summary = pairs([(ns("kind"), ns(clip.kind)), (ns("bytes"), Mac.a_number(Mac.numbers(), clip.bytes.to_i64())), (ns("title"), ns(clip.title))])
+    let info = seal(a, summary) ?? return false
+    let data = seal(a, items) ?? return false
+    let made = statement(a, "INSERT INTO clips VALUES(?,?,?)") ?? return false
+    let _ = Mac.give_number(made, 1, clip.id.to_i64())
+    let done = Mac.give_bytes(made, 2, Mac.bytes_of(info), Mac.length(info), -1) == 0 && Mac.give_bytes(made, 3, Mac.bytes_of(data), Mac.length(data), -1) == 0 && Mac.step(made) == DONE
+    let _ = Mac.end_sql(made)
+    done
+}
+
+priv fn read_items(a: Archive, id: u64) -> Option<Thing> needs { Mac } {
+    let made = statement(a, "SELECT data FROM clips WHERE id=?") ?? return .None
+    let _ = Mac.give_number(made, 1, id.to_i64())
+    let items: Option<Thing> = if Mac.step(made) == ROW { unseal(a, made) } else { .None }
+    let _ = Mac.end_sql(made)
+    if items is .Some(all) { if Mac.is_a(all, Mac.arrays()) { return items } }
+    .None
+}
+
+// Newest first. The second answer is how many no key here can open, the third whether the database could be read at all.
+priv fn read_clips(a: Archive) -> (Vec<Clip>, u64, bool) needs { Mac } {
+    let clips: Vec<Clip> = []
+    let unread: u64 = 0
+    let made = statement(a, "SELECT info,id FROM clips ORDER BY id DESC") ?? return (clips, 0, false)
+    let answer = Mac.step(made)
+    while answer == ROW {
+        let pool = Mac.open_pool()
+        let known = false
+        if unseal(a, made) is .Some(about) {
+            if Mac.is_a(about, Mac.dictionaries()) {
+                let bytes = if Mac.entry(about, ns("bytes")) is .Some(n) { Mac.whole_number(n) } else { 0 }
+                clips.push(Clip { id: Mac.column_number(made, 1).to_u64(), title: said(Mac.entry(about, ns("title"))), kind: said(Mac.entry(about, ns("kind"))), bytes: bytes })
+                known = true
+            }
+        }
+        if !known { unread += 1 }
+        Mac.close_pool(pool)
+        answer = Mac.step(made)
+    }
+    let _ = Mac.end_sql(made)
+    (clips, unread, answer == DONE)
+}
+
+priv fn restore_clips(mut a: Archive, cutoff: u64, unlock: bool, turn: u64) -> News needs { Mac } {
+    let ready = open_archive(mut a) && erase(a, "DELETE FROM clips WHERE id < ?", cutoff * 1000000)
+    if ready && a.keys.is_empty() { use_keys(mut a, load_keys(a.folder) ?? []) }
+    if ready && unlock { import_old_key(mut a) }
+    if !ready || a.keys.is_empty() { return .Restored { turn: turn, opened: false, locked: false, unread: 0, clips: [] } }
+    let (clips, unread, opened) = read_clips(a)
+    let locked = opened && unread > 0 && a.keys.len() == 1 && old_key(false) is .Some(_)
+    .Restored { turn: turn, opened: opened, locked: locked, unread: unread, clips: clips }
+}
+
+priv fn low_on_space(folder: str, bytes: u64) -> bool needs { Mac } {
+    let name = constant(c"NSURLVolumeAvailableCapacityKey")
+    let facts = Mac.facts(Mac.folder_link(Mac.links(), ns(folder), true), list([name]), 0) ?? return false
+    let left = Mac.entry(facts, name) ?? return false
+    Mac.whole_number(left) < 1073741824 + 2 * bytes
+}
+
+priv fn load_entry(a: Archive, id: u64) -> Option<Thing> needs { Mac } {
+    let (entry, _) = snapshot(board_items(read_items(a, id) ?? return .None))
+    .Some(entry_dictionary(entry ?? return .None))
+}
+
+priv fn tell_launcher(move news: News) needs { Mac } { deliver(HISTORY, std.hot.box_new_shared(news)) }
+
+priv fn do_job(mut a: Archive, task: Request) -> Option<Thing> needs { Mac } {
+    match task {
+        .Restore { cutoff, unlock, turn } => tell_launcher(restore_clips(mut a, cutoff, unlock, turn))
+        .Save { clip, entry, turn } => {
+            let failure = if low_on_space(a.folder, clip.bytes) { "Clip not saved. Free up disk space." }
+                else if save_clip(a, clip, Mac.entry(entry, ns("items")) ?? return .None) { "" }
+                else { "Clip not saved. Check storage." }
+            tell_launcher(.Saved { turn: turn, clip: clip.clone(), entry: entry, failure: failure })
+        }
+        .Read { id } => {
+            let entry = load_entry(a, id)
+            if entry is .Some(kept) { return .Some(Mac.keep(kept)) }
+        }
+        .Shrink { id, edge } => {
+            let entry = load_entry(a, id) ?? return .None
+            shrink(id, edge, Mac.entry(entry, ns("image")) ?? return .None)
+        }
+        .Remove { id } => { if !erase(a, "DELETE FROM clips WHERE id=?", id) { tell_launcher(.NotRemoved) } }
+        .Clear => { if !erase(a, "DELETE FROM clips WHERE id>=?", 0) { tell_launcher(.NotRemoved) } }
+        .Close => {
+            if a.database != 0 { let _ = Mac.close_database(a.database) }
+            a.database = 0
+            use_keys(mut a, [])
+        }
+    }
+    .None
+}
+
+@c_fn("flame_history_job")
+pub fn on_history_job(box: u64) needs { Mac } {
+    let pool = Mac.open_pool()
+    let job = std.hot.box_into_inner<Job>(box)
+    let archive = std.hot.box_take<Archive>(job.archive)
+    let found = do_job(mut archive, job.task)
+    std.hot.box_put(job.archive, archive)
+    if job.task is .Read { id } { tell_launcher(.Loaded { id: id, entry: found }) }
+    Mac.close_pool(pool)
+}
+
+// The launcher waits for this one, so the answer goes back in the same box.
+@c_fn("flame_history_now")
+pub fn on_history_now(box: u64) needs { Mac } {
+    let pool = Mac.open_pool()
+    let job = std.hot.box_take<Job>(box)
+    let archive = std.hot.box_take<Archive>(job.archive)
+    job.found = do_job(mut archive, job.task)
+    std.hot.box_put(job.archive, archive)
+    std.hot.box_put(box, job)
+    Mac.close_pool(pool)
+}

@@ -1,0 +1,42 @@
+namespace flame
+
+// What you type can be a question: a sum, a temperature, a colour or the time somewhere else.
+// The answer is a result like any other, and Return copies it.
+
+priv fn answers(query: str) -> Vec<ResultRow> needs { Mac, std.sys.Fs } {
+    let found: Vec<ResultRow> = []
+    if sum(query) is .Some(total) {
+        found.push(ResultRow { kind: "Sum", title: written(total, true), value: written(total, false) })
+    } else if temperature(query) is .Some(heat) {
+        found.push(ResultRow { kind: "Temperature", title: heat.clone(), value: heat })
+    } else if colour(query) is .Some(paint) {
+        for text in spellings(paint, query) { found.push(ResultRow { kind: "Colour", title: text.clone(), value: text.clone(), slot: packed(paint) }) }
+    } else if elsewhere(query) is .Some(time) {
+        found.push(time)
+    }
+    found
+}
+
+priv fn is_answer(kind: str) -> bool {
+    kind == "Sum" || kind == "Temperature" || kind == "Colour" || kind == "Time"
+}
+
+priv fn digit(b: u8) -> bool { b >= 48 && b <= 57 }
+priv fn letter(b: u8) -> bool { b >= 97 && b <= 122 }
+
+priv fn all_digits(text: str) -> bool {
+    if text.is_empty() { return false }
+    for i in 0..text.len() { if !digit(text.byte(i)) { return false } }
+    true
+}
+
+priv fn plain_ascii(text: str) -> bool {
+    for i in 0..text.len() { if text.byte(i) >= 128 { return false } }
+    true
+}
+
+priv fn spaced(text: str) -> Vec<str> {
+    let list: Vec<str> = []
+    for word in text.split(" ") { if !word.is_empty() { list.push(word.clone()) } }
+    list
+}

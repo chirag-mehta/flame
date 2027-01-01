@@ -1,0 +1,90 @@
+namespace flame
+
+// What you see when there is nothing to list.
+
+// A snippet fires on its last character, so :cal gets in before :calendar: is finished.
+priv fn emoji_hint(names: str, snippets: Vec<Snippet>) -> str {
+    let taken = ""
+    for name in names.split("  ") {
+        let first = for item in snippets {
+            if name.starts_with(item.key) { break item.key.clone() }
+        } else { "" }
+        if first.is_empty() { return "Type $name in any app" }
+        taken = first
+    }
+    "$taken is your snippet, so paste this one with ↵"
+}
+
+test "the emoji tab only suggests names that a snippet leaves free" {
+    let snippets: Vec<Snippet> = [Snippet { key: ":cal", text: "Demo" }]
+    assert emoji_hint(":tada:", snippets) == "Type :tada: in any app"
+    assert emoji_hint(":calling:  :phone_in:", snippets) == "Type :phone_in: in any app"
+    assert emoji_hint(":calendar:", snippets) == ":cal is your snippet, so paste this one with ↵"
+}
+
+priv fn draw_blank(on: Paper, s: State) needs { Mac } {
+    if s.mode == 1 && s.history.locked {
+        on.symbol("lock", 320, 180, 80, 56, 36, "dim")
+        on.label("Earlier clips are locked", 60, 246, 600, 17, "center strong")
+        let _unlock = on.hint(76, "Unlock", "↵", 360, 288, "center")
+        return
+    }
+    if s.awaiting_enter {
+        on.label("Opening the best match as soon as it turns up…", 70, 94, 600, 15, "quiet")
+        return
+    }
+    if s.waiting {
+        on.label(if browsing(s) { "Reading this folder…" } else { "Looking through your files…" }, 70, 94, 600, 15, "quiet late")
+        return
+    }
+    let symbol = "magnifyingglass"
+    let title = "No matches"
+    let hint = "Try fewer letters or a different word."
+    if s.too_long {
+        title = "That’s too long"
+        hint = "Flame can search for or run up to 8,000 characters."
+    } else if s.mode == 0 && s.raw == ">" {
+        symbol = "terminal"
+        title = "Type a command"
+        hint = "Return runs it in ${terminal_name()}."
+    } else if browsing(s) {
+        if !s.browser.error.is_empty() {
+            symbol = "exclamationmark.triangle"
+            title = "Can’t show this folder"
+            hint = s.browser.error.clone()
+        } else if !s.query.is_empty() {
+            title = "Nothing by that name here"
+            hint = "Flame is only looking at what’s directly inside this folder."
+        } else if !s.browser.entries.is_empty() {
+            symbol = "eye.slash"
+            title = "Only hidden files here"
+            hint = "Type a dot to show them."
+        } else {
+            symbol = "folder"
+            title = "This folder is empty"
+            hint = ""
+        }
+    } else if s.query.is_empty() {
+        if s.mode == 0 {
+            symbol = "hourglass"
+            title = "Finding your apps"
+            hint = "You can start typing now."
+        } else if s.mode == 2 {
+            symbol = "text.quote"
+            title = "No snippets yet"
+            hint = "Save text you type often and give it a short trigger, like :email."
+        } else if s.history.paused {
+            symbol = "pause.circle"
+            title = "Clipboard history is paused"
+            hint = "Resume it from the flame in the menu bar."
+        } else {
+            symbol = "doc.on.clipboard"
+            title = "Nothing copied yet"
+            hint = "Copy text, an image or a file. Flame saves history locally for 30 days."
+        }
+    }
+    on.symbol(symbol, 320, 180, 80, 56, 36, "dim")
+    on.label(title, 60, 246, 600, 17, "center strong")
+    on.label(hint, 60, 274, 600, 13, "center quiet")
+    if s.mode == 2 { let _new = on.hint(48, "New snippet", "⌘N", 360, 308, "center") }
+}

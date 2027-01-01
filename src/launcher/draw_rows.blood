@@ -1,0 +1,136 @@
+namespace flame
+
+// One row of the list: its icon, its words and what Return does to it.
+
+priv fn draw_row(on: Paper, mut s: State, i: u64, edge: u64) needs { Mac } {
+    let row = s.rows[i]
+    let pos = i - s.offset
+    let y = 80 + pos * 48
+    let hot = i == s.cursor
+    let wide = edge == 720
+    let heat = if hot { " hot" } else { "" }
+    let detail = row_detail(s, i, wide)
+    if hot { on.shape("hot", 0, y, edge, 48) }
+    draw_icon(on, row, y, hot, s.home)
+    let located = row.kind == "File" || row.kind == "Folder"
+    let spoken = if detail.is_empty() { row.title.clone() } else { "${row.title}, ${if located { detail.replace("/", "") } else { detail }}" }
+    on.press(100 + pos, spoken, if located { home_path(row.value, s.home) } else { "" }, 0, y, edge, 48, hot)
+    if hot && s.front.announced != spoken {
+        s.front.announced = spoken
+        if s.front.face is .Some(face) { speak(face.window, s.front.announced) }
+    }
+    if row.clip != 0 { draw_clip(on, mut s.history, find_clip(s.clips, row.clip), y, hot) }
+
+    let left: u64 = if row.kind == "Snippet" { 24 } else { 70 }
+    if row.kind == "Emoji" { on.label(row.value, 24, y + 9, 40, 24, "") }
+    if row.kind == "Colour" { on.paint(row.slot, 24, y + 8, 32, 32, 8) }
+    let symbol = match row.kind { "Sum" => "equal", "Temperature" => "thermometer.medium", "Time" => "clock", "Command" => "terminal", _ => "" }
+    if !symbol.is_empty() { on.symbol(symbol, 24, y + 8, 32, 32, 19, if hot { "title hot" } else { "quiet" }) }
+    let right: u64 = if wide { 696 } else { 306 }
+    let verbs: u64 = if s.command { 52 } else { 8 }
+    let width = right - left - verbs
+    if row.kind == "Sum" || row.kind == "Temperature" {
+        on.label(row.title, left, y + 11, width, 20, "strong$heat")
+    } else if detail.is_empty() {
+        on.label(row.title, left, y + 14, width, 16, "title$heat")
+    } else {
+        let tone = if row.kind == "File" || row.kind == "Folder" { "trail quiet" } else { "quiet" }
+        on.label(row.title, left, y + 7, width, 15, "title$heat")
+        on.label(detail, left, y + 26, width, 12, "$tone$heat")
+    }
+
+    if s.command {
+        let _number = on.hint(100 + pos, "", "⌘${pos + 1}", right, y + 13, heat)
+    }
+}
+
+// For the kinds that have one of their own.
+priv fn draw_icon(on: Paper, row: ResultRow, y: u64, hot: bool, home: str) needs { Mac } {
+    let tone: Option<Thing> = .Some(if hot { white() } else { ash() })
+    let plain: Option<Thing> = .None
+    let (image, how, tint) = match row.kind {
+        // Its real icon would make macOS ask for access to that folder.
+        "File" if guarded(home, row.value) => (on.glyph("doc", 22), FILL, Option.Some(ash()))
+        "Application" | "File" => (on.file_icon(row.value), FILL, plain)
+        "Folder" => (on.glyph("folder.fill", 22), AS_IS, Option.Some(if hot { white() } else { manila() }))
+        "Window" => (on.glyph("rectangle.split.2x1", 22), FILL, tone)
+        "Google" => (on.glyph("globe", 21), AS_IS, tone)
+        "Setting" => (on.file_icon("/System/Applications/System Settings.app"), FILL, plain)
+        "Preferences" => (Option.Some(on.logo), FILL, plain)
+        _ => return
+    }
+    let _drawn = on.image(image, area(24, y + 8, 32, 32), how, tint)
+}
+
+priv fn draw_clip(on: Paper, mut h: History, clip: Option<Clip>, y: u64, hot: bool) needs { Mac } {
+    let .Some(it) = clip else { return }
+    if it.kind == "Image" {
+        if thumbnail(mut h, it.id) is .Some(small) { on.picture(small, 24, y + 8, 32, 32); return }
+    }
+    let symbol = match it.kind { "Image" => "photo", "File" => "doc", "Rich text" => "textformat", _ => "text.alignleft" }
+    on.symbol(symbol, 24, y + 8, 32, 32, 18, if hot { "title hot" } else { "quiet" })
+}
+
+priv fn verb(kind: str) -> str needs { Mac } {
+    match kind {
+        "Window" => "Arrange"
+        "Google" => "Search"
+        "Command" => "Run"
+        "Sum" | "Temperature" | "Time" | "Colour" => "Copy"
+        "Clipboard" | "Snippet" | "Emoji" => if Mac.can_paste() { "Paste" } else { "Copy" }
+        _ => "Open"
+    }
+}
+
+priv fn can_google(s: State) -> bool {
+    s.mode == 0 && !browsing(s) && !s.raw.is_empty() && !s.raw.starts_with(">")
+}
+
+priv fn row_detail(s: State, i: u64, wide: bool) -> str needs { Mac } {
+    let row = s.rows[i]
+    if browsing(s) { return "" }
+    if !row.note.is_empty() { return row.note.clone() }
+    if row.kind == "File" || row.kind == "Folder" {
+        let place = trail(s.rows, i, !wide)
+        if row.saved && wide { return "$place    ·    Saved folder" }
+        return place
+    }
+    if row.kind == "Clipboard" {
+        let .Some(clip) = find_clip(s.clips, row.clip) else { return "" }
+        let now = seconds()
+        let when = age(now - std.num.min(now, clip.id / 1000000))
+        if row.title.starts_with("${clip.kind} · ") { return when }
+        return "${clip.kind}  ·  $when"
+    }
+    match row.kind {
+        "Window" => "Window    ·    ${row.value}"
+        "Setting" => "System Settings"
+        "Preferences" => "Shortcuts, snippets and access"
+        "Google" => "No match in Flame’s index or Spotlight"
+        "Snippet" => row.value.clone()
+        _ => ""
+    }
+}
+
+priv fn find_clip(clips: Vec<Clip>, id: u64) -> Option<Clip> {
+    for clip in clips {
+        if clip.id == id { return .Some(clip.clone()) }
+    }
+    .None
+}
+
+priv fn age(seconds: u64) -> str {
+    if seconds < 60 { return "Just now" }
+    if seconds < 3600 { return "${seconds / 60} min ago" }
+    if seconds < 86400 { return "${seconds / 3600} hr ago" }
+    if seconds < 172800 { return "1 day ago" }
+    "${seconds / 86400} days ago"
+}
+
+test "clip times change units at the expected boundaries" {
+    assert age(59) == "Just now"
+    assert age(60) == "1 min ago"
+    assert age(3600) == "1 hr ago"
+    assert age(86400) == "1 day ago"
+    assert age(2591999) == "29 days ago"
+}

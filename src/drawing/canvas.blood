@@ -1,0 +1,46 @@
+namespace flame
+
+// A view that others draw on, and the keys drawn beside what they do.
+
+@c_fn("flame_yes")
+pub fn on_yes(me: Thing, name: u64) -> bool { true }
+
+@c_fn("flame_untouched")
+pub fn on_untouched(me: Thing, name: u64, move at: Point) -> Option<Thing> { .None }
+
+priv const DRAWS: std.ffi.CStr = c"v@:{CGRect={CGPoint=dd}{CGSize=dd}}"
+priv const FINDS: std.ffi.CStr = c"@@:{CGPoint=dd}"
+
+// Its top is at 0, as in every window of Flame's.
+priv fn canvas_class() -> Thing needs { Mac } { own_class(c"FlameCanvas", c"NSView", [(Mac.selector(c"isFlipped"), Mac.yes().raw(), c"B@:")]) }
+
+priv fn new_canvas(place: Rect) -> Thing needs { Mac } { Mac.lend(Mac.framed(Mac.alloc(canvas_class()), place)) }
+priv fn cap_font() -> Thing needs { Mac } { font(11.5, MEDIUM) }
+priv fn width_of(text: str, letters: Thing) -> f64 needs { Mac } { Mac.extent_of(ns(text), pairs([(constant(c"NSFontAttributeName"), letters)])).x.ceil() }
+priv fn cap_width(cap: str) -> f64 needs { Mac } { if cap.is_empty() { 0.0 } else { std.f64.max(22.0, width_of(cap, cap_font()) + 12.0) } }
+
+// A word and the key for it, side by side. It is a button if it has a tag.
+priv fn hint_class() -> Thing needs { Mac } {
+    own_class(c"FlameHint", c"NSButton", [(Mac.selector(c"isFlipped"), Mac.yes().raw(), c"B@:"), (Mac.selector(c"wantsUpdateLayer"), Mac.no().raw(), c"B@:")
+        (Mac.selector(c"hitTest:"), Mac.hint_finder().raw(), FINDS), (Mac.selector(c"drawRect:"), Mac.hint_drawer().raw(), DRAWS)])
+}
+
+@c_fn("flame_find_hint")
+pub fn on_find_hint(me: Thing, name: u64, move at: Point) -> Option<Thing> needs { Mac } { if Mac.tag(me) == 0 { .None } else { Mac.view_up(me, hint_class(), at) } }
+
+@c_fn("flame_draw_hint")
+pub fn on_draw_hint(me: Thing, name: u64, move dirty: Rect) needs { Mac } {
+    if Mac.is_pressed(me) && Mac.context_now(Mac.contexts()) is .Some(context) { Mac.see_through(Mac.core_context(context), 0.6) }
+    let cap = pinned(me, c"cap")
+    let word = pinned(me, c"word")
+    let style = pinned(me, c"style")
+    let tail = cap_width(cap)
+    let width = Mac.bounds(me).w
+    if !word.is_empty() { Mac.write_in(inked(word, style, 13.0), Rect { x: 0.0, y: 3.0, w: width - tail - (if tail > 0.0 { 7.0 } else { 0.0 }), h: 19.0 }) }
+    if tail == 0.0 { return }
+    let hot = style.contains("hot")
+    let face = Rect { x: width - tail, y: 1.0, w: tail, h: 20.0 }
+    Mac.fill_with(if hot { thin(rgb(0.0, 0.0, 0.0), 0.24) } else { thin(cream(), 0.12) })
+    Mac.fill_path(Mac.rounded_path(Mac.paths(), face, 5.5, 5.5))
+    Mac.write_text(ns(cap), Rect { y: 4.0, ..face }, lettering(cap_font(), if hot { white() } else { cream() }, paragraph(1, 0)))
+}

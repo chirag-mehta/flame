@@ -1,0 +1,204 @@
+namespace flame
+
+// The two shortcuts that open Flame from any app. Spotlight has ⌘Space until you turn it off there, and another app can
+// hold either one. Then Flame takes a temporary one and keeps asking for the standard one.
+
+priv struct Shortcut {
+    code: u64
+    flags: u64 // As Carbon counts them: 256 is ⌘, 512 is ⇧, 2048 is ⌥ and 4096 is ⌃.
+    name: str
+}
+
+priv struct Shortcuts {
+    now: Vec<Shortcut> = [standard_shortcut(0), standard_shortcut(1)]
+    keys: Vec<u64> = [0, 0] // 0 is one that another app holds.
+    waiting: Vec<bool> = [false, false] // For the standard one.
+    spotlight: bool = false // It has ⌘Space.
+    used: bool = false // You have opened Flame with one, so it needs no teaching.
+}
+
+// What the shortcuts and the Settings window send.
+priv const PRESSED: u64 = 55
+
+priv const RESET: u64 = 57
+priv const TRY_AGAIN: u64 = 58
+priv const LAUNCHED: u64 = 59
+priv const SPACE: u64 = 49
+priv const SETTINGS: [str; 2] = ["searchShortcut", "clipboardShortcut"]
+
+priv fn standard_shortcut(slot: u64) -> Shortcut {
+    if slot == 0 { Shortcut { code: SPACE, flags: 256, name: "Space" } } else { Shortcut { code: 8, flags: 2048 | 256, name: "C" } }
+}
+
+priv fn temporary_shortcut(slot: u64) -> Shortcut {
+    if slot == 0 { Shortcut { code: SPACE, flags: 4096 | 2048, name: "Space" } } else { Shortcut { code: 9, flags: 4096 | 2048, name: "V" } }
+}
+
+priv fn same_shortcut(a: Shortcut, b: Shortcut) -> bool { a.code == b.code && a.flags == b.flags }
+
+priv fn shortcut_name(k: Shortcut) -> str {
+    let marks = "${if k.flags & 4096 != 0 { "⌃" } else { "" }}${if k.flags & 2048 != 0 { "⌥" } else { "" }}"
+    "$marks${if k.flags & 512 != 0 { "⇧" } else { "" }}${if k.flags & 256 != 0 { "⌘" } else { "" }}${k.name}"
+}
+
+// Why these keys can't be a shortcut, or nothing.
+priv fn refusal(k: Shortcut) -> str {
+    if k.flags == 256 && k.name.len == 1 && "ACXVZWQSN".contains(k.name) { return "That key is used for editing. Add ⌃, ⌥ or ⇧." }
+    let letters = 0u64
+    let others = 0u64
+    for c in k.name.chars() { if std.text.is_alphanumeric(c) { letters += 1 } else { others += 1 } }
+    if k.flags & (256 | 2048 | 4096) == 0 || (k.code != SPACE && (letters != 1 || others > 0)) { return "Use ⌘, ⌃ or ⌥ with a letter, number or Space." }
+    ""
+}
+
+priv fn shortcut_note(s: Shortcuts) -> str {
+    if s.keys[0] == 0 { "Search shortcut unavailable. Choose new keys." }
+    else if s.keys[1] == 0 { "Clipboard shortcut unavailable. Choose new keys." }
+    else if s.waiting[0] && !s.spotlight { "⌘Space is in use by another app." }
+    else if s.waiting[1] { "⌥⌘C is in use by another app." }
+    else { "" }
+}
+
+// macOS numbers the same four keys differently in a menu or a key press. These turn one into the other.
+priv fn menu_flags(flags: u64) -> u64 {
+    (if flags & 512 != 0 { 1 << 17 } else { 0 }) | (if flags & 4096 != 0 { 1 << 18 } else { 0 }) | (if flags & 2048 != 0 { 1 << 19 } else { 0 }) | (if flags & 256 != 0 { 1 << 20 } else { 0 })
+}
+
+priv fn key_flags(flags: u64) -> u64 {
+    (if flags & 1 << 17 != 0 { 512 } else { 0 }) | (if flags & 1 << 18 != 0 { 4096 } else { 0 }) | (if flags & 1 << 19 != 0 { 2048 } else { 0 }) | (if flags & 1 << 20 != 0 { 256 } else { 0 })
+}
+
+priv fn saved_number(from: Thing, name: str) -> Option<u64> needs { Mac } {
+    if Mac.entry(from, ns(name)) is .Some(n) { .Some(Mac.whole_number(n)) } else { .None }
+}
+
+priv fn spotlight_holds() -> bool needs { Mac } {
+    let found: u64 = 0
+    if Mac.system_shortcuts(mut found) != 0 || found == 0 { return false }
+    let all = Mac.lend(Thing { raw: found })
+    for i in 0..Mac.size(all) {
+        let one = Mac.item(all, i)
+        if saved_number(one, "kHISymbolicHotKeyEnabled") == .Some(1) && saved_number(one, "kHISymbolicHotKeyCode") == .Some(SPACE) && saved_number(one, "kHISymbolicHotKeyModifiers") == .Some(256) { return true }
+    }
+    false
+}
+
+// Holds the new keys before it lets go of the old ones, so a shortcut that can't be had changes nothing.
+priv fn take_shortcut(mut s: Shortcuts, slot: u64, wanted: Shortcut) -> bool needs { Mac } {
+    if s.keys[slot] != 0 && same_shortcut(s.now[slot], wanted) { return true }
+    if wanted.code == SPACE && wanted.flags == 256 && spotlight_holds() { return false }
+    let key = take_key(slot + 1, wanted.code, wanted.flags)
+    if key == 0 { return false }
+    if s.keys[slot] != 0 { let _ = Mac.free_key(s.keys[slot]) }
+    s.keys[slot] = key
+    s.now[slot] = wanted.clone()
+    true
+}
+
+// The menu shows what each one is.
+priv fn show_shortcuts(s: Shortcuts) needs { Mac } {
+    for slot in 0..2 {
+        let k = s.now[slot]
+        let works = s.keys[slot] != 0
+        if bar_menu() is .Some(menu) && Mac.item_tagged(menu, slot.to_i64() + 1) is .Some(item) {
+            Mac.set_item_key(item, ns(if !works { "" } else if k.code == SPACE { " " } else { k.name.lower() }))
+            Mac.set_item_flags(item, menu_flags(k.flags))
+        }
+    }
+}
+
+@c_fn("flame_pressed")
+pub fn on_pressed(_call: u64, event: u64, _data: u64) -> i32 needs { Mac } {
+    let key = KeyName { owner: 0, id: 0 }
+    // "----" is what the event is about, and "hkid" is the name a shortcut was taken with.
+    if Mac.key_of(event, 0x2d2d2d2d, 0x686b6964, 0, 8, 0, mut key) == 0 { deliver(PRESSED, key.id.to_u64()) }
+    0
+}
+
+priv fn start_shortcuts(mut s: Shortcuts) needs { Mac } {
+    // "keyb" and 5 are a shortcut being pressed. macOS names kinds of event as it names shortcuts.
+    let _ = Mac.hear_keys(Mac.key_target(), Mac.key_listener(), 1, KeyName { owner: 0x6b657962, id: 5 }, 0, 0)
+    let defaults = Mac.standard(Mac.defaults())
+    s.used = Mac.flag(defaults, ns("usedSearchShortcut"))
+    for slot in 0..2 {
+        let standard = standard_shortcut(slot)
+        s.now[slot] = standard.clone()
+        if Mac.saved_group(defaults, ns(SETTINGS[slot])) is .Some(saved) && saved_number(saved, "key") is .Some(code) && saved_number(saved, "flags") is .Some(flags) {
+            s.now[slot] = Shortcut { code: code, flags: flags, name: said(Mac.entry(saved, ns("name"))) }
+        }
+        let wanted = s.now[slot].clone()
+        if !take_shortcut(mut s, slot, wanted) && same_shortcut(wanted, standard) {
+            s.waiting[slot] = true
+            if slot == 0 { s.spotlight = spotlight_holds() }
+            let _taken = take_shortcut(mut s, slot, temporary_shortcut(slot))
+        }
+    }
+    show_shortcuts(s)
+}
+
+// True if anything you can see changed.
+priv fn retry_shortcuts(mut s: Shortcuts) -> bool needs { Mac } {
+    let changed = false
+    for slot in 0..2 {
+        if !s.waiting[slot] { continue }
+        if take_shortcut(mut s, slot, standard_shortcut(slot)) {
+            s.waiting[slot] = false
+            if slot == 0 { s.spotlight = false }
+            Mac.forget_setting(Mac.standard(Mac.defaults()), ns(SETTINGS[slot]))
+            changed = true
+        } else if slot == 0 && s.spotlight && !spotlight_holds() {
+            s.spotlight = false
+            changed = true
+        }
+    }
+    if changed { show_shortcuts(s) }
+    changed
+}
+
+// You chose new keys in Settings. They are in use now, or will be once the standard ones are free. If not, this says why.
+priv fn choose_shortcut(mut s: Shortcuts, slot: u64, wanted: Shortcut) -> str needs { Mac } {
+    let standard = same_shortcut(wanted, standard_shortcut(slot))
+    let taken = take_shortcut(mut s, slot, wanted)
+    if !taken && !standard { return "Shortcut in use. Try another." }
+    s.waiting[slot] = !taken
+    if slot == 0 { s.spotlight = !taken && spotlight_holds() }
+    if taken {
+        let defaults = Mac.standard(Mac.defaults())
+        if standard { Mac.forget_setting(defaults, ns(SETTINGS[slot])) }
+        else {
+            let values = list([Mac.a_number(Mac.numbers(), wanted.code.to_i64()), Mac.a_number(Mac.numbers(), wanted.flags.to_i64()), ns(wanted.name)])
+            Mac.save_setting(defaults, Mac.group(Mac.dictionaries(), values, list([ns("key"), ns("flags"), ns("name")])), ns(SETTINGS[slot]))
+        }
+    }
+    show_shortcuts(s)
+    ""
+}
+
+// A shortcut stands for the event with its number, unless the Settings window was waiting for new keys when you pressed it.
+priv fn shortcut_pressed(mut s: State, id: u64) -> Option<u64> needs { Mac } {
+    if s.prefs.recording is .Some(slot) {
+        finish_recording(mut s, if slot + 1 == id { "" } else { "That shortcut already belongs to Flame." })
+        return .None
+    }
+    if id == 1 && !s.shortcuts.used {
+        s.shortcuts.used = true
+        Mac.set_flag(Mac.standard(Mac.defaults()), true, ns("usedSearchShortcut"))
+    }
+    .Some(id)
+}
+
+test "a shortcut is named the way a Mac shows it" {
+    assert shortcut_name(standard_shortcut(0)) == "⌘Space" && shortcut_name(standard_shortcut(1)) == "⌥⌘C"
+    assert shortcut_name(Shortcut { code: 0, flags: 256 | 512 | 2048 | 4096, name: "A" }) == "⌃⌥⇧⌘A"
+    for flags in [0u64, 256, 512, 2048, 4096, 256 | 2048, 4096 | 512] { assert key_flags(menu_flags(flags)) == flags }
+}
+
+test "keys that edit, or that you type with, can't open Flame" {
+    let tries: Vec<(u64, str, str)> = [(256, "C", "That key"), (256 | 512, "C", ""), (256, "", "Use"), (256, "É!", "Use"), (256, "AB", "Use"), (256, ",", "Use"),
+        (256, "\u{f700}", "Use"), (512, "K", "Use"), (4096, "1", ""), (2048, "É", "")]
+    for (flags, name, start) in tries {
+        let answer = refusal(Shortcut { code: 0, flags: flags, name: name.clone() })
+        assert answer.is_empty() == start.is_empty() && answer.starts_with(start)
+    }
+    assert refusal(standard_shortcut(0)).is_empty() && refusal(Shortcut { code: SPACE, flags: 512, name: "Space" }).starts_with("Use")
+}

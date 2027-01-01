@@ -1,0 +1,42 @@
+namespace flame
+
+// Finds the apps on this Mac.
+
+priv struct AppJob { turn: u64, home: str }
+priv struct AppsFound { turn: u64, apps: Vec<App> = [], history: Map<str, u64> = Map.new() }
+
+@c_fn("flame_read_apps")
+pub fn on_read_apps(box: u64) needs { Mac } {
+    let pool = Mac.open_pool()
+    let found = find_apps(std.hot.box_into_inner<AppJob>(box))
+    Mac.close_pool(pool)
+    deliver(APPS_READ, std.hot.box_new_shared(found))
+}
+
+priv fn find_apps(job: AppJob) -> AppsFound needs { Mac } {
+    let paths: Set<str> = Set.new()
+    let _finder = paths.insert("/System/Library/CoreServices/Finder.app")
+    let files = Mac.files(Mac.file_managers())
+    for root in ["/Applications", "/System/Applications", "/System/Library/CoreServices/Applications", "${job.home}/Applications"] {
+        let steps = Mac.walk(files, Mac.file_link(Mac.links(), ns(root)), .None, 2 | 4, 0) ?? continue // Not into packages or hidden folders.
+        loop {
+            let link = Mac.next_step(steps) ?? break
+            if Mac.depth(steps) >= 3 { Mac.stay_out(steps) }
+            let name = said(Mac.last_part(link))
+            if name.ends_with(".app") && name != "Flame.app" { let _app = paths.insert(said(Mac.link_path(link))) }
+        }
+    }
+    let folder = false
+    if Mac.is_there(files, ns("/Applications/Safari.app"), mut folder) { let _safari = paths.insert("/Applications/Safari.app") }
+
+    let by_name = Mac.sort_by(Mac.sort_orders(), ns("lastPathComponent"), true, Mac.selector(c"localizedStandardCompare:"))
+    let sorted = Mac.sorted_by(list([ns(path) for path in paths.items_view()]), list([by_name]))
+    let found = AppsFound { turn: job.turn }
+    for i in 0..Mac.size(sorted) {
+        let path = said(.Some(Mac.item(sorted, i)))
+        let title = std.text.strip_suffix(std.path.file_name_in(.Posix, path) ?? "", ".app") ?? ""
+        found.apps.push(App { path: path.clone(), title: title.clone(), name: said(.Some(fold(ns(title)))) })
+        if past_uses(path) is .Some(uses) { found.history.insert(path, uses) }
+    }
+    found
+}

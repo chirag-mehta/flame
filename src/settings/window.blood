@@ -1,0 +1,212 @@
+namespace flame
+
+// The Settings window.
+
+priv struct Preferences {
+    page: u64 = 36
+    original: Snippet = Snippet { key: "", text: "" }
+    editing: bool = false
+    picked: str = "" // The trigger to edit or delete.
+    recording: Option<u64> = .None // Which shortcut waits for new keys.
+    window: Option<Thing> = .None // It lasts, but what is in it is made again for every page.
+    trigger: Option<Thing> = .None
+    text: Option<Thing> = .None
+    message: Option<Thing> = .None
+    list: Option<Thing> = .None
+    filter: Option<Thing> = .None
+    matches: Vec<(Thing, str)> = [] // Each row the filter leaves, and its trigger.
+    cursor: u64 = 0
+    refresh: bool = false // When you come back from System Settings.
+}
+
+// A button, with the trigger of the snippet it is for.
+priv struct Handled { tag: u64, key: str }
+
+priv const HANDLED: u64 = 160
+priv const FILTERED: u64 = 161
+priv const CLOSING: u64 = 162
+priv const FOCUSED: u64 = 163
+priv const BLURRED: u64 = 164
+
+priv fn settings_ear() -> Thing needs { Mac } {
+    listener(own_class(c"FlameSettingsEar", c"NSObject", [(Mac.selector(c"handle:"), Mac.handle_hearer().raw(), c"v@:@"), (Mac.selector(c"filterList:"), Mac.filter_hearer().raw(), c"v@:@")
+        (Mac.selector(c"windowShouldClose:"), Mac.close_hearer().raw(), c"B@:@"), (Mac.selector(c"windowDidBecomeKey:"), Mac.focus_hearer().raw(), c"v@:@")
+        (Mac.selector(c"windowDidResignKey:"), Mac.blur_hearer().raw(), c"v@:@")]))
+}
+
+@c_fn("flame_handle")
+pub fn on_handle(me: Thing, name: u64, sender: Thing) needs { Mac } {
+    deliver(HANDLED, std.hot.box_new_shared(Handled { tag: Mac.tag(sender).to_u64(), key: said(Mac.name_of(sender)) }))
+}
+
+@c_fn("flame_filter")
+pub fn on_filter(me: Thing, name: u64, sender: Thing) needs { Mac } { deliver(FILTERED, 0) }
+
+// The main loop closes it, once it has asked about your changes.
+@c_fn("flame_closing")
+pub fn on_closing(me: Thing, name: u64, window: Thing) -> bool needs { Mac } { deliver(CLOSING, 0); false }
+
+@c_fn("flame_settings_focus")
+pub fn on_settings_focus(me: Thing, name: u64, note: Thing) needs { Mac } { deliver(FOCUSED, 0) }
+
+@c_fn("flame_settings_blur")
+pub fn on_settings_blur(me: Thing, name: u64, note: Thing) needs { Mac } { deliver(BLURRED, 0) }
+
+priv fn settings_open(p: Preferences) -> bool needs { Mac } { if p.window is .Some(window) { Mac.is_showing(window) } else { false } }
+
+priv fn front_settings(p: Preferences) needs { Mac } {
+    let window = p.window ?? return
+    Mac.come_forward(the_app(), true)
+    Mac.restore(window, .None)
+    Mac.make_key(window, .None)
+}
+
+priv fn page_view(p: Preferences) -> Option<Thing> needs { Mac } { Mac.content(p.window ?? return .None) }
+
+priv fn tell(p: Preferences, text: str, problem: bool) needs { Mac } {
+    let label = p.message ?? return
+    Mac.set_words(label, ns(text))
+    Mac.set_ink(label, if problem { ember() } else { ash() })
+    if p.window is .Some(window) { speak(window, text) }
+}
+
+// Asks if what you typed would be lost.
+priv fn can_discard(p: Preferences) -> bool needs { Mac } {
+    let trigger = p.trigger ?? return true
+    let text = p.text ?? return true
+    if said(.Some(Mac.words_in(trigger))) == p.original.key && said(.Some(Mac.text_in(text))) == p.original.text { return true }
+    let alert = Mac.lend(Mac.new(Mac.alerts()))
+    Mac.set_message(alert, ns("Discard your changes?"))
+    let _keep = Mac.add_button(alert, ns("Keep Editing"))
+    Mac.set_destructive(Mac.add_button(alert, ns("Discard")), true)
+    Mac.run_alert(alert) == 1001
+}
+
+priv fn confirm(p: Preferences, question: str, detail: str, action: str) -> bool needs { Mac } {
+    let window = p.window ?? return false
+    let alert = Mac.lend(Mac.new(Mac.alerts()))
+    Mac.set_message(alert, ns(question))
+    Mac.set_detail(alert, ns(detail))
+    let go = Mac.add_button(alert, ns(action))
+    Mac.set_destructive(go, true)
+    let _cancel = Mac.add_button(alert, ns("Cancel"))
+    let answered = block(Mac.sheet_answer().raw())
+    Mac.show_sheet(alert, window, answered)
+    Mac.let_go(answered)
+    Mac.set_item_key(go, ns("\r")) // Opening the sheet leaves a destructive button without a key.
+    Mac.run_modal(the_app(), Mac.alert_window(alert)) == 1000
+}
+
+// The sheet can close outside an event, and the loop that waits for it only notices at the next one.
+@c_fn("flame_sheet_answer")
+pub fn on_sheet_answer(block: u64, answer: i64) needs { Mac } {
+    Mac.stop_modal(the_app(), answer)
+    nudge()
+}
+
+priv fn forget_page(mut p: Preferences) {
+    p.recording = .None
+    p.trigger = .None
+    p.text = .None
+    p.message = .None
+    p.list = .None
+    p.filter = .None
+    p.matches = []
+    p.cursor = 0
+}
+
+priv fn settings_window(mut p: Preferences, height: u64) needs { Mac } {
+    let frame = Rect { x: 0.0, y: 0.0, w: if p.page == 72 { 440.0 } else { 680.0 }, h: height.to_f64() }
+    let window = p.window ?? {
+        // A title bar with a close and a minimise button, and the page under all of it.
+        let made = Mac.window_at(Mac.alloc(Mac.window_class()), frame, 1 | 2 | 4 | 1 << 15, 2, false)
+        Mac.show_title(made, 1)
+        Mac.set_clear_bar(made, true)
+        Mac.set_gone_when_closed(made, false)
+        Mac.set_look(made, Mac.look_named(Mac.looks(), constant(c"NSAppearanceNameDarkAqua")))
+        Mac.set_back(made, coal())
+        Mac.set_delegate(made, .Some(settings_ear()))
+        Mac.centre(made)
+        made
+    }
+    p.window = .Some(window)
+    let last = Mac.place_on_screen(window)
+    if last.w != frame.w || last.h != frame.h { // Its top stays where it is.
+        let next = Rect { x: last.x + last.w / 2.0 - frame.w / 2.0, y: last.y + last.h - frame.h, ..frame }
+        Mac.set_place(window, Mac.kept_on(window, next, Mac.screen_of(window)), false)
+    }
+    Mac.set_title(window, ns(if p.editing { "Flame Snippet" } else { "Flame Settings" }))
+    forget_page(mut p)
+    Mac.set_content(window, new_canvas(frame))
+}
+
+priv fn close_settings(mut s: State) needs { Mac } {
+    let window = s.prefs.window ?? return
+    if !can_discard(s.prefs) { return }
+    Mac.shut(window)
+    forget_page(mut s.prefs)
+    Mac.set_content(window, new_canvas(NO_PLACE))
+    if s.prefs.page == 72 { s.prefs.page = 36 }
+    s.prefs.editing = false
+    s.prefs.original = Snippet { key: "", text: "" }
+}
+
+// The page is complete. Puts it in front the first time, and the caret where you would want it.
+priv fn show_settings(p: Preferences) needs { Mac } {
+    let window = p.window ?? return
+    if !Mac.is_showing(window) {
+        Mac.come_forward(the_app(), true)
+        Mac.make_key(window, .None)
+    }
+    if p.filter is .Some(filter) { let _ = Mac.focus_on(window, .Some(filter)) }
+    let trigger = p.trigger ?? return
+    let text = p.text ?? return
+    if !p.original.key.is_empty() {
+        let _ = Mac.focus_on(window, .Some(text))
+        Mac.select(text, Span { start: Mac.length(Mac.text_in(text)), size: 0 })
+        return
+    }
+    let _ = Mac.focus_on(window, .Some(trigger))
+    if Mac.editor_of(trigger) is .Some(editor) { Mac.set_caret(editor, caret_red()) }
+}
+
+priv fn privacy_pane(name: str) needs { Mac } {
+    let workspace = Mac.workspace(Mac.workspaces())
+    for address in ["x-apple.systempreferences:com.apple.preference.security?$name", "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"] {
+        if Mac.web_link(Mac.links(), ns(address)) is .Some(link) { if Mac.open_link(workspace, link) { return } }
+    }
+}
+
+// You pressed a button. What the page can't do by itself goes on to the main loop.
+priv fn handle(mut s: State, move pressed: Handled) needs { Mac } {
+    stop_recording(mut s)
+    match pressed.tag {
+        39 | 40 => {
+            s.prefs.recording = .Some(pressed.tag - 39)
+            if Mac.view_tagged(page_view(s.prefs) ?? return, pressed.tag.to_i64()) is .Some(caps) { show_keys(caps, "", "live") }
+            tell(s.prefs, "", false)
+        }
+        41 | 42 => deliver(RESET, pressed.tag - 41)
+        43 => {
+            let link = Mac.web_link(Mac.links(), ns("x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Spotlight")) ?? return
+            if !Mac.open_link(Mac.workspace(Mac.workspaces()), link) { tell(s.prefs, "Open Keyboard → Keyboard Shortcuts → Spotlight.", true) }
+        }
+        44 => { s.prefs.refresh = true; privacy_pane("Privacy_AllFiles") }
+        45 => {
+            s.prefs.refresh = false
+            if !Mac.trusted() { let _ = Mac.ask_for_trust(pairs([(constant(c"kAXTrustedCheckOptionPrompt"), Mac.a_flag(Mac.numbers(), true))])) }
+            privacy_pane("Privacy_Accessibility")
+        }
+        50 => { if can_discard(s.prefs) { deliver(50, 0) } }
+        51 | 52 => { s.prefs.picked = pressed.key.clone(); deliver(pressed.tag, 0) }
+        73 => deliver(1, 0)
+        _ => deliver(pressed.tag, 0)
+    }
+}
+
+priv fn settings_focused(mut s: State) needs { Mac } {
+    if s.prefs.refresh { s.prefs.refresh = false; deliver(31, 0) }
+    if !settings_open(s.prefs) || s.prefs.editing { return }
+    if s.prefs.page == 36 || s.prefs.page == 72 { deliver(TRY_AGAIN, 0) }
+    if s.prefs.page == 36 || s.prefs.page == 38 { deliver(53, 0) }
+}

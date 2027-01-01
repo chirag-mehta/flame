@@ -1,0 +1,87 @@
+namespace flame
+
+// Small versions of copied pictures, for the list and for the page beside it.
+
+priv const PICTURE: u64 = 43
+
+@derive(Copy)
+priv struct Photo {
+    id: u64
+    edge: u64
+    data: Thing
+    image: Option<Thing> = .None
+}
+
+// Makes a copy of a picture no larger than the place it goes, away from the launcher and from the database.
+priv fn shrink(id: u64, edge: u64, data: Thing) needs { Mac } {
+    hand_off(std.hot.box_new_shared(Photo { id: id, edge: edge, data: Mac.keep(data) }), Mac.photo_shrinker())
+}
+
+@c_fn("flame_shrink")
+pub fn on_shrink(box: u64) needs { Mac } {
+    let pool = Mac.open_pool()
+    let photo = std.hot.box_into_inner<Photo>(box)
+    if Mac.image_source(photo.data, 0) is .Some(source) {
+        let yes = Mac.a_flag(Mac.numbers(), true)
+        photo.image = Mac.small_image(source, 0, pairs([(constant(c"kCGImageSourceCreateThumbnailFromImageAlways"), yes), (constant(c"kCGImageSourceCreateThumbnailWithTransform"), yes)
+            (constant(c"kCGImageSourceShouldCacheImmediately"), yes), (constant(c"kCGImageSourceThumbnailMaxPixelSize"), Mac.a_number(Mac.numbers(), photo.edge.to_i64() * 2))]))
+        Mac.drop(source)
+    }
+    Mac.drop(photo.data)
+    deliver(PICTURE, std.hot.box_new_shared(photo))
+    Mac.close_pool(pool)
+}
+
+priv const LOCKED: str = "Unlock earlier clips…"
+
+priv fn hear_picture(mut s: State, photo: Photo) needs { Mac } {
+    let shown = false
+    let made = photo.image ?? return
+    let wide = Mac.image_width(made).to_f64()
+    let high = Mac.image_height(made).to_f64()
+    let scale = std.num.min(1.0, photo.edge.to_f64() / std.num.max(wide, high))
+    let image = Mac.image_from(Mac.alloc(Mac.images()), made, Point { x: wide * scale, y: high * scale })
+    Mac.drop(made)
+    if photo.edge == THUMB {
+        if s.history.shrinking.remove(photo.id) {
+            Mac.cache(s.history.small, image, Mac.a_number(Mac.numbers(), photo.id.to_i64()), 0)
+            shown = true
+        }
+        Mac.drop(image)
+    } else if s.history.enlarging == photo.id {
+        if s.history.large is .Some((_, before)) { Mac.drop(before) }
+        s.history.large = .Some((photo.id, image))
+        shown = true
+    } else { Mac.drop(image) }
+    if shown && s.visible && s.mode == 1 { draw(mut s) }
+}
+
+priv const THUMB: u64 = 32
+
+priv fn thumbnail(mut h: History, id: u64) -> Option<Thing> needs { Mac } {
+    if Mac.entry(h.small, Mac.a_number(Mac.numbers(), id.to_i64())) is .Some(ready) { return .Some(ready) }
+    if h.shrinking.insert(id) {
+        let data: Option<Thing> = if cached_entry(h, id) is .Some(entry) { Mac.entry(entry, ns("image")) } else { .None }
+        if data is .Some(image) { shrink(id, THUMB, image) } else { ask_archive(h, .Shrink { id: id, edge: THUMB }) }
+    }
+    .None
+}
+
+priv fn preview_clip(mut f: Front, mut h: History, id: u64, title: str) needs { Mac } {
+    let entry = entry_soon(mut h, id) ?? { draw_text_beside(mut f, "clip:$id:title", ns(title)); return }
+    let data = Mac.entry(entry, ns("image")) ?? {
+        let items = Mac.entry(entry, ns("items")) ?? return
+        draw_text_beside(mut f, "clip:$id", Mac.entry(entry, ns("text")) ?? ns(""), Mac.entry(Mac.item(items, 0), constant(c"NSPasteboardTypeRTF")))
+        return
+    }
+    if h.large is .Some((whose, image)) {
+        if whose == id { draw_image_beside(mut f, "clip:$id:large", .Some(image)); return }
+    }
+    if h.enlarging != id {
+        h.enlarging = id
+        shrink(id, 366, data)
+    }
+    let waiting = Mac.entry(h.small, Mac.a_number(Mac.numbers(), id.to_i64()))
+    if waiting is .None { waiting = symbol_image("photo", 28.0) }
+    draw_image_beside(mut f, "clip:$id:small", waiting)
+}

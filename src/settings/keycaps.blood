@@ -1,0 +1,108 @@
+namespace flame
+
+// The button that shows a shortcut, and records a new one.
+
+// A shortcut, drawn as keys. While it waits for new ones, it shows the modifiers you hold.
+priv fn keycaps_class() -> Thing needs { Mac } {
+    own_class(c"FlameKeycaps", c"NSButton", [(Mac.selector(c"isFlipped"), Mac.yes().raw(), c"B@:"), (Mac.selector(c"wantsUpdateLayer"), Mac.no().raw(), c"B@:")
+        (Mac.selector(c"focusRingMaskBounds"), Mac.ring_bounds().raw(), c"{CGRect={CGPoint=dd}{CGSize=dd}}@:"), (Mac.selector(c"drawFocusRingMask"), Mac.ring_drawer().raw(), c"v@:")
+        (Mac.selector(c"drawRect:"), Mac.keycaps_drawer().raw(), DRAWS)])
+}
+
+@c_fn("flame_ring_bounds")
+pub fn on_ring_bounds(me: Thing, name: u64) -> Rect needs { Mac } { Mac.bounds(me) }
+
+@c_fn("flame_draw_ring")
+pub fn on_draw_ring(me: Thing, name: u64) needs { Mac } { Mac.fill_path(Mac.rounded_path(Mac.paths(), Mac.bounds(me), 9.0, 9.0)) }
+
+// `state` is "live" while it waits for new keys and "broken" when another app has them.
+priv fn show_keys(caps: Thing, keys: str, state: str) needs { Mac } {
+    pin(caps, c"keys", .Some(ns(keys)))
+    pin(caps, c"state", .Some(ns(state)))
+    Mac.set_spoken(caps, ns("${if Mac.tag(caps) == 39 { "Change Flame shortcut" } else { "Change clipboard shortcut" }}, $keys"))
+    Mac.redraw(caps, true)
+}
+
+// The modifiers one by one, then the rest as one key.
+priv fn keycaps(keys: str, live: bool) -> Vec<str> {
+    let caps: Vec<str> = []
+    let rest = keys.clone()
+    for mark in ["⌃", "⌥", "⇧", "⌘"] {
+        if rest.starts_with(mark) { caps.push(mark.clone()); rest = rest[mark.len..].clone() }
+    }
+    if live { caps.push(if caps.is_empty() { "Press new keys" } else { "…" }) } else if !rest.is_empty() { caps.push(rest) }
+    caps
+}
+
+test "a shortcut splits into its keys" {
+    assert keycaps("⌥⌘C", false) == ["⌥", "⌘", "C"] && keycaps("⌘Space", false) == ["⌘", "Space"]
+    assert keycaps("⌃⇧", true) == ["⌃", "⇧", "…"] && keycaps("", true) == ["Press new keys"]
+}
+
+@c_fn("flame_draw_keycaps")
+pub fn on_draw_keycaps(me: Thing, name: u64, move dirty: Rect) needs { Mac } {
+    let state = pinned(me, c"state")
+    let live = state == "live"
+    let area = Mac.bounds(me)
+    let edge = area.w - 1.0
+    let height = area.h - 4.0
+    let caps = keycaps(pinned(me, c"keys"), live)
+    for back in 0..caps.len() {
+        let i = caps.len() - 1 - back
+        let waiting = live && back == 0
+        let letters = lettering(font(if waiting { 14.0 } else { 17.0 }, MEDIUM), if waiting || state == "broken" { ember() } else { cream() }, paragraph(1, 0))
+        let text = ns(caps[i])
+        let size = Mac.extent_of(text, letters)
+        let width = std.f64.max(height, size.x.ceil() + 28.0)
+        let face = Rect { x: edge - width, y: 1.0, w: width, h: height }
+        if waiting {
+            let outline = Mac.rounded_path(Mac.paths(), Rect { x: face.x + 0.75, y: face.y + 0.75, w: face.w - 1.5, h: face.h - 1.5 }, 9.0, 9.0)
+            Mac.set_line(outline, 1.5)
+            Mac.draw_with(caret_red())
+            Mac.draw_path(outline)
+        } else {
+            Mac.fill_with(soot())
+            Mac.fill_path(Mac.rounded_path(Mac.paths(), Rect { y: face.y + 2.5, ..face }, 9.0, 9.0))
+            Mac.fill_with(if Mac.is_pressed(me) { plate() } else { rgb(58.0, 49.0, 45.0) })
+            Mac.fill_path(Mac.rounded_path(Mac.paths(), face, 9.0, 9.0))
+        }
+        Mac.write_text(text, Rect { y: face.y + ((height - size.y) / 2.0).floor(), h: size.y, ..face }, letters)
+        edge -= width + 6.0
+    }
+}
+
+priv fn finish_recording(mut s: State, problem: str) needs { Mac } {
+    s.prefs.recording = .None
+    let page = page_view(s.prefs) ?? return
+    for slot in 0..2 {
+        let k = s.shortcuts.now[slot]
+        if Mac.view_tagged(page, 39 + slot.to_i64()) is .Some(caps) { show_keys(caps, shortcut_name(k), if s.shortcuts.keys[slot] == 0 { "broken" } else { "" }) }
+        if Mac.view_tagged(page, 41 + slot.to_i64()) is .Some(reset) { Mac.set_hidden(reset, same_shortcut(k, standard_shortcut(slot))) }
+    }
+    tell(s.prefs, if problem.is_empty() { shortcut_note(s.shortcuts) } else { problem }, true)
+}
+
+priv fn stop_recording(mut s: State) needs { Mac } { if s.prefs.recording is .Some(_) { finish_recording(mut s, "") } }
+
+priv fn shortcut_button(p: Preferences, k: Shortcuts, slot: u64, place: Rect) needs { Mac } {
+    let parent = page_view(p) ?? return
+    let caps = Mac.lend(Mac.framed(Mac.alloc(keycaps_class()), place))
+    Mac.set_title(caps, ns(""))
+    Mac.set_bordered(caps, false)
+    Mac.set_tag(caps, 39 + slot.to_i64())
+    show_keys(caps, shortcut_name(k.now[slot]), if k.keys[slot] == 0 { "broken" } else { "" })
+    Mac.set_target(caps, settings_ear())
+    Mac.set_action(caps, Mac.selector(c"handle:"))
+    Mac.set_tip(caps, .Some(ns("Click, then press new keys")))
+    Mac.add_view(parent, caps)
+}
+
+priv fn modifier_marks(flags: u64) -> str {
+    "${if flags & 1 << 18 != 0 { "⌃" } else { "" }}${if flags & 1 << 19 != 0 { "⌥" } else { "" }}${if flags & SHIFT != 0 { "⇧" } else { "" }}${if flags & COMMAND != 0 { "⌘" } else { "" }}"
+}
+
+priv fn new_shortcut(mut s: State, slot: u64, wanted: Shortcut) needs { Mac } {
+    let problem = choose_shortcut(mut s.shortcuts, slot, wanted)
+    finish_recording(mut s, problem)
+    if problem.is_empty() { shortcuts_changed(mut s) }
+}

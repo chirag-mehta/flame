@@ -1,0 +1,50 @@
+namespace flame
+
+priv fn degree(word: str) -> str {
+    match word {
+        "f" | "fahrenheit" => "F"
+        "c" | "celsius" | "centigrade" => "C"
+        "k" | "kelvin" => "K"
+        _ => ""
+    }
+}
+
+priv fn temperature(query: str) -> Option<str> {
+    if query.len() > 60 { return .None }
+    let text = query.replace("−", "-").replace("degrees", "°").replace("°", " ° ")
+    let end: u64 = if text.starts_with("-") { 1 } else { 0 }
+    while end < text.len() && (digit(text.byte(end)) || text.byte(end) == 46) { end += 1 }
+    let n = std.num.parse_f64(text[..end]) ?? return .None
+    let words: Vec<str> = []
+    let tail = text[end..].clone()
+    for word in spaced(tail) { if word != "°" { words.push(word.clone()) } }
+    if words.is_empty() { return .None }
+    let from = degree(words[0])
+    let to = if from == "C" { "F" } else { "C" }
+    if words.len() == 1 {
+        // 5c could be the start of a name, so a short one needs a space or a degree sign.
+        if from == "K" || (words[0].len() == 1 && !tail.starts_with(" ")) { return .None }
+    } else {
+        let joined = joins(words[1])
+        if words.len() > 3 || (words.len() == 3 && !joined) { return .None }
+        // The answer stays on screen while "to c" is still being typed.
+        if words.len() == 3 || !joined { to = degree(words[words.len() - 1]) }
+    }
+    if from.is_empty() || to.is_empty() || from == to { return .None }
+    let celsius = match from { "F" => (n - 32.0) / 1.8, "K" => n - 273.15, _ => n }
+    if celsius < -273.15 { return .None }
+    let result = match to { "F" => celsius * 1.8 + 32.0, "K" => celsius + 273.15, _ => celsius }
+    let tenths = (result.abs() * 10.0 + 0.5).to_u64().to_f64() / 10.0
+    let shown = written(if result < 0.0 { 0.0 - tenths } else { tenths }, true)
+    .Some(if to == "K" { "$shown K" } else { "$shown °$to" })
+}
+
+priv fn joins(word: str) -> bool { word == "to" || word == "in" || word == "t" || word == "i" }
+
+test "temperatures convert with or without a target" {
+    for pair in ["72 f to c|22.2 °C", "72f in c|22.2 °C", "72°f|22.2 °C", "100 c|212 °F", "-40 c to f|-40 °F", "0 c to k|273.2 K", "300 kelvin to celsius|26.9 °C", "20 degrees celsius|68 °F", "31 f to c|-0.6 °C", "72 f t|22.2 °C", "72 f to|22.2 °C", "300 k in|26.9 °C"] {
+        let parts = pair.split("|")
+        assert (temperature(parts[0]) ?? "") == parts[1]
+    }
+    for text in ["5c", "72", "4k", "72 f to f", "-500 c", "10 f to m", "3 cats", "c to f"] { assert temperature(text).is_none() }
+}

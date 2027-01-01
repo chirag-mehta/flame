@@ -1,0 +1,41 @@
+namespace flame
+
+// flame results prints what a search finds, before and after Spotlight answers.
+
+@derive(std.Json)
+priv struct SearchReport {
+    query: str
+    local: Vec<ResultRow>
+    settled: Vec<ResultRow>
+}
+
+priv fn results(args: Vec<str>) -> u8 needs { Mac, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let _room = make_room()
+    let s = State { visible: true, home: std.sys.Env.var("HOME") ?? "" }
+    start_hidden(mut s)
+    load_uses(mut s.index)
+    if !index_ready(mut s) { std.sys.Stdio.eprintln("Catalog unavailable"); return 1 }
+    for i in 1..args.len() {
+        fill_field(s.front, args[i])
+        edit(mut s)
+        let local = s.rows.clone()
+        let since = std.perf.now_ns()
+        while s.lookup.waiting {
+            if std.perf.now_ns() - since > 8 * SECOND { std.sys.Stdio.eprintln("Spotlight timed out"); return 1 }
+            let event = next_event(mut s, 1.0) ?? continue
+            let _found = index_event(mut s, event)
+        }
+        if browsing(s) {
+            while s.waiting {
+                let event = next_event(mut s, 8.0) ?? { std.sys.Stdio.eprintln("The folder timed out"); return 1 }
+                if event == FOLDER_READ { let _current = take_folder(mut s, std.hot.box_into_inner<Folder>(s.value)) }
+            }
+        } else { merge_files(mut s) }
+        update(mut s, true)
+        let report = SearchReport { query: args[i].clone(), local: local, settled: s.rows.clone() }
+        std.sys.Stdio.write_out(std.json.encode(report))?
+        std.sys.Stdio.write_out("\n")?
+        flush(mut s)
+    }
+    0
+}

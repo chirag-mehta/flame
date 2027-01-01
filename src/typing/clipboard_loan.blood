@@ -1,0 +1,121 @@
+namespace flame
+
+// Borrows the clipboard for a snippet and gives it back once an app has read the text.
+
+// The clipboard, lent to a snippet until an app has asked for the text. Only the main thread uses it.
+@derive(Copy)
+priv struct Loan {
+    provider: Thing
+    original: Thing
+    version: i64
+    ticket: u64
+    since: u64
+    read: bool = false
+}
+
+priv fn loan_now(room: u64) -> Option<Loan> needs { Mac } {
+    let place = number_at(room + LOAN)
+    let loan = std.hot.box_take<Option<Loan>>(place)
+    std.hot.box_put(place, loan)
+    loan
+}
+
+// Whoever puts a loan here has kept what is in it.
+priv fn set_loan(room: u64, move next: Option<Loan>) needs { Mac } {
+    let last = loan_now(room)
+    let place = number_at(room + LOAN)
+    let _ = std.hot.box_take<Option<Loan>>(place)
+    std.hot.box_put(place, move next)
+    if last is .Some(old) { Mac.drop(old.provider); Mac.drop(old.original) }
+}
+
+// An app asks for the text when it pastes. This says so, which is how Flame knows when to give the clipboard back.
+priv fn provider_class() -> Thing needs { Mac } {
+    let class = own_class(c"FlameLoan", c"NSObject", [(Mac.selector(c"pasteboard:item:provideDataForType:"), Mac.text_lender().raw(), c"v@:@@@")])
+    if Mac.promise(c"NSPasteboardItemDataProvider") is .Some(provides) { let _ = Mac.make_promise(class, provides) } // macOS checks.
+    class
+}
+
+@c_fn("flame_lend_text")
+pub fn on_lend_text(me: Thing, name: u64, board: u64, item: Thing, kind: Thing) needs { Mac } {
+    let _ = Mac.give_text(item, Mac.attached(me, Mac.selector(c"text")) ?? return, kind)
+    let room = Mac.whole_number(Mac.attached(me, Mac.selector(c"room")) ?? return)
+    let loan = loan_now(room) ?? return
+    if loan.provider.raw != me.raw { return }
+    let _kept = [Mac.keep(loan.provider), Mac.keep(loan.original)]
+    set_loan(room, .Some(Loan { read: true, ..loan }))
+}
+
+@derive(Copy)
+priv struct Due { room: u64, ticket: u64, left: u64 }
+
+// A busy app can take seconds to paste. Giving the clipboard back early would paste what you copied before instead.
+priv fn end_loan_later(due: Due) needs { Mac } {
+    Mac.start_later(Mac.moment(0, 600000000), main_queue(), std.hot.box_new_shared(due), Mac.loan_ender())
+}
+
+priv fn end_loan_soon(room: u64, ticket: u64) needs { Mac } {
+    Mac.start_work(main_queue(), std.hot.box_new_shared(Due { room: room, ticket: ticket, left: 0 }), Mac.loan_ender())
+}
+
+@c_fn("flame_loan_due")
+pub fn on_loan_due(box: u64) needs { Mac } {
+    let due = std.hot.box_into_inner<Due>(box)
+    let loan = loan_now(due.room) ?? return
+    if loan.ticket != due.ticket { return }
+    if loan.read || due.left == 0 { return_clipboard(due.room) } else { end_loan_later(Due { left: due.left - 1, ..due }) }
+}
+
+priv fn return_clipboard(room: u64) needs { Mac } {
+    let loan = loan_now(room) ?? return
+    let version = loan.version
+    for _turn in 0..3 {
+        if Mac.changes(clipboard()) != version { set_loan(room, .None); return } // Someone copied something newer.
+        version = Mac.empty(clipboard())
+        saw_board(version)
+        let items = board_items(loan.original)
+        if Mac.size(items) == 0 || Mac.place(clipboard(), items) { set_loan(room, .None); return }
+    }
+    let _kept = [Mac.keep(loan.provider), Mac.keep(loan.original)]
+    set_loan(room, .Some(Loan { version: version, ..loan }))
+    end_loan_later(Due { room: room, ticket: loan.ticket, left: 0 })
+}
+
+// Everything on the clipboard, as board_items puts it back.
+priv fn whole_board(items: Thing) -> Option<Thing> needs { Mac } {
+    let copies: Vec<Thing> = []
+    for i in 0..Mac.size(items) {
+        let types = Mac.types(Mac.item(items, i)) ?? return .None
+        let parts: Vec<(Thing, Thing)> = []
+        for t in 0..Mac.size(types) {
+            let kind = Mac.item(types, t)
+            parts.push((kind, Mac.data_as(Mac.item(items, i), kind) ?? continue))
+        }
+        if parts.is_empty() { return .None }
+        copies.push(pairs(parts))
+    }
+    .Some(list(copies))
+}
+
+priv fn lend_clipboard(room: u64, text: str, ticket: u64) -> bool needs { Mac } {
+    let board = clipboard()
+    let before = Mac.changes(board)
+    let original: Option<Thing> = .None
+    if loan_now(room) is .Some(last) { if last.version == before { original = .Some(last.original) } }
+    if original is .None { original = whole_board(Mac.items_on(board) ?? return false) }
+    let kept = original ?? return false
+    if Mac.changes(board) != before { return false }
+    let provider = Mac.new(provider_class())
+    Mac.attach(provider, Mac.selector(c"text"), .Some(ns(text)), 1)
+    Mac.attach(provider, Mac.selector(c"room"), .Some(Mac.a_number(Mac.numbers(), room.to_i64())), 1)
+    let item = Mac.lend(Mac.new(Mac.board_item()))
+    let _ = Mac.set_data(item, Mac.lend(Mac.new(Mac.datas())), ns("org.nspasteboard.TransientType"))
+    let _ = Mac.set_provider(item, provider, list([constant(c"NSPasteboardTypeString")]))
+    let since = std.perf.now_ns()
+    let version = Mac.empty(board)
+    saw_board(version)
+    let written = Mac.place(board, list([item])) && Mac.changes(board) == version
+    set_loan(room, .Some(Loan { provider: provider, original: Mac.keep(kept), version: version, ticket: ticket, since: since }))
+    if written { end_loan_later(Due { room: room, ticket: ticket, left: 16 }) } else { return_clipboard(room) }
+    written
+}

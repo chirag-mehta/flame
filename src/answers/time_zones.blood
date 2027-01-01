@@ -1,0 +1,107 @@
+namespace flame
+
+// Which time zone a city, a nickname or a code means, and how far it is from Greenwich.
+
+priv struct Zone {
+    id: str = "" // Empty for the zone this Mac is in.
+    name: str = ""
+    code: bool = false
+}
+
+priv fn named_zone(name: str) -> Option<Zone> {
+    let codes: Vec<str> = ["PT pst pdt pacific America/Los_Angeles", "MT mst mdt mountain America/Denver", "CT cst cdt central America/Chicago", "ET est edt eastern America/New_York", "AKST akdt alaska America/Anchorage", "HST hawaii Pacific/Honolulu",
+        "UTC gmt z UTC", "BST Europe/London", "CET cest Europe/Paris", "EET eest Europe/Athens", "MSK Europe/Moscow", "GST Asia/Dubai", "IST Asia/Kolkata", "SGT Asia/Singapore", "HKT Asia/Hong_Kong", "JST Asia/Tokyo", "KST Asia/Seoul", "AEST aedt Australia/Sydney", "NZST nzdt Pacific/Auckland"]
+    for line in codes {
+        let words = line.split(" ")
+        for i in 0..(words.len() - 1) {
+            if words[i].lower() != name { continue }
+            return .Some(Zone { id: words[words.len() - 1].clone(), name: if name.len() < 5 { name.upper() } else { words[0].clone() }, code: true })
+        }
+    }
+    // Nicknames and cities that have no zone file of their own.
+    let places: Vec<str> = ["sf,la,san francisco,bay area,seattle,san diego,portland,las vegas,san jose,california|America/Los_Angeles", "austin,dallas,houston,texas,minneapolis,new orleans|America/Chicago", "nyc,ny,boston,washington,dc,miami,atlanta,philadelphia|America/New_York",
+        "salt lake city|America/Denver", "montreal,ottawa|America/Toronto", "rio,rio de janeiro|America/Sao_Paulo", "uk,england,edinburgh,manchester|Europe/London", "barcelona|Europe/Madrid", "munich,frankfurt,hamburg,germany|Europe/Berlin", "milan,italy|Europe/Rome", "geneva|Europe/Zurich", "france|Europe/Paris",
+        "abu dhabi|Asia/Dubai", "tel aviv|Asia/Jerusalem", "india,mumbai,delhi,new delhi,bangalore,bengaluru,chennai,hyderabad,pune,kolkata|Asia/Kolkata", "beijing,shenzhen,china|Asia/Shanghai", "japan,osaka,kyoto|Asia/Tokyo", "korea|Asia/Seoul", "hanoi|Asia/Ho_Chi_Minh", "bali|Asia/Makassar", "canberra|Australia/Sydney", "wellington|Pacific/Auckland"]
+    for line in places {
+        let halves = line.split("|")
+        if halves[0].split(",").contains(name) { return .Some(Zone { id: halves[1].clone(), name: titled(name) }) }
+    }
+    .None
+}
+
+priv fn capital(word: str) -> str {
+    let first = word[..1].clone()
+    if word == "de" || word == "es" { word.clone() } else { "${first.upper()}${word[1..]}" }
+}
+
+priv fn titled(name: str) -> str {
+    if name.len() < 4 { return name.upper() }
+    let words: Vec<str> = []
+    for word in spaced(name) {
+        words.push(capital(word))
+    }
+    std.text.join(words, " ")
+}
+
+priv const ZONES: str = "/usr/share/zoneinfo"
+
+priv fn zone(name: str) -> Option<Zone> needs { std.sys.Fs } {
+    if name == "here" || name == "local" { return .Some(Zone {}) }
+    for i in 0..name.len() { if !letter(name.byte(i)) && name.byte(i) != 32 { return .None } }
+    if name.is_empty() { return .None }
+    if named_zone(name) is .Some(known) { return .Some(known) }
+    // macOS names a file after the best known city in each zone, like Asia/Tokyo.
+    let words: Vec<str> = []
+    for word in spaced(name) { words.push(capital(word)) }
+    let city = std.text.join(words, "_")
+    for continent in ["America", "Europe", "Asia", "Africa", "Australia", "Pacific", "Atlantic", "Indian"] {
+        let id = "$continent/$city"
+        if zone_file(id).len() > 44 { return .Some(Zone { id: id, name: titled(name) }) }
+    }
+    .None
+}
+
+priv fn zone_file(id: str) -> Vec<u8> needs { std.sys.Fs } {
+    std.sys.Fs.read(if id.is_empty() { "/etc/localtime" } else { "$ZONES/$id" }) ?? []
+}
+
+priv fn big_endian(data: Vec<u8>, at: u64) -> i64 {
+    let n: i64 = 0
+    for i in at..at + 4 { n = n * 256 + data[i].to_i64() }
+    if n >= 2147483648 { n - 4294967296 } else { n }
+}
+
+// Minutes east of Greenwich at one moment. The file lists every change of the clocks from 1901 to 2037, then what each one changed to.
+priv fn shift_at(data: Vec<u8>, moment: i64) -> Option<i64> {
+    if data.len() < 44 || data[0] != 84 || data[1] != 90 || data[2] != 105 || data[3] != 102 { return .None }
+    let changes = big_endian(data, 32).to_u64()
+    let kinds = 44 + changes * 5
+    if data.len() < kinds + big_endian(data, 36).to_u64() * 6 { return .None }
+    let kind: u64 = 0
+    for i in 0..changes {
+        if big_endian(data, 44 + i * 4) > moment { break }
+        kind = data[44 + changes * 4 + i].to_u64()
+    }
+    .Some(big_endian(data, kinds + kind * 6) / 60)
+}
+
+test "zones go by code, by nickname and by city" {
+    for pair in ["pst|PST America/Los_Angeles", "pacific|PT America/Los_Angeles", "ist|IST Asia/Kolkata", "utc|UTC UTC", "sf|SF America/Los_Angeles", "new delhi|New Delhi Asia/Kolkata", "uk|UK Europe/London"] {
+        let parts = pair.split("|")
+        let found = named_zone(parts[0]) ?? Zone {}
+        assert "${found.name} ${found.id}" == parts[1]
+    }
+    assert named_zone("screen").is_none()
+    assert apart(540, -480) == "17 hours ahead of you" && apart(0, 330) == "5 hours 30 minutes behind you"
+}
+
+test "the Mac's zone files know when the clocks change" {
+    provide { std.sys.Host } {
+        let ny = zone_file("America/New_York")
+        assert (shift_at(ny, 1768478400) ?? 0) == -300 // 15 January 2026
+        assert (shift_at(ny, 1784116800) ?? 0) == -240 // 15 July 2026
+        assert (shift_at(zone_file("Asia/Kolkata"), 1784116800) ?? 0) == 330
+        assert (zone("hong kong") ?? Zone {}).id == "Asia/Hong_Kong" && (zone("tokyo") ?? Zone {}).name == "Tokyo"
+        assert zone("nowhere at all").is_none() && zone("../etc").is_none() && zone("argentina").is_none()
+    }
+}

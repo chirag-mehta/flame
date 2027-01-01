@@ -1,0 +1,61 @@
+namespace flame
+
+// What the keyboard thread and the rest of Flame share.
+
+// What the keyboard thread and the rest of Flame share. Whoever has it holds the lock, so be quick: every key waits.
+priv struct Keys {
+    line: Typing = blank()
+    triggers: str = ""
+    texts: Vec<str> = []
+    in_flame: bool = false
+    held: Vec<Thing> = [] // The trigger's last key and every key event after it, while the text gets ready.
+    kept: Set<u64> = Set.new() // Keys whose press Flame kept, so their release stays here too.
+    since: u64 = 0
+    app: i32 = 0 // Where the characters in `line` were typed.
+    erase: u64 = 0
+    emoji: str = "" // Counted as used once it is pasted.
+    picking: bool = false // The first held key chose from the menu, so no app should ever see it.
+    name: str = "" // The unfinished :name, as the menu last heard it.
+    turn: u64 = 0 // Counts changes to it.
+    menu: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    ticket: u64 = 0 // The latest expansion.
+    lent: u64 = 0 // The one whose text is on the clipboard.
+    seen: u64 = 0
+    sent: u64 = 0
+    skipped: u64 = 0
+    tap: u64 = 0
+    runs: u64 = 0 // The keyboard thread's loop.
+}
+
+// The room is a few numbers in memory that every callback gets the address of: the lock, then these boxes.
+priv const KEYS: u64 = 8
+
+priv const LOAN: u64 = 16
+priv const NOTES: u64 = 24
+priv const FINDER: u64 = 32
+priv const QUEUE_LOCK: u64 = 40
+priv const QUEUE: u64 = 48
+priv const BOARD: u64 = 56 // Only a number. See clipboard.blood.
+
+priv fn make_room() -> u64 needs { Mac } {
+    let room = Mac.blank_room(8, 8)
+    let nothing: Option<Loan> = .None
+    let boxes = [std.hot.box_new_shared(Keys {}), std.hot.box_new_shared(nothing), std.hot.box_new_shared(Notes {})
+        Mac.make_queue(c"Flame.caret", Mac.queue_kind(0, 33, 0))] // 33 is for something on screen that you wait for.
+    let _ = Mac.put(room + KEYS, boxes, 32)
+    let _ = Mac.put(room + QUEUE, [std.hot.box_new_shared(Waiting {})], 8)
+    Mac.share(main_queue(), Mac.selector(c"flame"), room, 0)
+    room
+}
+
+priv fn take_keys(room: u64) -> Option<Keys> needs { Mac } {
+    Mac.lock(room)
+    let keys = std.hot.try_box_take<Keys>(number_at(room + KEYS))
+    if keys is .None { Mac.unlock(room) }
+    keys
+}
+
+priv fn give_keys(room: u64, move keys: Keys) needs { Mac } {
+    std.hot.box_put(number_at(room + KEYS), move keys)
+    Mac.unlock(room)
+}

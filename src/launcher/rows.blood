@@ -1,0 +1,26 @@
+namespace flame
+
+// One result, whichever list it is in.
+
+@derive(std.Json)
+priv struct ResultRow {
+    kind: str
+    title: str
+    value: str
+    clip: u64 = 0
+    saved: bool = false
+    slot: u64 = 0
+    note: str = ""
+}
+
+// Two snippets can insert the same text, so only the trigger tells them apart.
+priv fn identity(row: ResultRow) -> str {
+    if row.kind == "Snippet" { row.title.clone() } else { row.value.clone() }
+}
+
+test "snippets with the same text keep their own place in the list" {
+    let one = ResultRow { kind: "Snippet", title: ":one", value: "Same" }
+    let two = ResultRow { kind: "Snippet", title: ":two", value: "Same" }
+    assert identity(one) != identity(two)
+    assert identity(ResultRow { kind: "File", title: "a", value: "/a" }) == "/a"
+}

@@ -1,0 +1,118 @@
+namespace flame
+
+// The displays, and which one a window or the mouse is on.
+
+priv struct Display {
+    whole: Rect // Measured from the top left of the first display, as windows are. macOS measures displays from the bottom.
+    space: Rect // Without the menu bar and the Dock.
+    main: bool = false
+}
+
+priv const SCREENS: u64 = 173 // A display came, went or changed.
+
+// A window that can't take the exact size keeps to the edge it was sent to.
+priv fn rest(dest: Rect, got: Rect, area: Rect) -> Point {
+    let x = if dest.x > area.x && right(dest) == right(area) { right(area) - got.w } else { dest.x }
+    let y = if dest.y > area.y && bottom(dest) == bottom(area) { bottom(area) - got.h } else { dest.y }
+    Point { x: std.f64.max(area.x, std.f64.min(x, right(area) - got.w)), y: std.f64.max(area.y, std.f64.min(y, bottom(area) - got.h)) }
+}
+
+// The display with most of the window on it.
+priv fn display_of(r: Rect, displays: Vec<Display>) -> u64 {
+    let best = 0u64
+    let largest = 0.0
+    for i in 0..displays.len() { if displays[i].main { best = i } }
+    for i in 0..displays.len() {
+        let d = displays[i].whole
+        let w = std.f64.min(right(r), right(d)) - std.f64.max(r.x, d.x)
+        let h = std.f64.min(bottom(r), bottom(d)) - std.f64.max(r.y, d.y)
+        if w > 0.0 && h > 0.0 && w * h > largest { best = i; largest = w * h }
+    }
+    best
+}
+
+// Displays go from left to right, and from top to bottom where one is above another.
+priv fn next_display(from: u64, back: bool, displays: Vec<Display>) -> u64 {
+    let order: Vec<u64> = []
+    for i in 0..displays.len() { order.push(i) }
+    order.sort_by { a, b =>
+        let p = displays[a].whole
+        let q = displays[b].whole
+        let across = (p.x + p.w / 2.0).cmp(q.x + q.w / 2.0)
+        if across != std.Ordering.Equal { across } else { (p.y + p.h / 2.0).cmp(q.y + q.h / 2.0) }
+    }
+    for i in 0..order.len() {
+        if order[i] == from { return order[(i + (if back { order.len() - 1 } else { 1 })) % order.len()] }
+    }
+    from
+}
+
+// Which move an edge or a corner stands for.
+priv fn edge(p: Point, area: Rect) -> Option<u64> {
+    let x = p.x - area.x
+    let y = p.y - area.y
+    let left = x <= 10.0
+    let far = x >= area.w - 10.0
+    let top = y <= 10.0
+    if !left && !far && !top && y < area.h - 10.0 { return .None }
+    if x < 72.0 || x > area.w - 72.0 {
+        if y < 72.0 { return .Some(if x < 72.0 { 4 } else { 5 }) }
+        if y > area.h - 72.0 { return .Some(if x < 72.0 { 6 } else { 7 }) }
+    }
+    .Some(if left { 0 } else if far { 1 } else if top { 8 } else { 3 })
+}
+
+priv fn displays() -> Vec<Display> needs { Mac } {
+    let found: Vec<Display> = []
+    let screens = Mac.screens(Mac.screen_class())
+    let main = Mac.main_screen(Mac.screen_class())
+    for i in 0..Mac.size(screens) {
+        let screen = Mac.item(screens, i)
+        let whole = Mac.screen_frame(screen)
+        let top = if i == 0 { bottom(whole) } else { bottom(Mac.screen_frame(Mac.item(screens, 0))) }
+        found.push(Display {
+            whole: flip(whole, top)
+            space: flip(Mac.screen_space(screen), top)
+            main: if main is .Some(m) { Mac.same(m, screen) } else { i == 0 }
+        })
+    }
+    found
+}
+
+priv fn top_of_screen() -> f64 needs { Mac } {
+    let all = Mac.screens(Mac.screen_class())
+    if Mac.size(all) == 0 { 0.0 } else { bottom(Mac.screen_frame(Mac.item(all, 0))) }
+}
+
+test "a drag to an edge or a corner picks the right half, quarter or whole" {
+    let area = Rect { x: -1920.0, y: 39.0, w: 1920.0, h: 1041.0 } // A display to the left has places below zero.
+    let drops: Vec<(f64, f64, u64)> = [(-1920.0, 500.0, 0), (-1.0, 500.0, 1), (-900.0, 45.0, 8), (-900.0, 1079.0, 3), (-1915.0, 60.0, 4), (-30.0, 40.0, 5), (-1919.0, 1075.0, 6), (-2.0, 1030.0, 7)]
+    for (x, y, slot) in drops {
+        assert edge(Point { x: x, y: y }, area) == .Some(slot)
+    }
+    assert edge(Point { x: -900.0, y: 500.0 }, area) is .None && edge(Point { x: -1900.0, y: 60.0 }, area) is .None
+}
+
+test "a window keeps to its edge, stays on its display and comes back within it" {
+    let area = Rect { x: 0.0, y: 39.0, w: 1511.0, h: 906.0 }
+    let corner = rest(Rect { x: 755.0, y: 492.0, w: 756.0, h: 453.0 }, Rect { x: 755.0, y: 492.0, w: 900.0, h: 500.0 }, area)
+    assert corner.x == 611.0 && corner.y == 445.0
+    let left = rest(Rect { x: 0.0, y: 39.0, w: 755.0, h: 906.0 }, Rect { x: 0.0, y: 39.0, w: 900.0, h: 906.0 }, area)
+    assert left.x == 0.0 && left.y == 39.0
+    let back = inside(Rect { x: -392.0, y: 626.0, w: 1800.0, h: 439.0 }, area)
+    assert back.x == 0.0 && back.y == 506.0 && back.w == 1511.0 && back.h == 439.0
+    assert same_place(flip(flip(back, 945.0), 945.0), back)
+}
+
+test "displays go left to right, then top to bottom, and a window belongs to the one with most of it" {
+    let all: Vec<Display> = []
+    let corners: Vec<(f64, f64)> = [(0.0, 0.0), (-1000.0, 0.0), (0.0, -800.0)]
+    for (x, y) in corners {
+        let whole = Rect { x: x, y: y, w: 1000.0, h: 800.0 }
+        all.push(Display { whole: whole, space: whole })
+    }
+    all[0].main = true
+    assert next_display(1, false, all) == 2 && next_display(2, false, all) == 0 && next_display(0, false, all) == 1 && next_display(1, true, all) == 0
+    assert display_of(Rect { x: -600.0, y: 10.0, w: 800.0, h: 300.0 }, all) == 1
+    assert display_of(Rect { x: 5000.0, y: 5000.0, w: 800.0, h: 300.0 }, all) == 0
+}

@@ -1,0 +1,74 @@
+namespace flame
+
+// The Window menu, and the shortcuts for moving windows.
+
+priv fn start_windows(mut w: Windows) needs { Mac } {
+    let menu = Mac.new(Mac.menus())
+    let bar = bar_menu() ?? return
+    let root = Mac.insert_item(bar, ns("Window"), 0, ns(""), 3)
+    Mac.set_image(root, Mac.system_image(Mac.images(), ns("rectangle.split.2x1"), .None))
+    Mac.set_submenu(root, menu)
+    let count = window_actions().len()
+    for i in 0..count + 1 {
+        if i == 4 || i == 8 || i == 11 || i == 16 || i == count { Mac.add_item(menu, Mac.separator(Mac.menu_items())) }
+        let item = Mac.new_item(menu, ns("Window"), Mac.selector(c"action:"), ns(""))
+        Mac.set_tag(item, if i == count { 78 } else { 200 + i.to_i64() })
+        Mac.set_target(item, ear())
+    }
+    w.menu = .Some(menu)
+    sync_windows(mut w)
+}
+
+// Runs every two seconds, because access and Rectangle can come and go, and another app can hold a shortcut until it quits.
+priv fn sync_windows(mut w: Windows) needs { Mac } {
+    let menu = w.menu ?? return
+    let rectangle = Mac.size(Mac.running(Mac.running_apps(), ns("com.knollsoft.Rectangle"))) > 0
+    let wanted = !Mac.flag(Mac.standard(Mac.defaults()), ns("disableSnapping"))
+    let on = wanted && Mac.trusted() && !rectangle
+    let found = 8 | (if rectangle { 1 } else { 0 }) | (if on { 2 } else { 0 }) | (if wanted { 4 } else { 0 })
+    let missing = false
+    for key in w.keys { if key == 0 { missing = on } }
+    if found == w.found && !missing { return }
+    w.found = found
+    if Mac.item_tagged(menu, 78) is .Some(item) {
+        Mac.set_state(item, if wanted { 1 } else { 0 })
+        Mac.set_title(item, ns(if rectangle { "Use shortcuts after Rectangle quits" } else { "Shortcuts & edge snapping" }))
+    }
+    let actions = window_actions()
+    for i in 0..actions.len() {
+        let fields = actions[i].split("|")
+        if w.keys.len() == i { w.keys.push(0) }
+        if !on && w.keys[i] != 0 { let _ = Mac.free_key(w.keys[i]); w.keys[i] = 0 }
+        if on && w.keys[i] == 0 { w.keys[i] = take_key(200 + i, std.num.parse_u64(fields[2]) ?? 0, 4096 | 2048 | held(fields[1])) }
+        if Mac.item_tagged(menu, 200 + i.to_i64()) is .Some(item) {
+            Mac.set_title(item, ns(if w.keys[i] != 0 { "${fields[0]}     ${fields[1]}" } else { fields[0].clone() }))
+        }
+    }
+    if !on && w.watcher is .Some(watcher) {
+        Mac.stop_watching(Mac.event_class(), watcher)
+        Mac.drop(watcher)
+        w.watcher = .None
+        end_drag(mut w)
+    }
+    if on && w.watcher is .None {
+        let code = block(Mac.mouse_watcher().raw())
+        if Mac.watch_events(Mac.event_class(), 1 << 1 | 1 << 2 | 1 << 6, code) is .Some(watcher) { w.watcher = .Some(Mac.keep(watcher)) }
+        Mac.let_go(code)
+    }
+}
+
+priv fn held(keys: str) -> u64 { (if keys.contains("⌘") { 256 } else { 0 }) | (if keys.contains("⇧") { 512 } else { 0 }) }
+
+// A shortcut that works in every app, and arrives as an event with this number. 0 if another app holds it.
+priv fn take_key(event: u64, code: u64, flags: u64) -> u64 needs { Mac } {
+    let key: u64 = 0
+    let name = KeyName { owner: 0x466c6d65, id: event.to_u32() }
+    if Mac.register_key(code.to_u32(), flags.to_u32(), name, Mac.key_target(), 1, mut key) != 0 { return 0 }
+    key
+}
+
+priv fn toggle_windows(mut w: Windows) needs { Mac } {
+    let defaults = Mac.standard(Mac.defaults())
+    Mac.set_flag(defaults, !Mac.flag(defaults, ns("disableSnapping")), ns("disableSnapping"))
+    sync_windows(mut w)
+}

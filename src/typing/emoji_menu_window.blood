@@ -1,0 +1,132 @@
+namespace flame
+
+// The emoji menu on screen.
+
+priv fn draw_picker(p: Picker, on: Paper) needs { Mac } {
+    let count = std.num.min(p.rows.len(), PICKER_ROWS)
+    on.begin()
+    for i in 0..count {
+        let row = p.rows[p.offset + i]
+        let y = 6 + i * 40
+        let chosen = p.offset + i == p.cursor
+        let edge: u64 = if chosen { 274 } else { 302 }
+        if chosen {
+            on.shape("pick", 6, y, 308, 40)
+            let _key = on.hint(0, "", "↵", 304, y + 9, "hot")
+        }
+        if row.emoji {
+            on.label(row.value, 14, y + 5, 36, 23, "center")
+            on.label(row.title, 58, y + 10, edge - 58, 14, "title")
+        } else {
+            on.shape("tile$i", 18, y + 6, 28, 28)
+            on.symbol("text.quote", 18, y + 6, 28, 28, 13, "title")
+            on.label(row.title, 58, y + 10, 108, 14, "title")
+            on.label(row.value, 172, y + 11, edge - 172, 12, "quiet soft right")
+        }
+        on.button(90 + i, row.title, 6, y, 308, 40, chosen)
+    }
+    if p.rows.len() > PICKER_ROWS {
+        let track: u64 = PICKER_ROWS * 40 - 12
+        let length = std.num.max(24, track * PICKER_ROWS / p.rows.len())
+        on.shape("thread", 316, 12 + (track - length) * p.offset / (p.rows.len() - PICKER_ROWS), 2, length)
+    }
+    on.finish()
+}
+
+// It never gets the keyboard, so your typing stays in the app.
+priv fn menu_class() -> Thing needs { Mac } {
+    own_class(c"FlameMenu", c"NSPanel", [(Mac.selector(c"canBecomeKeyWindow"), Mac.no().raw(), c"B@:"), (Mac.selector(c"canBecomeMainWindow"), Mac.no().raw(), c"B@:")
+        (Mac.selector(c"sendEvent:"), Mac.menu_event().raw(), c"v@:@"), (Mac.selector(c"mouseMoved:"), Mac.menu_pointer().raw(), c"v@:@")])
+}
+
+// A window that never gets the keyboard would spend the first click on itself.
+@c_fn("flame_menu_event")
+pub fn on_menu_event(me: Thing, name: u64, event: Thing) needs { Mac } {
+    if Mac.kind_of(event) == 1 {
+        if Mac.content(me) is .Some(content) {
+            if Mac.view_at(content, Mac.point_in_window(event)) is .Some(view) {
+                if Mac.is_a(view, Mac.buttons()) { let _ = Mac.act(view, Mac.action_of(view), Mac.target_of(view)); return }
+            }
+        }
+    }
+    Mac.send_up(me, menu_class(), event)
+}
+
+// Only real movement counts, so a menu that opens under the pointer keeps its first row.
+@c_fn("flame_menu_pointer")
+pub fn on_menu_pointer(me: Thing, name: u64, event: Thing) needs { Mac } {
+    let down = Mac.point_in(Mac.content(me) ?? return, Mac.point_in_window(event), .None).y - 6.0
+    if down >= 0.0 && down < 240.0 { deliver(110 + (down / 40.0).to_u64(), 0) }
+}
+
+// Both last as long as Flame does.
+priv fn make_menu() -> (Thing, Paper) needs { Mac } {
+    let whole = Rect { x: 0.0, y: 0.0, w: MENU_WIDTH, h: MENU_TALLEST }
+    let panel = Mac.panel_at(Mac.alloc(menu_class()), whole, 128, 2, false) // Without taking the keyboard.
+    Mac.set_title(panel, ns("Flame suggestions"))
+    Mac.set_solid(panel, false)
+    Mac.set_back(panel, Mac.clear(Mac.colours()))
+    Mac.set_shadow(panel, true)
+    Mac.set_motion(panel, 2) // None of its own.
+    Mac.set_hides(panel, false)
+    Mac.set_level(panel, 101) // Where menus go.
+    Mac.set_spaces(panel, 1 | 256 | 8) // On every space, over full screen apps, and gone in Mission Control.
+    Mac.set_look(panel, Mac.look_named(Mac.looks(), constant(c"NSAppearanceNameDarkAqua")))
+    let body = new_canvas(whole)
+    Mac.set_layered(body, true)
+    if Mac.layer(body) is .Some(layer) {
+        Mac.set_corner(layer, POPUP_ROUND)
+        Mac.set_clipping(layer, true)
+    }
+    Mac.set_content(panel, body)
+    let surface = popup(body, whole, rgb(29.0, 24.0, 22.0), rgb(14.0, 11.0, 10.0))
+    // The pointer moving, even while another app is in front, anywhere you can see it.
+    Mac.add_tracking(surface, Mac.lend(Mac.track(Mac.alloc(Mac.tracking()), NO_PLACE, 2 | 128 | 512, panel, .None)))
+    spread(new_view(rim_class()), body)
+    (panel, Paper.on(surface))
+}
+
+priv fn show_menu(mut s: State) needs { Mac } {
+    let (panel, on) = s.picker.panel ?? make_menu()
+    s.picker.panel = .Some((panel, on))
+    draw_picker(s.picker, on)
+    let count = std.num.min(s.picker.rows.len(), PICKER_ROWS)
+    let area = NO_PLACE
+    if s.picker.at is .Some(at) {
+        if count > 0 {
+            area = menu_frame(at, (count * 40 + 12).to_f64())
+            let frame = flip(area, top_of_screen())
+            if !same_place(Mac.place_on_screen(panel), frame) { Mac.set_place(panel, frame, true); Mac.redo_shadow(panel) }
+            if !Mac.is_showing(panel) {
+                s.picker.shown += 1
+                open_menu(panel, at.above, frame.h)
+                note(s.room, s)
+            }
+        }
+    }
+    if area.h == 0.0 && Mac.is_showing(panel) { Mac.take_down(panel, .None) }
+    let k = take_keys(s.room) ?? return
+    // Once you have typed on, these rows are old and must not take a key. The next change draws them again.
+    k.line.shown = if area.h > 0.0 && k.turn == s.picker.turn { 1 } else { 0 }
+    k.menu = area
+    give_keys(s.room, move k)
+}
+
+// It grows out of the caret, quickly enough not to hold up a fast typist.
+priv fn open_menu(panel: Thing, above: bool, height: f64) needs { Mac } {
+    Mac.set_alpha(panel, 0.0)
+    Mac.bring_up(panel)
+    Mac.begin_motion(Mac.animations())
+    let motion = Mac.motion(Mac.animations())
+    Mac.set_duration(motion, 0.11)
+    Mac.set_timing(motion, Mac.timing(Mac.timings(), constant(c"kCAMediaTimingFunctionEaseOut")))
+    let shown = block_with(Mac.menu_shown().raw(), panel.raw)
+    Mac.when_done(motion, shown)
+    Mac.let_go(shown)
+    Mac.set_alpha(Mac.animator(panel), 1.0)
+    Mac.end_motion(Mac.animations())
+    unfold(Mac.layer(Mac.content(panel) ?? return) ?? return, 32.0, if above { 0.0 } else { height }, false)
+}
+
+@c_fn("flame_menu_shown")
+pub fn on_menu_shown(block: u64) needs { Mac } { Mac.set_alpha(Thing { raw: remembered(block) }, 1.0) }

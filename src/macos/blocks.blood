@@ -1,0 +1,33 @@
+namespace flame
+
+// Blocks and classes, made by hand while Flame runs.
+
+// Some calls want a block, the form Apple gives a function that remembers things. Ours remember nothing, so they hold only
+// what every block starts with: its class, that it is ours to let go of, the code to run and its own size.
+// Whoever keeps one takes its own hold, so let go of it after the call.
+priv fn block(code: u64) -> u64 needs { Mac } {
+    let made = Mac.room(48)
+    let _ = Mac.put(made, [Mac.address(-2, c"_NSConcreteMallocBlock"), 1 << 24 | 2, code, made + 32, 0, 32], 48)
+    made
+}
+
+// One that remembers a number. The code gets the block itself first, and `remembered` reads the number back.
+priv fn block_with(code: u64, value: u64) -> u64 needs { Mac } {
+    let made = Mac.room(56)
+    let _ = Mac.put(made, [Mac.address(-2, c"_NSConcreteMallocBlock"), 1 << 24 | 2, code, made + 40, value, 0, 40], 56)
+    made
+}
+
+priv fn remembered(block: u64) -> u64 needs { Mac } { number_at(block + 32) }
+
+// A class of ours. `methods` are a name, the code to run and Apple's spelling of what goes in and out.
+priv fn own_class(name: std.ffi.CStr, parent: std.ffi.CStr, methods: Vec<(u64, u64, std.ffi.CStr)>) -> Thing needs { Mac } {
+    if Mac.class_named(name) is .Some(made) { return made }
+    let class = Mac.class_pair(Mac.class_named(parent) ?? Mac.strings(), name, 0)
+    for (selector, code, types) in methods { let _ = Mac.add_method(class, selector, code, types) }
+    Mac.class_ready(class)
+    class
+}
+
+@c_fn("flame_no")
+pub fn on_no(me: Thing, name: u64) -> bool { false }

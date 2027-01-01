@@ -1,0 +1,168 @@
+namespace flame
+
+// The menu that opens beside the caret while you type a :name in another app. caret.blood finds its place. keyboard.blood
+// says what is being typed, and keeps the arrows, Return, Tab and Escape from the app while the menu shows.
+
+// The menu that opens beside the caret while you type a :name in another app. caret.blood finds its place. keyboard.blood
+// says what is being typed, and keeps the arrows, Return, Tab and Escape from the app while the menu shows.
+priv struct Suggestion {
+    emoji: bool = false
+    title: str
+    value: str
+}
+
+priv struct Picker {
+    rows: Vec<Suggestion> = []
+    cursor: u64 = 0
+    offset: u64 = 0
+    typed: str = "" // The :name so far, and which change to it this was.
+    turn: u64 = 0
+    visit: u64 = 0 // Counts menus. A newer one makes a late answer about the caret useless.
+    at: Option<MenuPlace> = .None
+    spot: Where = .Window
+    shown: u64 = 0
+    panel: Option<(Thing, Paper)> = .None // The window, and what it draws on.
+}
+
+priv const FOUND: u64 = 89
+const PICKER_ROWS: u64 = 6
+
+// Emoji have to fit at the start of a word. Anywhere is too loose for a menu that nobody asked for.
+priv fn picker_rows(x: Index, typed: str, snippets: Vec<Snippet>) -> Vec<Suggestion> needs { Mac } {
+    let rows: Vec<Suggestion> = []
+    let name = typed.lower()
+    if name.is_empty() { return rows }
+    for item in snippets {
+        if suggests(item.key, name) { rows.push(Suggestion { title: item.key.clone(), value: item.text.clone() }) }
+    }
+    for item in emoji_matches(x, name, 3) {
+        if rows.len() == 32 { break }
+        rows.push(Suggestion { emoji: true, title: best_name(item.names, name.replace(":", "")), value: item.symbol.clone() })
+    }
+    rows
+}
+
+priv fn suggests(key: str, name: str) -> bool {
+    let lower = key.lower()
+    lower.starts_with(name) || (name.len() > 3 && lower.contains(name[1..]))
+}
+
+test "the menu offers snippets by the start of their name, then by any part" {
+    assert suggests(":linkedin", ":li") && suggests(":LinkedIn", ":link")
+    assert suggests(":linkedin", ":edin") && !suggests(":linkedin", ":in")
+    assert !suggests(":linkedin", ":fire")
+}
+
+// The name that fits what was typed, or the first one when an everyday word found it.
+priv fn best_name(names: str, typed: str) -> str {
+    let terms: Vec<str> = []
+    for term in typed.split("_") {
+        if !term.is_empty() { terms.push(term.clone()) }
+    }
+    let title = ""
+    let best: u64 = 2
+    for name in names.split(" ") {
+        let score = fit_all(name, "", terms, typed)
+        if title.is_empty() || score > best {
+            title = plain_name(name)
+            best = std.num.max(best, score)
+        }
+    }
+    title
+}
+
+priv fn plain_name(name: str) -> str {
+    if name.len() < 3 { return name.upper() }
+    let first = name[..1].clone()
+    let rest = name[1..].clone()
+    "${first.upper()}${rest.replace("_", " ")}"
+}
+
+test "a row shows the name that fits, in plain words" {
+    assert best_name("laughing satisfied", "lol") == "Laughing"
+    assert best_name("laughing satisfied", "sat") == "Satisfied"
+    assert best_name("fire_engine", "fire_en") == "Fire engine"
+    assert best_name("middle_finger fu", "mid_finger") == "Middle finger"
+    assert best_name("us", "america") == "US"
+}
+
+priv fn refresh_menu(mut s: State) needs { Mac } {
+    s.picker.rows = if s.picker.at is .Some(_) { picker_rows(s.index, s.picker.typed, s.snippets) } else { [] }
+    s.picker.cursor = 0
+    s.picker.offset = 0
+    show_menu(mut s)
+}
+
+priv fn close_menu(mut s: State) needs { Mac } {
+    s.picker.typed = ""
+    s.picker.at = .None
+    s.picker.visit += 1
+    refresh_menu(mut s)
+}
+
+priv fn name_changed(mut s: State, name: Name) needs { Mac } {
+    let began = s.picker.typed.is_empty()
+    s.picker.turn = name.turn
+    if name.text.is_empty() { if s.picker.at is .Some(_) { close_menu(mut s) } else { s.picker.typed = ""; s.picker.visit += 1 }; return }
+    s.picker.typed = name.text.clone()
+    if !began { if s.picker.at is .Some(_) { refresh_menu(mut s) }; return }
+    s.picker.visit += 1
+    s.picker.at = .None
+    if left_to_app(name.app) { s.picker.spot = .LeftToApp; return }
+    Mac.start_work(number_at(s.room + FINDER), std.hot.box_new_shared(Look { app: name.app, visit: s.picker.visit }), Mac.caret_finder())
+}
+
+priv fn caret_found(mut s: State, found: Found) needs { Mac } {
+    if found.visit != s.picker.visit || s.picker.typed.is_empty() { return }
+    s.picker.at = .Some(menu_place(found.spot, displays()))
+    s.picker.spot = found.spot.kind
+    refresh_menu(mut s)
+}
+
+// A click has no key to hold, so an empty one stands in for it.
+priv fn hold_click(s: State) -> Option<u64> needs { Mac } {
+    let stand = Mac.lend(Mac.key_event(0, 0xFF, true) ?? return .None)
+    let k = take_keys(s.room) ?? return .None
+    // A key typed since the click would make this the wrong row, and the wrong length to delete.
+    let ready = k.held.is_empty() && k.line.shown != 0 && k.line.open != 0 && k.turn == s.picker.turn && front_pid() == k.app
+    let ticket: Option<u64> = if ready { .Some(hold_pick(mut k, stand)) } else { .None }
+    give_keys(s.room, move k)
+    ticket
+}
+
+priv fn insert_choice(mut s: State, chosen: u64, ticket: u64) needs { Mac, std.sys.Fs } {
+    // With nothing to insert, the held Return goes to the app after all.
+    let row = if chosen < s.picker.rows.len() { s.picker.rows[chosen].clone() } else { Suggestion { title: "", value: "" } }
+    if take_keys(s.room) is .Some(k) {
+        if !k.held.is_empty() && k.ticket == ticket {
+            k.emoji = if row.emoji { row.value.clone() } else { "" }
+            if row.value.is_empty() { k.picking = false }
+        }
+        give_keys(s.room, move k)
+    }
+    if row.value.is_empty() { settle(ticket) } else { expand(mut s, Expansion { text: row.value.clone(), ticket: ticket }) }
+    close_menu(mut s)
+}
+
+priv fn picker_event(mut s: State, event: u64) needs { Mac, std.sys.Fs } {
+    let count = s.picker.rows.len()
+    match event {
+        110 | 111 | 112 | 113 | 114 | 115 => { // The pointer moved over a row.
+            let under = s.picker.offset + event - 110
+            if under >= count || under == s.picker.cursor { return }
+            s.picker.cursor = under
+        }
+        85 | 86 => {
+            if count == 0 { return }
+            s.picker.cursor = (s.picker.cursor + (if event == 86 { 1 } else { count - 1 })) % count
+            s.picker.offset = scroll(s.picker.cursor, s.picker.offset, count, PICKER_ROWS)
+        }
+        84 => { insert_choice(mut s, s.picker.cursor, s.value); return }
+        _ => {
+            let chosen = s.picker.offset + event - 90
+            if chosen < count { insert_choice(mut s, chosen, hold_click(s) ?? return) }
+            return
+        }
+    }
+    show_menu(mut s)
+}

@@ -1,0 +1,73 @@
+namespace flame
+
+// Flame's mark, drawn at any size, and the app icon.
+
+priv fn shade(red: f64, green: f64, blue: f64) -> Thing needs { Mac } { Mac.colour(Mac.colours(), red, green, blue, 1.0) }
+
+priv fn fill(path: Thing, colours: Vec<Thing>, angle: f64) needs { Mac } {
+    if Mac.blend(Mac.alloc(Mac.gradients()), list(colours)) is .Some(gradient) {
+        Mac.pour(gradient, path, angle)
+        Mac.drop(gradient)
+    }
+}
+
+// One step of an outline: where to, then the two points that bend it. A straight line has none.
+priv fn trace(steps: Vec<Vec<f64>>) -> Thing needs { Mac } {
+    let path = Mac.path(Mac.paths())
+    for i in 0..steps.len() {
+        let s = steps[i]
+        let to = Point { x: s[0], y: s[1] }
+        if i == 0 { Mac.start_at(path, to) }
+        else if s.len() == 2 { Mac.line_to(path, to) }
+        else { Mac.curve_to(path, to, Point { x: s[2], y: s[3] }, Point { x: s[4], y: s[5] }) }
+    }
+    Mac.close(path)
+    path
+}
+
+// macOS calls this each time it needs the mark at a new size. It is 32 points square with its top at 0.
+@c_fn("flame_draw_mark")
+pub fn draw_mark(_block: u64, move _whole: Rect) -> bool needs { Mac } {
+    let outer = trace([
+        [15.0, 0.5], [21.0, 15.0, 21.0, 4.0, 24.0, 10.0], [26.0, 10.0, 24.0, 14.0, 25.0, 12.0], [17.0, 31.0, 33.0, 23.0, 24.0, 31.0],
+        [5.0, 13.0, 7.0, 31.0, 1.0, 23.0], [8.0, 17.0], [15.0, 0.5, 7.0, 10.0, 17.0, 8.0]
+    ])
+    fill(outer, [shade(1.0, 0.48, 0.42), shade(1.0, 0.09, 0.225), shade(0.81, 0.035, 0.22)], 95.0)
+    let core = trace([
+        [17.0, 13.0], [19.0, 23.0, 21.0, 17.0, 17.0, 19.0], [22.0, 20.0], [16.0, 31.0, 24.0, 26.0, 20.0, 30.0], [17.0, 13.0, 4.0, 25.0, 16.0, 20.0]
+    ])
+    fill(core, [shade(1.0, 0.63, 0.41), shade(1.0, 0.96, 0.93)], 90.0)
+    true
+}
+
+priv fn mark() -> Thing needs { Mac } {
+    let draw = block(Mac.mark_drawer().raw())
+    defer Mac.let_go(draw)
+    Mac.drawn_image(Mac.images(), Point { x: 32.0, y: 32.0 }, true, draw)
+}
+
+// Draws the app icon at one size in pixels. build.sh turns them into Flame.icns.
+priv fn icon(pixels: u64, file: str) -> bool needs { Mac } {
+    let side = pixels.to_i64()
+    let bitmap = Mac.bitmap(Mac.alloc(Mac.bitmaps()), 0, side, side, 8, 4, true, false, ns("NSDeviceRGBColorSpace"), 0, 0) ?? return false
+    defer Mac.drop(bitmap)
+    let context = Mac.context_on(Mac.contexts(), bitmap) ?? return false
+    Mac.draw_on(Mac.contexts(), .Some(context))
+    let sized = Mac.transform(Mac.transforms())
+    Mac.scale(sized, pixels.to_f64() / 128.0)
+    Mac.apply(sized)
+    fill(Mac.rounded_path(Mac.paths(), Rect { x: 6.0, y: 6.0, w: 116.0, h: 116.0 }, 27.0, 27.0), [shade(0.04, 0.04, 0.04), shade(0.23, 0.09, 0.1)], 60.0)
+    Mac.draw_image(mark(), Rect { x: 19.0, y: 20.0, w: 90.0, h: 90.0 })
+    Mac.draw_on(Mac.contexts(), .None)
+    let png = Mac.saved_as(bitmap, 4, Mac.dictionary(Mac.dictionaries())) ?? return false
+    Mac.write_out(png, ns(file), true)
+}
+
+priv fn icons(folder: str) -> bool needs { Mac } {
+    let pool = Mac.open_pool()
+    defer Mac.close_pool(pool)
+    for size in [16u64, 32, 128, 256, 512] {
+        if !icon(size, "$folder/icon_${size}x$size.png") || !icon(size * 2, "$folder/icon_${size}x$size@2x.png") { return false }
+    }
+    true
+}

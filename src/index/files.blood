@@ -1,0 +1,46 @@
+namespace flame
+
+// Finds your documents by asking Spotlight.
+
+priv struct FileJob { turn: u64, home: str, known: Vec<str> }
+priv struct FilesFound { turn: u64, files: Vec<Place>, kinds: Map<str, u64> }
+
+@c_fn("flame_read_files")
+pub fn on_read_files(box: u64) needs { Mac } {
+    let pool = Mac.open_pool()
+    let found = find_files(std.hot.box_into_inner<FileJob>(box))
+    Mac.close_pool(pool)
+    deliver(FILES_READ, std.hot.box_new_shared(found))
+}
+
+priv fn kind_of_type(name: str) -> u64 { if name == "public.folder" { 2 } else { 1 } }
+
+// What you opened lately, your folders, and documents where macOS would ask before Flame could look for itself.
+priv fn find_files(job: FileJob) -> FilesFound needs { Mac } {
+    let paths: Set<str> = Set.new()
+    let kinds: Map<str, u64> = Map.new()
+    for path in job.known { if path.starts_with("/") && worth_finding(path) && !guarded(job.home, path) { let _known = paths.insert(path.clone()) } }
+    let most = paths.len() + 30000
+    for filter in ["kMDItemLastUsedDate >= $$time.today(-60)", "kMDItemContentType == 'public.folder'", "kMDItemContentTypeTree == 'public.content'"] {
+        let documents = filter.contains("public.content")
+        if documents { most = paths.len() + 5000 }
+        let query = Mac.lend(Mac.file_query(0, ns(filter), 0, 0) ?? continue)
+        Mac.set_scope(query, list([ns(job.home)]), 0)
+        if documents { Mac.set_most_found(query, 8000) }
+        if !Mac.run_query(query, 1) { continue } // And wait for all of it.
+        for i in 0..Mac.found_count(query) {
+            if paths.len() >= most { break }
+            let pool = Mac.open_pool()
+            defer Mac.close_pool(pool)
+            let item = Mac.found(query, i) ?? continue
+            let path = said(lent_fact(item, c"kMDItemPath"))
+            if !worth_finding(path) || path.contains("/dist/") || path.contains("/build/") { continue }
+            if guarded(job.home, path) { kinds.insert(path.clone(), kind_of_type(said(lent_fact(item, c"kMDItemContentType")))) }
+            else if documents { continue }
+            let _new = paths.insert(path)
+        }
+    }
+    FilesFound { turn: job.turn, files: placed_at(shortest_first(paths.items())), kinds: kinds }
+}
+
+priv fn lent_fact(item: Thing, name: std.ffi.CStr) -> Option<Thing> needs { Mac } { .Some(Mac.lend(Mac.fact(item, constant(name)) ?? return .None)) }

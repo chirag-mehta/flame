@@ -1,0 +1,215 @@
+namespace flame
+
+// Remembers the last few characters you typed in any app, and says when they end in a trigger or an emoji's name.
+
+// The last few characters typed since a click, a shortcut or an app switch.
+priv struct Typing {
+    len: u64
+    erase: u64
+    open: u64 // How long the unfinished :name at the end is, with its colon. 0 if there is none.
+    shut: u64 // 1 once Escape has closed the menu, until the next colon.
+    shown: u64 // 1 while the menu is on screen. The main thread sets it.
+    text: [u8; 64]
+}
+
+priv fn moves_caret(chars: [u8]) -> bool {
+    if chars.is_empty() || chars.len() > 16 || chars[0] < 32 || chars[0] == 127 { return true }
+    // macOS reports arrows and function keys as U+F700 to U+F8FF.
+    chars.len() == 3 && chars[0] == 239 && chars[1] >= 156 && chars[1] <= 163
+}
+
+// What a key can turn out to be, besides a snippet's place in the list.
+const EMOJI_SLOT: u64 = 0xFFFFFFFF
+
+const MENU_UP: u64 = 0xFFFFFFF1
+const MENU_DOWN: u64 = 0xFFFFFFF2
+const MENU_PICK: u64 = 0xFFFFFFF3
+const MENU_SHUT: u64 = 0xFFFFFFF4
+
+// keyboard.blood asks this about every key pressed in any app, so nothing here allocates or waits.
+// The menu takes a few keys, but only while it shows something for what you are typing.
+priv fn press(mut line: Typing, key: u64, flags: u64, chars: [u8], triggers: [u8]) -> u64 {
+    if line.shown != 0 && line.open != 0 && flags & 0x1E0000 == 0 {
+        match key {
+            126 => return MENU_UP
+            125 => return MENU_DOWN
+            36 | 76 | 48 => return MENU_PICK
+            53 => { line.shut = 1; line.open = 0; return MENU_SHUT }
+            _ => {}
+        }
+    }
+    if chars.len() == 1 && chars[0] == 58 { line.shut = 0 }
+    let slot = advance(mut line, key, flags, chars, triggers)
+    line.open = if slot == 0 && line.shut == 0 { unfinished(line) } else { 0 }
+    slot
+}
+
+// Two letters at least, so that :D and :p stay faces and :w stays a command.
+priv fn unfinished(line: Typing) -> u64 {
+    let start = line.len
+    while start > 0 && (word(line.text[start - 1]) || line.text[start - 1] == 43) { start -= 1 }
+    if start == 0 || line.text[start - 1] != 58 || line.len - start < 2 { return 0 }
+    if fresh(line.text[0..line.len], start - 1) { line.len - start + 1 } else { 0 }
+}
+
+// Returns which trigger was just completed, counting from 1, or 0. For an emoji such as :tada: it returns EMOJI_SLOT and
+// leaves the emoji in `text`. The key that completes it hasn't reached the app yet,
+// so `erase` is how many characters before it have to go.
+priv fn advance(mut line: Typing, key: u64, flags: u64, chars: [u8], triggers: [u8]) -> u64 {
+    let option = flags & 0x80000 != 0
+    let shortcut = flags & 0x140000 != 0
+    if key == 51 && !option && !shortcut {
+        while line.len > 0 {
+            line.len -= 1
+            if line.text[line.len] & 0xC0 != 0x80 { break }
+        }
+        return 0
+    }
+    if shortcut || moves_caret(chars) { line.len = 0; return 0 }
+    if line.len + chars.len() > 64 {
+        let extra = line.len + chars.len() - 64
+        for i in extra..line.len { line.text[i - extra] = line.text[i] }
+        line.len -= extra
+    }
+    for i in 0..chars.len() { line.text[line.len + i] = chars[i] }
+    line.len += chars.len()
+    // Input methods and other tools can deliver several characters at once. They may start a trigger but not finish it.
+    if chars.len() != 1 { return 0 }
+    let start: u64 = 0
+    let slot: u64 = 1
+    for i in 0..=triggers.len() {
+        if i < triggers.len() && triggers[i] != 10 { continue }
+        if matches(line.text[0..line.len], triggers[start..i]) {
+            line.len = 0
+            line.erase = i - start - 1
+            return slot
+        }
+        start = i + 1
+        slot += 1
+    }
+    if chars[0] == 58 && finish_emoji(mut line) { EMOJI_SLOT } else { 0 }
+}
+
+priv fn finish_emoji(mut line: Typing) -> bool {
+    let end = line.len - 1
+    let start = end
+    while start > 0 && line.text[start - 1] != 58 { start -= 1 }
+    if start == 0 || !fresh(line.text[0..line.len], start - 1) { return false }
+    let .Some((from, to)) = find_emoji(EMOJI, line.text[start..end]) else { return false }
+    line.erase = line.len - start
+    line.len = to - from
+    for i in from..to { line.text[i - from] = EMOJI.byte(i) }
+    true
+}
+
+priv fn type_out(mut line: Typing, text: str) -> u64 {
+    let found: u64 = 0
+    for i in 0..text.len() {
+        let slot = press(mut line, 0, 0, text[i..i + 1], ":br\n:linkedin\n:sig_2")
+        if slot > 0 { found = found * 10 + slot }
+    }
+    found
+}
+
+priv fn blank() -> Typing { Typing { len: 0, erase: 0, open: 0, shut: 0, shown: 0, text: [0; 64] } }
+
+test "a trigger expands as soon as its last key is pressed" {
+    let line = blank()
+    assert type_out(mut line, ":linkedi") == 0
+    assert type_out(mut line, "n") == 2
+    assert line.len == 0 && line.erase == 8
+    assert type_out(mut line, "See :sig_2 and :br") == 31
+    assert type_out(mut line, "host:br http://a:br ::br") == 0
+}
+
+test "a name between colons becomes its emoji" {
+    let line = blank()
+    assert type_out(mut line, "Shipped :tada") == 0
+    assert press(mut line, 0, 0, ":", "") == EMOJI_SLOT
+    assert line.erase == 5 && std.bytes.to_str(line.text[0..line.len])? == "🎉"
+    line.len = 0
+    assert type_out(mut line, ":+1") == 0
+    assert press(mut line, 0, 0, ":", "") == EMOJI_SLOT
+    assert line.erase == 3
+    for text in [":nothing_like_it", "at 10:30", "host:tada", ":", "::tada", "tada"] {
+        line.len = 0
+        assert type_out(mut line, text) == 0
+        assert press(mut line, 0, 0, ":", "") == 0
+    }
+}
+
+test "a menu opens for a :name and closes when it ends" {
+    let line = blank()
+    let cases: Vec<(str, u64)> = [(":t", 0), (":ta", 3), ("see :thumbs_u", 9), (":+1", 3), (":ta ", 0), ("10:30", 0), ("http://ab", 0), ("::ta", 0), (":ta.", 0)]
+    for (text, open) in cases {
+        line.len = 0
+        assert type_out(mut line, text) == 0
+        assert line.open == open
+    }
+    line.len = 0
+    assert type_out(mut line, ":ta") == 0
+    assert press(mut line, 51, 0, "\u{7F}", "") == 0 && line.open == 0
+}
+
+test "the menu only takes keys while it shows" {
+    let line = blank()
+    assert type_out(mut line, ":tad") == 0
+    assert press(mut line, 36, 0, "\r", "") == 0 && line.open == 0
+    assert type_out(mut line, ":tad") == 0
+    line.shown = 1
+    assert press(mut line, 125, 0xA00000, "\u{F701}", "") == MENU_DOWN
+    assert press(mut line, 126, 0xA00000, "\u{F700}", "") == MENU_UP
+    assert press(mut line, 36, 0, "\r", "") == MENU_PICK && line.open == 4
+    assert press(mut line, 53, 0, "\u{1B}", "") == MENU_SHUT
+    assert type_out(mut line, "a") == 0 && line.open == 0
+    assert press(mut line, 36, 0, "\r", "") == 0
+    assert type_out(mut line, " :fir") == 0 && line.open == 4
+    assert press(mut line, 36, 0x20000, "\r", "") == 0
+}
+
+test "corrections count, and anything that moves the caret starts over" {
+    let line = blank()
+    assert type_out(mut line, ":linkee") == 0
+    assert press(mut line, 51, 0, "\u{7F}", ":linkedin") == 0
+    assert type_out(mut line, "din") == 2
+    for step in ["\u{F702}", "\r", "\t", "\u{1B}", ""] {
+        assert type_out(mut line, ":b") == 0
+        assert press(mut line, 0, 0, step, ":br") == 0
+        assert type_out(mut line, "r") == 0
+    }
+    assert type_out(mut line, ":b") == 0
+    assert press(mut line, 9, 0x100000, "v", ":br") == 0
+    assert type_out(mut line, "r") == 0
+    assert type_out(mut line, ":b") == 0
+    assert press(mut line, 51, 0x80000, "\u{7F}", ":br") == 0
+    assert type_out(mut line, "r") == 0
+}
+
+test "Delete removes a whole accented letter or emoji" {
+    let line = blank()
+    assert press(mut line, 0, 0, "é", ":br") == 0
+    assert press(mut line, 0, 0, "👋", ":br") == 0
+    assert line.len == 6
+    assert press(mut line, 51, 0, "\u{7F}", ":br") == 0
+    assert line.len == 2
+    assert press(mut line, 51, 0, "\u{7F}", ":br") == 0
+    assert press(mut line, 51, 0, "\u{7F}", ":br") == 0
+    assert line.len == 0
+    assert type_out(mut line, ":br") == 1
+}
+
+test "long typing keeps the newest characters" {
+    let line = blank()
+    for i in 0..40 { assert type_out(mut line, "word ") == 0 }
+    assert line.len == 64
+    assert type_out(mut line, ":linkedin") == 2
+    assert press(mut line, 0, 0, "x", "") == 0
+}
+
+test "text that arrives in one piece can start a trigger but not finish it" {
+    let line = blank()
+    assert press(mut line, 0, 0, ":br", ":br") == 0
+    assert press(mut line, 0, 0, " :b", ":br") == 0
+    assert press(mut line, 0, 0, "r", ":br") == 1
+    assert line.erase == 2
+}

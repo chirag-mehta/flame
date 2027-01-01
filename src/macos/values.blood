@@ -1,0 +1,63 @@
+namespace flame
+
+// Text, numbers and lists, from Blood to macOS and back.
+
+priv fn ns(text: str) -> Thing needs { Mac } {
+    Mac.lend(Mac.spell(Mac.alloc(Mac.strings()), text, UTF8) ?? Mac.new(Mac.strings()))
+}
+
+priv fn said(text: Option<Thing>) -> str needs { Mac } {
+    spelled(Mac.encoded(text ?? return "", UTF8) ?? return "")
+}
+
+priv fn spelled(data: Thing) -> str needs { Mac } {
+    let bytes = Vec.filled<u8>(Mac.length(data), 0)
+    Mac.copy_out(data, mut bytes)
+    std.bytes.to_str(bytes) ?? ""
+}
+
+// As search compares it: without case, accents or the width of a character.
+priv fn fold(text: Thing) -> Thing needs { Mac } { Mac.folded(text, 1 | 128 | 256, Mac.locale(Mac.locales())) }
+
+priv fn seconds() -> u64 needs { Mac } { Mac.now(0).to_u64() }
+
+priv fn clock24() -> bool needs { Mac } {
+    !said(Mac.date_format(Mac.formatters(), ns("j"), 0, Mac.locale(Mac.locales()))).contains("a")
+}
+
+priv fn about_flame(key: str) -> str needs { Mac } { said(Mac.about(Mac.main_bundle(Mac.bundles()), ns(key))) }
+priv fn version() -> str needs { Mac } { "${about_flame("CFBundleShortVersionString")} (${about_flame("CFBundleVersion")})" }
+
+priv fn pairs(all: Vec<(Thing, Thing)>) -> Thing needs { Mac } {
+    let keys: Vec<Thing> = []
+    let values: Vec<Thing> = []
+    for (key, value) in all {
+        keys.push(key)
+        values.push(value)
+    }
+    Mac.group(Mac.dictionaries(), list(values), list(keys))
+}
+
+// Apple keeps the names of its settings in variables. This reads one of them.
+priv fn constant(name: std.ffi.CStr) -> Thing needs { Mac } {
+    // Finding one takes macOS a while, and drawing needs many. They never change, so each is kept under its name.
+    let known = Mac.selector(name)
+    if Mac.attached(Mac.strings(), known) is .Some(value) { return value }
+    let value: u64 = 0
+    let _ = Mac.take(mut value, Mac.address(-2, name), 8)
+    Mac.attach(Mac.strings(), known, .Some(Thing { raw: value }), 1)
+    Thing { raw: value }
+}
+
+priv fn symbol_image(name: str, size: f64) -> Option<Thing> needs { Mac } {
+    let plain = Mac.system_image(Mac.images(), ns(name), .None) ?? return .None
+    Mac.with_look(plain, Mac.symbol_look(Mac.symbol_looks(), size, 0.23)) // Medium.
+}
+
+priv fn list(things: Vec<Thing>) -> Thing needs { Mac } { Mac.array(Mac.arrays(), things, things.len()) }
+
+priv fn number_at(address: u64) -> u64 needs { Mac } {
+    let value: u64 = 0
+    let _ = Mac.take(mut value, address, 8)
+    value
+}

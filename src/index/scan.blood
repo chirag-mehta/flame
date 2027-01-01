@@ -1,0 +1,253 @@
+namespace flame
+
+// Reads the names in a folder and the folders in it, within limits.
+
+priv fn ignored_dir(name: str) -> bool {
+    match name {
+        "node_modules" | "vendor" | "build" | "dist" | "target" | "coverage" | "venv" | "__pycache__" => true
+        _ => name.ends_with(".app")
+    }
+}
+
+@derive(std.Json)
+priv struct ScanReport {
+    paths: Vec<str> = []
+    discovered: Vec<str> = []
+    discovery_limited: bool = false
+    unavailable: Vec<str> = []
+    limited: bool = false
+}
+
+priv fn root_paths(roots: Vec<str>) -> Set<str> {
+    let configured = Set.new<str>()
+    for root in roots {
+        let path = std.path.normalize(root.trim())
+        if path.starts_with("/") && path != "/" { let _added = configured.insert(path) }
+    }
+    configured
+}
+
+priv fn saved_folders(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let path = "$home/Library/Application Support/Flame/roots.txt"
+    let text = std.sys.Fs.read_text(path) ?? ""
+    text.lines()
+}
+
+priv fn protected_root(home: str, path: str) -> bool {
+    let name = path.lower()
+    let base = home.lower()
+    if name == base { return true }
+    for folder in ["desktop", "documents", "downloads"] {
+        let root = "$base/$folder"
+        if name == root || name.starts_with("$root/") { return true }
+    }
+    false
+}
+
+priv fn background_roots(home: str, saved: Vec<str>, picked: Vec<str>) -> Vec<str> {
+    let allowed = root_paths(picked)
+    let roots: Vec<str> = []
+    let configured = root_paths(saved)
+    for path in configured.items_view() {
+        if !protected_root(home, path) || allowed.contains(path) { roots.push(path.clone()) }
+    }
+    roots
+}
+
+test "automatic scans wait for an explicit choice for each protected folder" {
+    let saved: Vec<str> = ["/me/Desktop", "/me/Documents/Studio", "/me/Downloads/Work", "/me", "/me/code", "/me/Documents-old"]
+    let roots = background_roots("/me", saved, ["/me/Documents/Studio", "/me/Downloads"])
+    assert roots.len() == 3
+    assert roots.contains("/me/Documents/Studio")
+    assert roots.contains("/me/code")
+    assert roots.contains("/me/Documents-old")
+    assert background_roots("/me", ["/me/code/../DOCUMENTS/Foo", "/me/Desktop/"], []).is_empty()
+}
+
+priv fn project_names(roots: Vec<str>, limit: u64) -> ScanReport needs { std.sys.Fs } {
+    let configured = root_paths(roots)
+    let pending: Vec<str> = []
+    for dir in configured.items_view() { pending.push(dir.clone()) }
+    let report = ScanReport {}
+    let visited = Set.new<str>()
+    let pos: u64 = 0
+    while pos < pending.len() {
+        let dir = pending[pos].clone()
+        pos += 1
+        if !visited.insert(dir.clone()) { continue }
+        let items = std.sys.Fs.list(dir) catch {
+            std.sys.IoError { .. } => {
+                if configured.contains(dir) { report.unavailable.push(dir.clone()) }
+                continue
+            }
+        }
+        if configured.contains(dir) { report.paths.push(dir.clone()) }
+        for item in items {
+            if item.name.starts_with(".") || item.hidden { continue }
+            let path = std.path.join(dir, item.name)
+            if configured.contains(path) { continue }
+            match item.kind {
+                .Dir => {
+                    if ignored_dir(item.name) { continue }
+                    pending.push(path.clone())
+                }
+                .File => {}
+                _ => continue
+            }
+            if report.paths.len() >= limit {
+                report.limited = true
+                break
+            }
+            report.paths.push(path)
+        }
+        if report.limited && pos >= configured.len() { break }
+    }
+    report
+}
+
+priv fn automatic_dir(name: str) -> bool {
+    if ignored_dir(name) { return false }
+    match name {
+        "Library" | "Documents" | "Desktop" | "Downloads" | "Pictures" | "Movies" | "Music" |
+        "Applications" | "Public" | "Volumes" | "Dropbox" | "OneDrive" | "Google Drive" => false
+        _ => !name.ends_with(".photoslibrary")
+    }
+}
+
+priv fn discover_names(home: str, limit: u64, depth: u64) -> ScanReport needs { std.sys.Fs } {
+    let report = ScanReport {}
+    if home.is_empty() || home == "/" { return report }
+    let pending: Vec<str> = [home.clone()]
+    let levels: Vec<u64> = [0]
+    let pos: u64 = 0
+    while pos < pending.len() {
+        let dir = pending[pos].clone()
+        let level = levels[pos]
+        pos += 1
+        let items = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => continue }
+        for item in items {
+            if item.name.starts_with(".") || item.hidden { continue }
+            let path = std.path.join(dir, item.name)
+            match item.kind {
+                .Dir => {
+                    if !automatic_dir(item.name) { continue }
+                    if level + 1 < depth {
+                        pending.push(path.clone())
+                        levels.push(level + 1)
+                    }
+                }
+                .File => {}
+                _ => continue
+            }
+            if report.paths.len() >= limit {
+                report.limited = true
+                return report
+            }
+            report.paths.push(path)
+        }
+    }
+    report
+}
+
+// With `picked`, it leaves alone what macOS protects, except for those.
+priv fn scan_folders(home: str, picked: Option<Vec<str>> = .None) -> ScanReport needs { std.sys.Fs } {
+    let roots = saved_folders(home)
+    if picked is .Some(paths) { roots = background_roots(home, roots, paths) }
+    let report = project_names(roots, 50000)
+    let automatic = discover_names(home, 10000, 5)
+    report.discovered = automatic.paths
+    report.discovery_limited = automatic.limited
+    report
+}
+
+priv fn scan(home: str, details: bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let report = scan_folders(home)
+    std.sys.Stdio.write_out(if details { std.json.encode(report) } else { std.json.encode(report.paths) })?
+}
+
+test "project names include migrations and skip dependencies and hidden files" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/app/sql")?
+        std.sys.Fs.make_dir_all("/app/node_modules")?
+        std.sys.write_text("/app/sql/create.sql", "")?
+        std.sys.write_text("/app/.env", "")?
+        std.sys.write_text("/app/node_modules/lib.js", "")?
+        let names = project_names(["/app"], 100).paths
+        assert names.contains("/app/sql/create.sql")
+        assert names.len() == 3
+    }
+}
+
+test "configured roots are searchable even when empty and overlapping" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/docs/Studio/Assets")?
+        let report = project_names(["/docs/Studio", "/docs/Studio/Assets/", "/docs/Studio/Assets", "/missing", "/", "relative"], 10)
+        assert report.paths.len() == 2
+        assert report.paths.contains("/docs/Studio/Assets")
+        assert report.unavailable.len() == 1
+        assert report.unavailable[0] == "/missing"
+        assert !report.limited
+    }
+}
+
+test "a full scan still checks remaining configured folders" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/a/b/c")?
+        std.sys.Fs.make_dir_all("/important")?
+        let report = project_names(["/a", "/important"], 1)
+        assert report.limited
+        assert report.paths.contains("/important")
+    }
+}
+
+test "a saved folder shortcut needs no directory access" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/me/Library/Application Support/Flame")?
+        std.sys.write_text("/me/Library/Application Support/Flame/roots.txt", "/docs/Orchid/Assets/\n/docs/Orchid/Assets\n")?
+        let roots = root_paths(saved_folders("/me"))
+        assert roots.len() == 1
+        assert roots.contains("/docs/Orchid/Assets")
+    }
+}
+
+test "automatic discovery finds old project names without saved roots" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/me/work/archive/project/sql")?
+        std.sys.write_text("/me/work/archive/project/sql/initial.sql", "")?
+        let report = discover_names("/me", 100, 5)
+        assert report.paths.contains("/me/work/archive/project/sql/initial.sql")
+        assert !report.limited
+    }
+}
+
+test "automatic discovery skips protected locations and generated folders" {
+    provide { std.sys.MemFs } {
+        for dir in ["Library", "Documents", "Desktop", "Downloads", "Pictures", "Movies", "Music", "Volumes", "Dropbox", ".hidden", "node_modules", "build"] {
+            std.sys.Fs.make_dir_all("/me/$dir")?
+            std.sys.write_text("/me/$dir/private.txt", "")?
+        }
+        std.sys.Fs.make_dir_all("/me/work/Library")?
+        std.sys.write_text("/me/work/Library/private.txt", "")?
+        std.sys.write_text("/me/notes.txt", "")?
+        let report = discover_names("/me", 100, 5)
+        assert report.paths.len() == 2
+        assert report.paths.contains("/me/notes.txt")
+        assert report.paths.contains("/me/work")
+    }
+}
+
+test "automatic discovery has independent depth and entry limits" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/me/work/project/deep")?
+        std.sys.write_text("/me/work/project/deep/file.txt", "")?
+        let shallow = discover_names("/me", 100, 2)
+        assert shallow.paths.contains("/me/work/project")
+        assert !shallow.paths.contains("/me/work/project/deep")
+        let limited = discover_names("/me", 1, 5)
+        assert limited.paths.len() == 1
+        assert limited.limited
+        let explicit = project_names(["/me/work/project/deep"], 100)
+        assert explicit.paths.contains("/me/work/project/deep/file.txt")
+        assert !explicit.limited
+    }
+}

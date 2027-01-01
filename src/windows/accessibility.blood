@@ -1,0 +1,43 @@
+namespace flame
+
+// Finds and moves another app's window, the way macOS lets a helper do it.
+
+priv fn attribute(el: Thing, name: str) -> Option<Thing> needs { Mac } {
+    let value: u64 = 0
+    if Mac.read_attribute(el, ns(name), mut value) != 0 || value == 0 { return .None }
+    .Some(Mac.lend(Thing { raw: value }))
+}
+
+priv fn says(el: Thing, name: str) -> bool needs { Mac } { if attribute(el, name) is .Some(v) { Mac.is_on(v) } else { false } }
+
+// 1 is a point and 2 is a size.
+priv fn set_pair(el: Thing, name: str, kind: u32, pair: Point) -> bool needs { Mac } {
+    let value = Mac.pack_pair(kind, pair) ?? return false
+    let error = Mac.write_attribute(el, ns(name), value)
+    Mac.drop(value)
+    error == 0
+}
+
+priv fn window_place(window: Thing) -> Option<Rect> needs { Mac } {
+    let at = Point { x: 0.0, y: 0.0 }
+    let size = Point { x: 0.0, y: 0.0 }
+    let position = attribute(window, "AXPosition") ?? return .None
+    let extent = attribute(window, "AXSize") ?? return .None
+    if !Mac.unpack_pair(position, 1, mut at) || !Mac.unpack_pair(extent, 2, mut size) || size.x <= 0.0 || size.y <= 0.0 { return .None }
+    .Some(Rect { x: at.x, y: at.y, w: size.x, h: size.y })
+}
+
+// The window you are working in, unless it can't move. While Flame shows, that is the one behind it.
+priv fn active_window(showing: bool) -> Option<Thing> needs { Mac } {
+    let app = (if showing { app_behind() } else { Mac.front_app(Mac.workspace(Mac.workspaces())) }) ?? return .None
+    let pid = Mac.pid_of(app)
+    if Mac.has_quit(app) || pid == Mac.own_pid() { return .None }
+    let owner = Mac.lend(Mac.app_element(pid) ?? return .None)
+    let _ = Mac.patience(owner, 0.15f32)
+    let window = attribute(owner, "AXFocusedWindow") ?? return .None
+    let _ = Mac.patience(window, 0.15f32)
+    if says(window, "AXFullScreen") || says(window, "AXMinimized") { return .None }
+    let movable = false
+    if Mac.can_write(window, ns("AXPosition"), mut movable) != 0 || !movable { return .None }
+    .Some(window)
+}

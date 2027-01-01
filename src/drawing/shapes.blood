@@ -1,0 +1,59 @@
+namespace flame
+
+// Blocks of colour on paper.
+
+priv fn shape_class() -> Thing needs { Mac } {
+    own_class(c"FlameShape", c"NSView", [(Mac.selector(c"isFlipped"), Mac.yes().raw(), c"B@:"), (Mac.selector(c"hitTest:"), Mac.untouched().raw(), FINDS)])
+}
+
+// A surface that stands a little above the one behind it: lighter at the top, with a thin edge.
+priv fn lift(layer: Thing, radius: f64, top: Thing, bottom: Thing, edge: Thing) needs { Mac } {
+    Mac.set_fill(layer, .Some(Mac.core_colour(Mac.clear(Mac.colours()))))
+    Mac.set_corner(layer, radius)
+    Mac.set_curve(layer, constant(c"kCACornerCurveContinuous"))
+    Mac.set_clipping(layer, true)
+    Mac.set_border(layer, 0.5)
+    Mac.set_border_colour(layer, Mac.core_colour(edge))
+    let light = Mac.new_layer(Mac.light_layers())
+    Mac.set_view_place(light, Mac.bounds(layer))
+    Mac.set_colours(light, list([Mac.core_colour(top), Mac.core_colour(bottom)]))
+    Mac.set_start_point(light, Point { x: 0.5, y: 0.0 })
+    Mac.set_end_point(light, Point { x: 0.5, y: 1.0 })
+    Mac.add_layer(layer, light)
+}
+
+// There is one of each style, so a style that several rows need has a number in its name.
+pub fn Paper.shape(p: Paper, style: str, x: u64, y: u64, width: u64, height: u64) needs { Mac } {
+    let tile = style.starts_with("tile")
+    let view = p.view(shape_class(), "shape $style", area(x, y, width, height), style != "thumb" && !tile)
+    Mac.set_layered(view, true)
+    let layer = Mac.layer(view) ?? return
+    if Mac.fill_of(layer) is .Some(_) { return }
+    if style == "pick" { lift(layer, 10.0, rgb(158.0, 24.0, 44.0), rgb(108.0, 13.0, 30.0), thin(ember(), 0.55)); return }
+    if tile { lift(layer, 8.0, thin(cream(), 0.24), thin(cream(), 0.14), thin(cream(), 0.34)); return }
+    let colour = match style {
+        "hot" => blood_red()
+        "plate" => plate()
+        "deep" => soot()
+        "thumb" => thin(cream(), 0.4)
+        "thread" => thin(cream(), 0.34)
+        _ => thin(cream(), 0.13)
+    }
+    let radius: f64 = match style { "chip" => 9.0, "thumb" => 1.5, "thread" => 1.0, _ => 0.0 }
+    Mac.set_fill(layer, .Some(Mac.core_colour(colour)))
+    Mac.set_corner(layer, radius)
+}
+
+// Red, green, blue and opacity, one byte each.
+pub fn Paper.paint(p: Paper, colour: u64, x: u64, y: u64, width: u64, height: u64, round: u64) needs { Mac } {
+    let view = p.view(shape_class(), "shape paint $x,$y", area(x, y, width, height))
+    Mac.set_layered(view, true)
+    let layer = Mac.layer(view) ?? return
+    let pure = rgb((colour >> 24 & 255).to_f64(), (colour >> 16 & 255).to_f64(), (colour >> 8 & 255).to_f64())
+    // Mixed with the launcher's own black, or a see-through colour would change with the row behind it.
+    Mac.set_fill(layer, .Some(Mac.core_colour(Mac.mixed(coal(), (colour & 255).to_f64() / 255.0, pure) ?? pure)))
+    Mac.set_corner(layer, round.to_f64())
+    Mac.set_curve(layer, constant(c"kCACornerCurveContinuous"))
+    Mac.set_border(layer, 1.0)
+    Mac.set_border_colour(layer, Mac.core_colour(thin(cream(), 0.3)))
+}

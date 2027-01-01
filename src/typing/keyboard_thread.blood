@@ -1,0 +1,128 @@
+namespace flame
+
+// Starts and stops the thread that hears the keys.
+
+@derive(Copy)
+priv struct Starting { room: u64, source: Thing, ready: u64 }
+
+priv fn start_listening(room: u64) needs { Mac } {
+    let kinds = 1 << 10 | 1 << 11 | 1 << 12 | 1 << 1 | 1 << 3 | 1 << 25 // Keys, then the three mouse buttons.
+    let tap = Mac.listen_to_keys(1, 0, 0, kinds, Mac.key_hearer(), room) ?? return
+    let k = take_keys(room) ?? return
+    k.tap = tap.raw
+    give_keys(room, move k)
+    let ready = Mac.signal(0)
+    let start = std.hot.box_new_shared(Starting { room: room, source: Mac.tap_source(0, tap, 0), ready: ready })
+    let work = block_with(Mac.keyboard_thread().raw(), start)
+    let thread = Mac.lend(Mac.thread_for(Mac.alloc(Mac.threads()), work))
+    Mac.let_go(work)
+    Mac.set_name(thread, ns("Flame.keyboard"))
+    Mac.set_quality(thread, 33)
+    Mac.begin(thread)
+    let _ = Mac.wait_signal(ready, FOREVER)
+    Mac.let_go_signal(ready)
+}
+
+priv const FOREVER: u64 = 0xFFFFFFFFFFFFFFFF
+
+@c_fn("flame_keyboard")
+pub fn on_keyboard(block: u64) needs { Mac } {
+    let start = std.hot.box_into_inner<Starting>(remembered(block))
+    let runs = Mac.keep(Mac.this_loop())
+    Mac.add_source(runs, start.source, constant(c"kCFRunLoopCommonModes"))
+    Mac.drop(start.source)
+    if take_keys(start.room) is .Some(k) { k.runs = runs.raw; give_keys(start.room, move k) }
+    let _ = Mac.send_signal(start.ready)
+    Mac.run_here()
+}
+
+@derive(Copy)
+priv struct Stopping { room: u64, done: u64 }
+
+priv fn stop_listening(room: u64) needs { Mac } {
+    let k = take_keys(room) ?? return
+    let runs = k.runs
+    k.runs = 0
+    give_keys(room, move k)
+    if runs == 0 { return }
+    let done = Mac.signal(0)
+    let work = block_with(Mac.keyboard_end().raw(), std.hot.box_new_shared(Stopping { room: room, done: done }))
+    Mac.do_on_loop(Thing { raw: runs }, constant(c"kCFRunLoopCommonModes"), work)
+    Mac.let_go(work)
+    Mac.wake_loop(Thing { raw: runs })
+    let _ = Mac.wait_signal(done, FOREVER)
+    Mac.let_go_signal(done)
+    Mac.drop(Thing { raw: runs })
+}
+
+@c_fn("flame_keyboard_end")
+pub fn on_keyboard_end(block: u64) needs { Mac } {
+    let stop = std.hot.box_into_inner<Stopping>(remembered(block))
+    if take_keys(stop.room) is .Some(k) {
+        cancel_held(mut k, stop.room, 0)
+        tell_name(mut k)
+        let tap = k.tap
+        k.tap = 0
+        give_keys(stop.room, move k)
+        if tap != 0 { Mac.stop_listening(Thing { raw: tap }); Mac.drop(Thing { raw: tap }) }
+    }
+    Mac.stop_loop(Mac.this_loop())
+    let _ = Mac.send_signal(stop.done)
+}
+
+// Every two seconds, so a new permission or an edited snippet takes effect without a restart.
+priv fn watch_keys(room: u64, snippets: Vec<Snippet>) needs { Mac } {
+    let triggers: Vec<str> = []
+    let texts: Vec<str> = []
+    for item in snippets {
+        triggers.push(item.key.replace("\n", " "))
+        texts.push(item.text.clone())
+    }
+    let k = take_keys(room) ?? return
+    k.triggers = std.text.join(triggers, "\n")
+    k.texts = move texts
+    let running = k.runs != 0
+    if running && k.tap != 0 && !Mac.is_listening(Thing { raw: k.tap }) && Mac.trusted() { Mac.set_listening(Thing { raw: k.tap }, true) }
+    give_keys(room, move k)
+    if !Mac.trusted() { stop_listening(room) } else if !running { start_listening(room) }
+}
+
+// The clipboard goes back before Flame leaves, whether Blood decides that or macOS asks for it.
+priv fn stop_keyboard(room: u64) needs { Mac } {
+    stop_listening(room)
+    return_clipboard(room)
+}
+
+@c_fn("flame_leaving")
+pub fn on_leaving(block: u64, note: u64) needs { Mac } { stop_keyboard(remembered(block)) }
+
+@c_fn("flame_focus_notice")
+pub fn on_focus_notice(block: u64, note: u64) needs { Mac } { Mac.start_work(main_queue(), remembered(block), Mac.focus_changer()) }
+
+@c_fn("flame_focus")
+pub fn on_focus(room: u64) needs { Mac } {
+    let k = take_keys(room) ?? return
+    let before = k.in_flame
+    k.in_flame = Mac.key_window(Mac.application(Mac.applications())) is .Some(_)
+    // Late news. What is typed or held by now belongs to the app in front.
+    if k.in_flame == before && k.app == front_pid() { give_keys(room, move k); return }
+    forget_line(mut k.line)
+    tell_name(mut k)
+    k.app = 0 // Keys meant for the last app must not land in this one.
+    let waiting = !k.held.is_empty()
+    let ticket = k.ticket
+    give_keys(room, move k)
+    if waiting { settle(ticket) }
+}
+
+priv fn hear_focus(room: u64) needs { Mac } {
+    let changed = block_with(Mac.focus_notice().raw(), room)
+    let leaving = block_with(Mac.leaving_notice().raw(), room)
+    let center = Mac.center(Mac.notices())
+    let _key = Mac.hear(center, constant(c"NSWindowDidBecomeKeyNotification"), .None, .None, changed)
+    let _other = Mac.hear(center, constant(c"NSWindowDidResignKeyNotification"), .None, .None, changed)
+    let _app = Mac.hear(Mac.app_notices(Mac.workspace(Mac.workspaces())), constant(c"NSWorkspaceDidActivateApplicationNotification"), .None, .None, changed)
+    let _quit = Mac.hear(center, constant(c"NSApplicationWillTerminateNotification"), .None, .None, leaving)
+    Mac.let_go(changed)
+    Mac.let_go(leaving)
+}

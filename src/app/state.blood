@@ -1,0 +1,40 @@
+namespace flame
+
+priv struct State {
+    room: u64 = 0 // What it shares with other threads. See keyboard.blood.
+    pool: u64 = 0 // What macOS lends Flame until the next event.
+    value: u64 = 0 // What came with this one.
+    trusted: bool = false
+    prefs: Preferences = Preferences {}
+    picker: Picker = Picker {}
+    front: Front = Front {}
+    panel: ActionPanel = ActionPanel {}
+    browser: Browser = Browser {}
+    windows: Windows = Windows {}
+    shortcuts: Shortcuts = Shortcuts {}
+    home: str = ""
+    mode: u64 = 0
+    trigger_search: bool = false
+    visible: bool = false
+    waiting: bool = false
+    turn: u64 = 0
+    preview: bool = false
+    command: bool = false
+    navigated: bool = false
+    awaiting_enter: bool = false
+    failure: str = ""
+    query: str = ""
+    raw: str = "" // As you typed it.
+    typed: str = "" // As search compares it.
+    too_long: bool = false
+    cursor: u64 = 0
+    offset: u64 = 0
+    rows: Vec<ResultRow> = []
+    catalog: Catalog = Catalog {}
+    index: Index = Index {}
+    lookup: Lookup = Lookup {}
+    clips: Vec<Clip> = []
+    history: History = History {}
+    pasting: Pasting = Pasting {}
+    snippets: Vec<Snippet> = []
+}

@@ -1,0 +1,101 @@
+namespace flame
+
+// Keeps the history unreadable without its key, which is a file that only your account can open.
+
+// The key is a file that only this Mac account can read. Without an Apple team ID, macOS ties a Keychain key to one exact
+// build, so every update would lock the history again. It holds an uncompressed P-256 point, then the private number.
+priv const KEY_SIZE: u64 = 97
+
+priv fn elliptic_key() -> (Thing, Thing) needs { Mac } { (constant(c"kSecAttrKeyType"), constant(c"kSecAttrKeyTypeECSECPrimeRandom")) }
+priv fn private_kind() -> (Thing, Thing) needs { Mac } { (constant(c"kSecAttrKeyClass"), constant(c"kSecAttrKeyClassPrivate")) }
+
+priv fn private_key(raw: Thing) -> Option<Thing> needs { Mac } {
+    .Some(Mac.lend(Mac.key_from(raw, pairs([elliptic_key(), private_kind()]), 0) ?? return .None))
+}
+
+priv fn key_path(folder: str) -> str { "$folder/history.key" }
+
+// A new file never replaces one that another copy of Flame has just made.
+priv fn save_keys(folder: str, raw: Thing, replace: bool) -> bool needs { Mac } {
+    let path = key_path(folder)
+    let template = "$path.XXXXXX\0"
+    let temporary: Vec<u8> = []
+    for i in 0..template.len() { temporary.push(template.byte(i)) }
+    let file = Mac.temporary_file(mut temporary.items.slice_mut(0, temporary.len())) // Only this account can read it.
+    if file < 0 { return false }
+    let size = Mac.length(raw)
+    let written = Mac.write_file(file, Mac.bytes_of(raw), size) == size.to_i64() && Mac.flush_file(file) == 0
+    let whole = Mac.close_file(file) == 0 && written
+    let moved = whole && (if replace { Mac.rename_file(temporary, "$path\0") } else { Mac.link_file(temporary, "$path\0") }) == 0
+    let _ = Mac.unlink_file(temporary)
+    moved
+}
+
+// None if the file exists but can't be used. It is never replaced, because old clips may still need it.
+priv fn load_keys(folder: str) -> Option<Vec<Thing>> needs { Mac } {
+    let path = ns(key_path(folder))
+    let error: u64 = 0
+    let raw = Mac.file_data(Mac.datas(), path, 0, mut error)
+    if raw is .None {
+        if error == 0 || Mac.error_code(Thing { raw: error }) != 260 { return .None } // 260 is no such file.
+        let made = Mac.lend(Mac.new_key(pairs([elliptic_key(), (constant(c"kSecAttrKeySizeInBits"), Mac.a_number(Mac.numbers(), 256))]), 0) ?? return .None)
+        let fresh = Mac.lend(Mac.key_data(made, 0) ?? return .None)
+        raw = if Mac.length(fresh) == KEY_SIZE && save_keys(folder, fresh, false) { .Some(fresh) } else { Mac.file_data(Mac.datas(), path, 0, mut error) }
+    }
+    let all = raw ?? return .None
+    let size = Mac.length(all)
+    if size == 0 || size % KEY_SIZE != 0 { return .None }
+    let keys: Vec<Thing> = []
+    for i in 0..size / KEY_SIZE {
+        keys.push(private_key(Mac.part(all, Span { start: i * KEY_SIZE, size: KEY_SIZE })) ?? return .None)
+    }
+    .Some(keys)
+}
+
+priv fn use_keys(mut a: Archive, keys: Vec<Thing>) needs { Mac } {
+    for key in keys { let _kept = Mac.keep(key) }
+    for key in a.keys { Mac.drop(key) }
+    a.keys = keys.clone()
+}
+
+// Clips saved by early builds need a key from the Keychain. Looking for it never prompts. Copying it does, once.
+priv fn old_key(copy: bool) -> Option<Thing> needs { Mac } {
+    let tag = Mac.encoded(ns("local.chirag.Flame.clipboard.v1"), UTF8) ?? return .None
+    let wanted = pairs([(constant(c"kSecClass"), constant(c"kSecClassKey")), private_kind(), (constant(c"kSecAttrApplicationTag"), tag)
+        (if copy { constant(c"kSecReturnRef") } else { constant(c"kSecReturnAttributes") }, Mac.a_flag(Mac.numbers(), true))])
+    let found: u64 = 0
+    if Mac.find_key(wanted, mut found) != 0 || found == 0 { return .None }
+    let item = Mac.lend(Thing { raw: found })
+    if copy { .Some(Mac.lend(Mac.key_data(item, 0) ?? return .None)) } else { .Some(item) }
+}
+
+priv fn import_old_key(mut a: Archive) needs { Mac } {
+    if a.keys.len() != 1 { return }
+    let raw = old_key(true) ?? return
+    if Mac.length(raw) != KEY_SIZE { return }
+    let _usable = private_key(raw) ?? return
+    let error: u64 = 0
+    let own = Mac.file_data(Mac.datas(), ns(key_path(a.folder)), 0, mut error) ?? return
+    if Mac.length(own) != KEY_SIZE { return }
+    let both = Mac.lend(Mac.new(Mac.growing_data()))
+    Mac.add_data(both, own)
+    Mac.add_data(both, raw)
+    if save_keys(a.folder, both, true) { use_keys(mut a, load_keys(a.folder) ?? return) }
+}
+
+priv fn cipher() -> Thing needs { Mac } { constant(c"kSecKeyAlgorithmECIESEncryptionCofactorX963SHA256AESGCM") }
+
+priv fn seal(a: Archive, thing: Thing) -> Option<Thing> needs { Mac } {
+    if a.keys.is_empty() { return .None }
+    let plain = Mac.flatten(Mac.lists(), thing, 200, 0, 0) ?? return .None // 200 is Apple's binary format.
+    let open = Mac.lend(Mac.public_key(a.keys[0]) ?? return .None)
+    .Some(Mac.lend(Mac.encrypt(open, cipher(), plain, 0) ?? return .None))
+}
+
+priv fn unseal(a: Archive, row: u64) -> Option<Thing> needs { Mac } {
+    let data = Mac.borrowed_data(Mac.datas(), Mac.column(row, 0), Mac.column_size(row, 0).to_u64(), false)
+    for key in a.keys {
+        if Mac.decrypt(key, cipher(), data, 0) is .Some(plain) { return Mac.unflatten(Mac.lists(), Mac.lend(plain), 0, 0, 0) }
+    }
+    .None
+}

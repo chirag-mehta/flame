@@ -1,0 +1,241 @@
+namespace flame
+
+// Walking through folders from the search field, with ~ or / or the right arrow.
+
+priv struct Location {
+    dir: str = ""
+    filter: str = ""
+}
+
+priv fn location(raw: str, home: str) -> Location {
+    if raw == "~" { return Location { dir: home.clone() } }
+    if !raw.starts_with("~/") && !raw.starts_with("/") { return Location {} }
+    let path = if raw.starts_with("~/") { "$home${raw[1..]}" } else { raw.clone() }
+    let i = path.len()
+    while i > 0 && path.byte(i - 1) != 47 { i -= 1 }
+    Location { dir: std.path.normalize(path[0..i].clone()), filter: path[i..].clone() }
+}
+
+priv fn directory_text(path: str, home: str) -> str {
+    if path == "/" { return "/" }
+    if path == home { return "~/" }
+    if path.starts_with("$home/") { return "~${path[home.len()..]}/" }
+    "$path/"
+}
+
+priv struct Step {
+    raw: str
+    selected: str
+    offset: u64
+}
+
+priv struct Child {
+    name: str
+    key: str
+    folder: bool
+}
+
+priv struct Browser {
+    location: Location = Location {}
+    trail: Vec<Step> = []
+    entries: Vec<Child> = []
+    error: str = ""
+    restore: str = ""
+}
+
+priv fn browsing(s: State) -> bool {
+    s.mode == 0 && !s.browser.location.dir.is_empty()
+}
+
+priv fn child_rows(entries: Vec<Child>, place: Location, query: str) -> Vec<ResultRow> {
+    let rows: Vec<ResultRow> = []
+    let words = search_terms(query)
+    let ordered: Vec<u64> = []
+    let scores: Vec<u64> = []
+    for i in 0..entries.len() {
+        let item = entries[i]
+        if item.name.starts_with(".") && !place.filter.starts_with(".") { continue }
+        let value = if query.is_empty() { 1 } else { file_match(item.key, item.key, query, words, 0) }
+        if value == 0 { continue }
+        ordered.push(i)
+        scores.push(value)
+    }
+    let order: Vec<u64> = []
+    for i in 0..ordered.len() { order.push(i) }
+    if !query.is_empty() { order.sort_by { a, b => scores[b].cmp(scores[a]) } }
+    for index in order {
+        let child = entries[ordered[index]]
+        rows.push(ResultRow {
+            kind: if child.folder { "Folder" } else { "File" }
+            title: child.name.clone()
+            value: std.path.join(place.dir, child.name)
+        })
+    }
+    rows
+}
+
+priv struct Folder {
+    path: str
+    turn: u64 // Which read this is, counted from when Flame opened.
+    entries: Vec<Child> = []
+    error: str = ""
+}
+
+priv const FOLDER_READ: u64 = 34
+
+// Folders first, and names in the order Finder has them.
+priv fn read_folder(mut found: Folder) needs { Mac } {
+    let keys = list([ns("NSURLIsDirectoryKey"), ns("NSURLIsPackageKey"), ns("NSURLIsHiddenKey")])
+    let error: u64 = 0
+    let .Some(links) = Mac.inside(Mac.files(Mac.file_managers()), Mac.folder_link(Mac.links(), ns(found.path), true), keys, 0, mut error) else {
+        let reason = if error == 0 { "" } else { said(.Some(Mac.reason(Thing { raw: error }))) }
+        found.error = if reason.is_empty() { "Unable to read this folder" } else { reason }
+        return
+    }
+    let folders: Vec<Thing> = []
+    let others: Vec<Thing> = []
+    for i in 0..Mac.size(links) {
+        let link = Mac.item(links, i)
+        let name = Mac.last_part(link) ?? continue
+        let facts = Mac.facts(link, keys, 0)
+        let is = [false, false, false]
+        if facts is .Some(known) {
+            for k in 0..3u64 { if Mac.entry(known, Mac.item(keys, k)) is .Some(answer) { is[k] = Mac.is_on(answer) } }
+        }
+        if is[2] && !said(.Some(name)).starts_with(".") { continue }
+        if is[0] && !is[1] { folders.push(name) } else { others.push(name) }
+    }
+    for folder in [true, false] {
+        let names = Mac.sorted(list(if folder { folders.clone() } else { others.clone() }), Mac.selector(c"localizedStandardCompare:"))
+        for i in 0..Mac.size(names) {
+            let name = Mac.item(names, i)
+            found.entries.push(Child { name: said(.Some(name)), key: said(.Some(fold(name))), folder: folder })
+        }
+    }
+}
+
+@c_fn("flame_read_folder")
+pub fn on_read_folder(box: u64) needs { Mac } {
+    let pool = Mac.open_pool()
+    let folder = std.hot.box_into_inner<Folder>(box)
+    read_folder(mut folder)
+    let answer = std.hot.box_new_shared(folder)
+    Mac.close_pool(pool)
+    deliver(FOLDER_READ, answer)
+}
+
+// False unless this is the last folder asked for. An earlier read can finish later, even one of the same folder.
+priv fn take_folder(mut s: State, move read: Folder) -> bool {
+    if !s.visible || !browsing(s) || read.turn != s.turn { return false }
+    s.waiting = false
+    s.browser.entries = read.entries
+    s.browser.error = read.error
+    true
+}
+
+priv fn enter_folder(mut s: State) needs { Mac, std.sys.Fs } {
+    if s.mode != 0 || s.cursor >= s.rows.len() || s.rows[s.cursor].kind != "Folder" { return }
+    let path = s.rows[s.cursor].value.clone()
+    s.browser.trail.push(Step { raw: s.raw.clone(), selected: path.clone(), offset: s.offset })
+    fill_field(s.front, directory_text(path, s.home))
+    edit(mut s)
+}
+
+priv fn go_back(mut s: State) needs { Mac, std.sys.Fs } {
+    if !browsing(s) { return }
+    if !s.browser.trail.is_empty() {
+        let step = s.browser.trail.pop() ?? return
+        fill_field(s.front, step.raw)
+        s.offset = step.offset
+        edit(mut s)
+        restore_selection(mut s, step.selected)
+    } else {
+        let path = s.browser.location.dir.clone()
+        let parent = std.path.parent(path) ?? "/"
+        if path == s.home || path == "/" {
+            fill_field(s.front, "")
+            edit(mut s)
+        } else {
+            fill_field(s.front, directory_text(parent, s.home))
+            edit(mut s)
+            restore_selection(mut s, path)
+        }
+    }
+}
+
+priv fn back_name(s: State) -> str {
+    let steps = s.browser.trail.len()
+    if steps == 0 {
+        let dir = s.browser.location.dir.clone()
+        if dir == s.home || dir == "/" { return "Search" }
+        return folder_name(std.path.parent(dir) ?? "/", s.home)
+    }
+    let raw = s.browser.trail[steps - 1].raw.clone()
+    if raw.is_empty() { return "Search" }
+    let place = location(raw, s.home)
+    if place.dir.is_empty() { return "“${raw}”" }
+    folder_name(place.dir, s.home)
+}
+
+priv fn restore_selection(mut s: State, selected: str) needs { Mac } {
+    s.browser.restore = selected.clone()
+    s.navigated = true
+    for i in 0..s.rows.len() {
+        if s.rows[i].value == selected {
+            s.cursor = i
+            s.offset = scroll(i, s.offset, s.rows.len())
+            s.browser.restore = ""
+            draw(mut s)
+            return
+        }
+    }
+}
+
+test "home and absolute paths preserve Unicode, spaces and the final search fragment" {
+    let home = "/Users/me"
+    assert location("~", home).dir == home
+    assert location("~/", home).dir == home
+    assert location("/", home).dir == "/"
+    assert location("/Users/me/notes/", home).dir == "/Users/me/notes"
+    let partial = location("~/Résumé drafts/猫", home)
+    assert partial.dir == "/Users/me/Résumé drafts"
+    assert partial.filter == "猫"
+    assert directory_text(partial.dir, home) == "~/Résumé drafts/"
+    assert directory_text("/Users/media", home) == "/Users/media/"
+    assert location("team/docs", home).dir.is_empty()
+    assert location("https://example.org", home).dir.is_empty()
+}
+
+test "browsing lists every visible child, never searches the web, and filters the leaf only" {
+    let entries: Vec<Child> = [Child { name: ".notes", key: ".notes", folder: false }]
+    for i in 0..75 { entries.push(Child { name: "Draft $i", key: "draft $i", folder: true }) }
+    let place = Location { dir: "/parent" }
+    assert child_rows(entries, place, "").len() == 75
+    assert child_rows(entries, place, "parent").is_empty()
+    let rows = child_rows(entries, place, "draft 74")
+    assert rows[0].value == "/parent/Draft 74"
+    assert rows[0].kind == "Folder"
+    place.filter = "."
+    assert child_rows(entries, place, ".")[0].title == ".notes"
+}
+
+test "back labels predict the destination when browsing and retracing a search" {
+    let s = State { catalog: Catalog {}, home: "/Users/demo" }
+    s.browser.location.dir = "/Users/demo/Projects/Orchid"
+    assert back_name(s) == "Projects"
+    s.browser.trail.push(Step { raw: "orch", selected: s.browser.location.dir.clone(), offset: 0 })
+    assert back_name(s) == "“orch”"
+    s.browser.trail[0].raw = "~/Projects/"
+    assert back_name(s) == "Projects"
+    s.browser.trail[0].raw = "~"
+    assert back_name(s) == "Home"
+}
+
+test "only the last folder asked for is shown, even when an earlier read of it finishes later" {
+    let s = State { visible: true, waiting: true, turn: 3, catalog: Catalog {} }
+    s.browser.location.dir = "/a"
+    assert !take_folder(mut s, Folder { path: "/a", turn: 1, error: "old" }) && s.waiting && s.browser.error.is_empty()
+    assert take_folder(mut s, Folder { path: "/a", turn: 3, error: "new" }) && !s.waiting && s.browser.error == "new"
+    s.browser = Browser {}
+    assert !take_folder(mut s, Folder { path: "/a", turn: 3 })
+}

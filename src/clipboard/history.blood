@@ -1,0 +1,230 @@
+namespace flame
+
+// What you copied before. The main loop keeps the titles and a few recent copies. The archive has the rest.
+
+priv const HISTORY: u64 = 42
+
+priv struct Clip {
+    id: u64 // When it was copied, in millionths of a second.
+    title: str
+    kind: str
+    bytes: u64 = 0
+}
+
+priv struct History {
+    archive: u64 = 0
+    line: u64 = 0 // The queue that owns the archive.
+    entries: Thing = Thing { raw: 0 } // Whole clips, as many as fit in 32 MB.
+    small: Thing = Thing { raw: 0 } // Pictures for the list.
+    open: Option<(u64, Thing)> = .None // The whole clip beside the list. It may be too big for the cache.
+    large: Option<(u64, Thing)> = .None // Its picture.
+    enlarging: u64 = 0
+    asked: Set<u64> = Set.new()
+    shrinking: Set<u64> = Set.new()
+    removed: Set<u64> = Set.new() // Since the last read of the database started.
+    pending: u64 = 0 // Bytes on their way to the database.
+    turn: u64 = 0
+    newest: u64 = 0
+    notice: str = ""
+    locked: bool = false
+    unlocking: bool = false
+    paused: bool = false
+    quiet: u64 = 0
+}
+
+priv fn ask_archive(h: History, move task: Request) needs { Mac } {
+    if h.archive == 0 { return }
+    Mac.start_work(h.line, std.hot.box_new_shared(Job { archive: h.archive, task: task }), Mac.history_job())
+}
+
+priv fn ask_archive_now(h: History, move task: Request) -> Option<Thing> needs { Mac } {
+    if h.archive == 0 { return .None }
+    let box = std.hot.box_new_shared(Job { archive: h.archive, task: task })
+    Mac.work_and_wait(h.line, box, Mac.history_now())
+    std.hot.box_into_inner<Job>(box).found
+}
+
+priv fn micros() -> u64 needs { Mac } { (Mac.since_1970(Mac.date(Mac.dates())) * 1000000.0).to_u64() }
+
+priv fn start_history(mut h: History, folder: str) needs { Mac } {
+    h.entries = Mac.new(Mac.caches())
+    Mac.set_cache_size(h.entries, 32 * 1024 * 1024)
+    h.small = Mac.new(Mac.caches())
+    Mac.set_cache_count(h.small, 256)
+    h.paused = Mac.flag(Mac.standard(Mac.defaults()), ns("clipboardPaused"))
+    h.newest = micros()
+    h.line = Mac.make_queue(c"Flame.clipboard", 0)
+    h.archive = std.hot.box_new_shared(Archive { folder: folder.clone() })
+    ask_archive(h, .Restore { cutoff: oldest_clip(seconds()), unlock: false, turn: 0 })
+}
+
+priv fn finish_history(mut h: History) needs { Mac } {
+    let _closed = ask_archive_now(h, .Close)
+    h.archive = 0
+}
+
+priv fn unlock_history(mut h: History) needs { Mac } {
+    if !h.locked || h.unlocking { return }
+    h.unlocking = true
+    h.removed.clear()
+    ask_archive(h, .Restore { cutoff: oldest_clip(seconds()), unlock: true, turn: h.turn })
+}
+
+priv fn history_notice(mut h: History, text: str) needs { Mac } {
+    h.notice = text.clone()
+    let item = Mac.item_tagged(bar_menu() ?? return, 69) ?? return
+    Mac.set_hidden(item, text.is_empty())
+    Mac.set_action(item, if h.locked { Mac.selector(c"action:") } else { 0 })
+    Mac.set_title(item, ns(if text.is_empty() { "Clipboard history" } else { text }))
+}
+
+priv fn cache_entry(h: History, id: u64, entry: Thing) needs { Mac } {
+    let bytes = if Mac.entry(entry, ns("bytes")) is .Some(n) { Mac.whole_number(n) } else { 0 }
+    Mac.cache(h.entries, entry, Mac.a_number(Mac.numbers(), id.to_i64()), bytes)
+}
+
+priv fn cached_entry(h: History, id: u64) -> Option<Thing> needs { Mac } {
+    if h.archive == 0 { return .None }
+    if h.open is .Some((whose, entry)) { if whose == id { return .Some(entry) } }
+    Mac.entry(h.entries, Mac.a_number(Mac.numbers(), id.to_i64()))
+}
+
+// The whole clip, even if that means waiting for the disk. Pasting needs it.
+priv fn entry_now(h: History, id: u64) -> Option<Thing> needs { Mac } {
+    if cached_entry(h, id) is .Some(entry) { return .Some(entry) }
+    let entry = Mac.lend(ask_archive_now(h, .Read { id: id }) ?? return .None)
+    cache_entry(h, id, entry)
+    .Some(entry)
+}
+
+// The same, or nothing yet. News of it follows.
+priv fn entry_soon(mut h: History, id: u64) -> Option<Thing> needs { Mac } {
+    if cached_entry(h, id) is .Some(entry) { return .Some(entry) }
+    if h.asked.insert(id) { ask_archive(h, .Read { id: id }) }
+    .None
+}
+
+// Lets go of what the page beside the list needed.
+priv fn close_clip(mut h: History) needs { Mac } {
+    if h.open is .Some((_, entry)) { Mac.drop(entry) }
+    if h.large is .Some((_, image)) { Mac.drop(image) }
+    h.open = .None
+    h.large = .None
+    h.enlarging = 0
+}
+
+priv fn forget_clip(mut h: History, id: u64) needs { Mac } {
+    let _new = h.removed.insert(id)
+    ask_archive(h, .Remove { id: id })
+    let key = Mac.a_number(Mac.numbers(), id.to_i64())
+    Mac.uncache(h.entries, key)
+    Mac.uncache(h.small, key)
+    let _asked = h.asked.remove(id)
+    let _shrinking = h.shrinking.remove(id)
+    close_clip(mut h)
+}
+
+priv fn clear_history(mut h: History) needs { Mac } {
+    h.turn += 1
+    h.locked = false
+    h.asked.clear()
+    h.shrinking.clear()
+    close_clip(mut h)
+    Mac.uncache_all(h.entries)
+    Mac.uncache_all(h.small)
+    history_notice(mut h, "")
+    ask_archive(h, .Clear)
+}
+
+// Leaves out what is already listed and what was removed while the database was being read.
+priv fn add_restored(mut clips: Vec<Clip>, removed: Set<u64>, found: Vec<Clip>) {
+    let known: Set<u64> = Set.new()
+    for clip in clips { let _new = known.insert(clip.id) }
+    for clip in found {
+        if !known.contains(clip.id) && !removed.contains(clip.id) { clips.push(clip.clone()) }
+    }
+    clips.sort_by { a, b => b.id.cmp(a.id) }
+}
+
+test "restored clips join the list once, newest first, and removed ones stay gone" {
+    let clips: Vec<Clip> = [Clip { id: 9, title: "", kind: "" }, Clip { id: 5, title: "", kind: "" }]
+    let removed: Set<u64> = Set.new()
+    let _new = removed.insert(4)
+    add_restored(mut clips, removed, [Clip { id: 7, title: "", kind: "" }, Clip { id: 5, title: "", kind: "" }, Clip { id: 4, title: "", kind: "" }, Clip { id: 1, title: "", kind: "" }])
+    let ids: Vec<u64> = []
+    for c in clips { ids.push(c.id) }
+    assert ids == [9, 7, 5, 1]
+}
+
+priv fn drop_expired(mut s: State) needs { Mac, std.sys.Fs } {
+    let cutoff = oldest_clip(seconds())
+    let changed = false
+    while !s.clips.is_empty() && s.clips[s.clips.len() - 1].id / 1000000 < cutoff {
+        let gone = s.clips.pop() ?? break
+        forget_clip(mut s.history, gone.id)
+        changed = true
+    }
+    if changed && s.visible && s.mode == 1 { update(mut s, true) }
+}
+
+priv fn hear_history(mut s: State, news: News) needs { Mac, std.sys.Fs } {
+    let relisted = false
+    match news {
+        .Restored { turn, opened, locked, unread, clips } => {
+            s.history.unlocking = false
+            if turn != s.history.turn { return }
+            s.history.locked = locked
+            add_restored(mut s.clips, s.history.removed, clips)
+            s.history.removed.clear()
+            relisted = true
+            let notice = if !opened { "Can’t open saved clips. Check storage." } else if locked { LOCKED } else if unread > 0 { "Some saved clips can’t be opened" } else { "" }
+            history_notice(mut s.history, notice)
+        }
+        .Saved { turn, clip, entry, failure } => {
+            s.history.pending -= std.num.min(clip.bytes, s.history.pending)
+            if turn == s.history.turn {
+                if failure.is_empty() {
+                    if s.history.notice.starts_with("Clip not saved") { history_notice(mut s.history, if s.history.locked { LOCKED } else { "" }) }
+                    cache_entry(s.history, clip.id, entry)
+                    s.clips.insert(0, clip.clone()) ?? return
+                    relisted = true
+                } else { history_notice(mut s.history, failure) }
+            }
+            Mac.drop(entry)
+        }
+        .Loaded { id, entry } => {
+            let wanted = s.history.asked.contains(id)
+            if entry is .Some(whole) {
+                let _asked = s.history.asked.remove(id)
+                if wanted {
+                    cache_entry(s.history, id, whole)
+                    if s.history.open is .Some((_, before)) { Mac.drop(before) }
+                    s.history.open = .Some((id, whole))
+                } else { Mac.drop(whole) }
+            } else if wanted { // It stays on the list of questions, so that drawing the page doesn't ask again until it reopens.
+                history_notice(mut s.history, "Couldn’t read a saved clip")
+            }
+        }
+        .NotRemoved => history_notice(mut s.history, "Couldn’t remove saved clips")
+    }
+    if relisted { drop_expired(mut s) }
+    if !s.visible || s.mode != 1 { return }
+    if relisted { update(mut s, true) } else { draw(mut s) }
+}
+
+// For the doctor.
+priv fn clips_line(h: History, clips: u64) -> str {
+    let notice = if h.notice.is_empty() { "" } else { ". ${h.notice}" }
+    "$clips clips, ${if h.locked { "earlier ones locked" } else { "unlocked" }}$notice"
+}
+
+priv fn oldest_clip(now: u64) -> u64 {
+    let lifetime: u64 = 30 * 24 * 60 * 60
+    if now >= lifetime { now - lifetime + 1 } else { 0 }
+}
+
+test "clipboard expires at thirty days with no count or byte cutoff" {
+    assert oldest_clip(2591999) == 0
+    assert oldest_clip(2592000) == 1
+    assert oldest_clip(10000000) == 7408001
+}

@@ -1,0 +1,42 @@
+namespace flame
+
+// Notices what you copy.
+
+priv const TICK: u64 = 47
+
+// About three times a second. macOS doesn't say when something is copied.
+priv fn watch_clipboard(mut s: State) needs { Mac, std.sys.Fs } {
+    let version = Mac.changes(clipboard())
+    if version == board_seen() || s.history.paused {
+        saw_board(version)
+        s.history.quiet += 1
+        if s.history.quiet >= 170 {
+            s.history.quiet = 0
+            drop_expired(mut s)
+        }
+        return
+    }
+    saw_board(version)
+    let (found, large) = snapshot(Mac.items_on(clipboard()) ?? return)
+    let entry = found ?? {
+        if large { history_notice(mut s.history, "Clip not saved. Too large for available memory.") }
+        return
+    }
+    if version != Mac.changes(clipboard()) { return }
+    if s.history.pending + entry.bytes > most_bytes() {
+        history_notice(mut s.history, "Clip not saved. Clipboard busy.")
+        return
+    }
+    s.history.newest = std.num.max(s.history.newest + 1, micros())
+    s.history.pending += entry.bytes
+    let clip = Clip { id: s.history.newest, title: entry.title.clone(), kind: entry.kind.clone(), bytes: entry.bytes }
+    ask_archive(s.history, .Save { clip: clip, entry: Mac.keep(entry_dictionary(entry)), turn: s.history.turn })
+}
+
+priv fn pause_history(mut h: History) needs { Mac } {
+    h.paused = !h.paused
+    Mac.set_flag(Mac.standard(Mac.defaults()), h.paused, ns("clipboardPaused"))
+    let item = Mac.item_tagged(bar_menu() ?? return, 16) ?? return
+    Mac.set_title(item, ns(if h.paused { "Resume Clipboard History" } else { "Pause Clipboard History" }))
+    Mac.set_image(item, Mac.system_image(Mac.images(), ns(if h.paused { "play" } else { "pause" }), .None))
+}

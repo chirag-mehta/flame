@@ -1,0 +1,93 @@
+namespace flame
+
+// What each key does in the Settings window.
+
+priv const COMMAND: u64 = 1 << 20
+priv const SHIFT: u64 = 1 << 17
+priv const MODIFIERS: u64 = 1 << 17 | 1 << 18 | 1 << 19 | 1 << 20
+
+priv fn press_tagged(p: Preferences, tag: i64) -> bool needs { Mac } {
+    let button = Mac.view_tagged(page_view(p) ?? return false, tag) ?? return false
+    Mac.click(button, .None)
+    true
+}
+
+// Looks at each event before macOS passes it on. True if that is all there is to do.
+priv fn settings_took(mut s: State, e: Thing) -> bool needs { Mac } {
+    let window = s.prefs.window ?? return false
+    let kind = Mac.kind_of(e)
+    if kind != 1 && kind != 10 && kind != 12 { return false } // A click, a key, or a modifier.
+    if (Mac.window_of(e) ?? return false).raw != window.raw { return false }
+    if kind == 1 { stop_recording(mut s); return false }
+    if kind == 12 {
+        let slot = s.prefs.recording ?? return false
+        if Mac.view_tagged(page_view(s.prefs) ?? return false, 39 + slot.to_i64()) is .Some(caps) { show_keys(caps, modifier_marks(Mac.modifiers(e)), "live") }
+        return false
+    }
+    if Mac.sheet_on(window) is .Some(_) { return false }
+    let code = Mac.key_code(e)
+    let flags = Mac.modifiers(e)
+    if s.prefs.recording is .Some(slot) {
+        if code == 53 { finish_recording(mut s, ""); return true }
+        s.prefs.recording = .None // One key press only.
+        let name = if code.to_u64() == SPACE { "Space" } else { said(Mac.bare_key(e, 0)).upper() }
+        let wanted = Shortcut { code: code.to_u64(), flags: key_flags(flags), name: name }
+        let problem = refusal(wanted)
+        if problem.is_empty() { new_shortcut(mut s, slot, wanted) } else { finish_recording(mut s, problem) }
+        return true
+    }
+    let focus = Mac.focused(window)
+    if focus is .Some(view) { if Mac.is_a(view, Mac.text_views()) && Mac.is_composing(view) { return false } }
+    let enter = code == 36 || code == 76
+    let plain = flags & MODIFIERS == 0
+    if plain && s.prefs.filter is .Some(filter) {
+        if Mac.editor_of(filter) is .Some(editor) && focus is .Some(view) && view.raw == editor.raw {
+            let count = s.prefs.matches.len()
+            if code == 125 || code == 126 {
+                if count > 0 { select_match(mut s.prefs, s.prefs.cursor + (if code == 125 { 1 } else { count - 1 })) }
+                return true
+            }
+            if enter {
+                if count > 0 { handle(mut s, Handled { tag: 52, key: s.prefs.matches[s.prefs.cursor].1.clone() }) }
+                return true
+            }
+        }
+    }
+    if plain && enter && s.prefs.page == 72 {
+        let _pressed = press_tagged(s.prefs, 43) || press_tagged(s.prefs, 36) || press_tagged(s.prefs, 73)
+        return true
+    }
+    let on_button = if focus is .Some(view) { Mac.is_a(view, Mac.buttons()) } else { false }
+    if plain && enter && s.prefs.page == 38 && !Mac.trusted() && !on_button { let _pressed = press_tagged(s.prefs, 45); return true }
+    if code == 53 {
+        if s.prefs.trigger is .None { close_settings(mut s) } else if can_discard(s.prefs) { deliver(50, 0) }
+        return true
+    }
+    flags & COMMAND != 0 && settings_command(mut s, code, flags & SHIFT != 0, focus)
+}
+
+// Does something to whatever has the keyboard.
+priv fn to_field(name: std.ffi.CStr) needs { Mac } { let _ = Mac.send_action(the_app(), Mac.selector(name), .None, .None) }
+
+// With Command held.
+priv fn settings_command(mut s: State, code: u16, shift: bool, focus: Option<Thing>) -> bool needs { Mac } {
+    let editing = s.prefs.trigger is .Some(_)
+    match code {
+        18 | 19 | 20 => { if !editing && s.prefs.page != 72 { deliver(18 + code.to_u64(), 0) } } // 1, 2 and 3 are the pages.
+        13 => close_settings(mut s) // W.
+        45 => { if !editing { deliver(48, 0) } } // N.
+        51 => { // Delete. With nothing to delete, it clears the search.
+            if s.prefs.matches.is_empty() { return false }
+            s.prefs.picked = s.prefs.matches[s.prefs.cursor].1.clone()
+            deliver(51, 0)
+        }
+        36 | 1 => { if editing { deliver(49, 0) } } // Return, or S.
+        0 => to_field(c"selectAll:")
+        7 => to_field(c"cut:")
+        9 => to_field(c"paste:")
+        8 => to_field(c"copy:")
+        6 => { if focus is .Some(view) { if Mac.undoing(view) is .Some(undo) { if shift { Mac.do_again(undo) } else { Mac.take_back(undo) } } } }
+        _ => { return false }
+    }
+    true
+}

@@ -1,0 +1,28 @@
+namespace flame
+
+// Work on other threads, and events that come later.
+
+// Runs work on another thread. It owns the box and hands its answer back in another one, so the two never share anything.
+// 25 is for something you are waiting for.
+priv fn hand_off(box: u64, work: std.ffi.CFn<fn(u64) -> ()>) needs { Mac } { Mac.start_work(Mac.queue(25, 0), box, work) }
+
+// The running Flame hears this and opens with the words in its search.
+priv fn summon(query: str) needs { Mac } {
+    Mac.announce(Mac.center(Mac.between_apps()), ns("local.chirag.Flame.Show"), ns(query), 0, true)
+}
+
+@derive(Copy)
+priv struct Later { event: u64, value: u64 }
+
+// Brings the launcher an event after a while.
+priv fn later(ms: i64, event: u64, value: u64) needs { Mac } {
+    Mac.start_later(Mac.moment(0, ms * 1000000), Mac.queue(25, 0), std.hot.box_new_shared(Later { event: event, value: value }), Mac.later_caller())
+}
+
+@c_fn("flame_later")
+pub fn on_later(box: u64) needs { Mac } {
+    let due = std.hot.box_into_inner<Later>(box)
+    deliver(due.event, due.value)
+}
+
+priv fn main_queue() -> u64 needs { Mac } { Mac.address(-2, c"_dispatch_main_q") }

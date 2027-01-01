@@ -1,0 +1,60 @@
+namespace flame
+
+// The pages of System Settings, and the words that find them.
+
+priv fn settings() -> Vec<str> {
+    [
+        "Displays|Displays-Settings.extension|monitor monitors resolution brightness color colour screen scaling refresh arrangement external display mirroring night shift",
+        "Wi-Fi|wifi-settings-extension|wifi wireless internet hotspot network password",
+        "Bluetooth|BluetoothSettings|devices headphones pairing airpods wireless accessories",
+        "Sound|Sound-Settings.extension|audio volume output input speakers microphone mic mute alerts sound",
+        "Keyboard|Keyboard-Settings.extension|typing shortcuts autocorrect dictation input sources keys keyboard backlight",
+        "Trackpad|Trackpad-Settings.extension|gestures scrolling tap click pointer trackpad",
+        "Mouse|Mouse-Settings.extension|pointer scrolling click speed cursor mouse",
+        "Network|Network-Settings.extension|ethernet vpn dns proxy firewall ip connection internet network",
+        "Battery|Battery-Settings.extension|power charging energy battery health low mode",
+        "Privacy & Security|settings.PrivacySecurity.extension|privacy security permissions camera microphone location accessibility files folders disk recording",
+        "Accessibility|Accessibility-Settings.extension|zoom text size larger contrast vision voiceover captions reduce motion display accessibility",
+        "Notifications|Notifications-Settings.extension|notifications banners alert badges notification alerts",
+        "Focus|Focus-Settings.extension|disturb dnd quiet mode focus",
+        "Desktop & Dock|Desktop-Settings.extension|dock desktop stage manager mission control spaces windows hot corners",
+        "Wallpaper|Wallpaper-Settings.extension|background desktop picture image lock screen wallpaper",
+        "Appearance|Appearance-Settings.extension|theme dark light mode accent color colour appearance",
+        "Storage|settings.Storage|space disk drive free manage storage",
+        "Login Items & Extensions|LoginItems-Settings.extension|startup login items background extensions launch",
+        "Software Update|Software-Update-Settings.extension|updates upgrade macos system software update",
+        "Spotlight|Spotlight-Settings.extension|search spotlight siri indexing",
+        "Lock Screen|Lock-Screen-Settings.extension|password sleep screensaver lock screen saver timeout",
+        "Users & Groups|Users-Groups-Settings.extension|account users groups user guest password",
+        "Date & Time|Date-Time-Settings.extension|clock date timezone zone time automatic",
+        "Language & Region|Localization-Settings.extension|language region format locale units temperature",
+        "Printers & Scanners|Print-Scan-Settings.extension|print printing printer scanners scanner",
+        "Time Machine|Time-Machine-Settings.extension|backup backups restore time machine",
+        "Sharing|Sharing-Settings.extension|sharing remote login file screen access ssh",
+        "Touch ID & Password|Touch-ID-Settings.extension|fingerprint touch id password unlock",
+        "Screen Time|Screen-Time-Settings.extension|limits usage downtime screen time",
+        "AirDrop & Handoff|AirDrop-Handoff-Settings.extension|airdrop handoff continuity receiving",
+    ]
+}
+
+priv fn setting_intent(aliases: str, terms: Vec<str>) -> u64 {
+    if aliases.is_empty() || terms.is_empty() { return 0 }
+    let hits: u64 = 0
+    let specific = false
+    for term in terms {
+        if term == "settings" || term == "preferences" || term == "setting" { specific = true; continue }
+        if term.len() < 2 || !aliases.contains(" $term ") { return 0 }
+        hits += 1
+    }
+    if hits == 0 { return 0 }
+    if specific || hits > 1 { return 1300 }
+    760
+}
+
+test "settings understand intent while unrelated words cannot create a match" {
+    let aliases = " power energy charging battery health "
+    assert setting_intent(aliases, ["battery","health"]) > 1000
+    assert setting_intent(aliases, ["charging","settings"]) > 1000
+    assert setting_intent(aliases, ["battery","invoice"]) == 0
+    assert setting_intent(aliases, ["settings"]) == 0
+}

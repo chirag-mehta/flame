@@ -1,0 +1,154 @@
+namespace flame
+
+// Where the caret is in the app you type in, measured from the top left of the first display. It asks the app for places,
+// never for what the text says.
+
+@derive(Copy)
+priv enum Where { Caret, Field, Window, LeftToApp }
+
+@derive(Copy)
+priv struct Spot { line: Option<Rect>, kind: Where }
+
+priv const NO_PLACE: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+
+priv fn where_words(kind: Where) -> str {
+    match kind { .Caret => "at the caret", .Field => "at the text field", .Window => "in the window", .LeftToApp => "left to the app" }
+}
+
+// In a terminal, :wq is a command and Return runs it. The others open a menu of their own when you type a colon.
+priv fn has_own_menu(bundle: str) -> bool {
+    match bundle {
+        "com.apple.Terminal" | "com.googlecode.iterm2" | "com.mitchellh.ghostty" | "net.kovidgoyal.kitty" => true
+        "com.github.wez.wezterm" | "org.alacritty" | "dev.warp.Warp-Stable" | "co.zeit.hyper" => true
+        "com.tinyspeck.slackmacgap" | "com.hnc.Discord" | "notion.id" | "com.linear" => true
+        _ => false
+    }
+}
+
+priv fn left_to_app(pid: i32) -> bool needs { Mac } {
+    let app = Mac.app_running_as(Mac.running_apps(), pid) ?? return false
+    has_own_menu(said(Mac.bundle_id(app)))
+}
+
+priv fn overlap(a: Rect, b: Rect) -> bool { a.x < right(b) && b.x < right(a) && a.y < bottom(b) && b.y < bottom(a) }
+priv fn wider(r: Rect, by: f64) -> Rect { Rect { x: r.x - by, y: r.y, w: r.w + 2.0 * by, h: r.h } }
+priv fn within(r: Rect, area: Rect) -> bool { r.x >= area.x && r.y >= area.y && right(r) <= right(area) && bottom(r) <= bottom(area) }
+
+// Some apps answer with zeros or the far corner of the screen.
+priv fn believable(r: Rect, window: Option<Rect>) -> bool {
+    if r.h < 6.0 || r.h > 90.0 { return false }
+    if window is .Some(w) { overlap(wider(r, 1.0), w) } else { true }
+}
+
+priv fn front_window(pid: i32) -> Option<Rect> needs { Mac } {
+    let all = Mac.lend(Mac.windows_on_screen(1 | 16, 0) ?? return .None) // On screen, and not the desktop.
+    for i in 0..Mac.size(all) {
+        let window = Mac.item(all, i)
+        if Mac.small_number(Mac.entry(window, constant(c"kCGWindowOwnerPID")) ?? continue) != pid { continue }
+        if Mac.entry(window, constant(c"kCGWindowLayer")) is .Some(layer) { if Mac.small_number(layer) != 0 { continue } }
+        let place = NO_PLACE
+        if Mac.unpack_rect(Mac.entry(window, constant(c"kCGWindowBounds")) ?? continue, mut place) && place.h > 100.0 { return .Some(place) }
+    }
+    .None
+}
+
+priv fn bounds_of(field: Thing, question: str, range: Thing) -> Option<Rect> needs { Mac } {
+    let value: u64 = 0
+    if Mac.read_about(field, ns(question), range, mut value) != 0 || value == 0 { return .None }
+    let packed = Mac.lend(Thing { raw: value })
+    let area = NO_PLACE
+    if Mac.type_of(packed) != Mac.packed_type() || !Mac.unpack_area(packed, 3, mut area) { return .None }
+    .Some(area)
+}
+
+priv fn role_of(el: Thing) -> str needs { Mac } { said(attribute(el, "AXRole")) }
+
+// The second answer is what the app calls the place you type in, for the doctor.
+priv fn measure(owner: Thing, window: Option<Rect>) -> (Spot, str) needs { Mac } {
+    let nowhere = Spot { line: window, kind: .Window }
+    let field = attribute(owner, "AXFocusedUIElement") ?? return (nowhere, "")
+    let _ = Mac.patience(field, 0.15f32)
+    let role = role_of(field)
+    let selected = Characters { start: 0, count: 0 }
+    let range = attribute(field, "AXSelectedTextRange")
+    if range is .Some(r) {
+        if Mac.unpack_range(r, 4, mut selected) {
+            if bounds_of(field, "AXBoundsForRange", r) is .Some(line) { if believable(line, window) { return (Spot { line: .Some(line), kind: .Caret }, role) } }
+            if selected.start > 0 { // Some apps only measure real characters, so ask for the one before the caret.
+                if Mac.pack_range(4, Characters { start: selected.start - 1, count: 1 }) is .Some(before) {
+                    if bounds_of(field, "AXBoundsForRange", Mac.lend(before)) is .Some(last) {
+                        if believable(last, window) { return (Spot { line: .Some(Rect { x: right(last), w: 0.0, ..last }), kind: .Caret }, role) }
+                    }
+                }
+            }
+        }
+    }
+    if attribute(field, "AXSelectedTextMarkerRange") is .Some(marked) {
+        if bounds_of(field, "AXBoundsForTextMarkerRange", marked) is .Some(line) { if believable(line, window) { return (Spot { line: .Some(line), kind: .Caret }, role) } }
+    }
+    let frame = NO_PLACE
+    let corner = Point { x: 0.0, y: 0.0 }
+    let extent = Point { x: 0.0, y: 0.0 }
+    if attribute(field, "AXPosition") is .Some(p) { let _ = Mac.unpack_pair(p, 1, mut corner) }
+    if attribute(field, "AXSize") is .Some(p) { let _ = Mac.unpack_pair(p, 2, mut extent) }
+    frame = Rect { x: corner.x, y: corner.y, w: extent.x, h: extent.y }
+    let whole = window ?? return (nowhere, role)
+    if range is .Some(_) && frame.h >= 6.0 && frame.h <= 260.0 && overlap(wider(frame, 1.0), whole) {
+        return (Spot { line: .Some(along(frame, selected.start)), kind: .Field }, role)
+    }
+    if frame.w > MENU_WIDTH && frame.h > MENU_TALLEST && within(frame, Rect { x: whole.x - 2.0, y: whole.y - 2.0, w: whole.w + 4.0, h: whole.h + 4.0 }) {
+        return (Spot { line: .Some(frame), kind: .Window }, role)
+    }
+    (nowhere, role)
+}
+
+// Chromium gives a text box but no caret. On a single line, the number of characters says roughly how far along it is.
+priv fn along(field: Rect, characters: i64) -> Rect {
+    let by = if field.h < 48.0 { characters.to_f64() * 7.5 } else { 0.0 }
+    if by >= field.w { return field }
+    Rect { x: field.x + by, w: field.w - by, ..field }
+}
+
+// Chromium only describes a page after someone points at it and asks what it is. Voice Control wakes it the same way.
+// This is the light kind of accessibility. The full kind would tell an editor that a screen reader is running.
+priv fn wake_page(owner: Thing, area: Option<Rect>) -> bool needs { Mac } {
+    let place = area ?? return false
+    let found: u64 = 0
+    if Mac.element_at(owner, (place.x + place.w / 2.0).to_f32(), (place.y + place.h / 2.0).to_f32(), mut found) != 0 || found == 0 { return false }
+    role_of(Mac.lend(Thing { raw: found })) == "AXScrollArea"
+}
+
+// Only on its own queue. A busy app answers late, and typing must not wait for it.
+priv fn find_caret(pid: i32) -> (Spot, str) needs { Mac } {
+    let window = front_window(pid)
+    let owner = Mac.lend(Mac.app_element(pid) ?? return (Spot { line: window, kind: .Window }, ""))
+    let _ = Mac.patience(owner, 0.15f32)
+    let _asked = role_of(owner)
+    let (spot, role) = measure(owner, window)
+    if spot.kind is .Window && wake_page(owner, spot.line) {
+        for _turn in 0..5 {
+            let _ = Mac.nap(60000)
+            let (next, name) = measure(owner, window)
+            spot = next
+            role = name
+            if spot.kind is .Window { continue }
+            break
+        }
+    }
+    (spot, role)
+}
+
+@derive(Copy)
+priv struct Look { app: i32, visit: u64 }
+
+@derive(Copy)
+priv struct Found { spot: Spot, visit: u64 }
+
+@c_fn("flame_find_caret")
+pub fn on_find_caret(box: u64) needs { Mac } {
+    let look = std.hot.box_into_inner<Look>(box)
+    let lent = Mac.open_pool()
+    let (spot, _role) = find_caret(look.app)
+    Mac.close_pool(lent)
+    deliver(FOUND, std.hot.box_new_shared(Found { spot: spot, visit: look.visit }))
+}

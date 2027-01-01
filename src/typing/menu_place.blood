@@ -1,0 +1,54 @@
+namespace flame
+
+// Where the emoji menu goes, given a caret and the displays.
+
+priv const MENU_WIDTH: f64 = 320.0
+priv const MENU_TALLEST: f64 = 252.0
+
+// Where the menu goes: its left side, and the side that stays put while it grows.
+@derive(Copy)
+priv struct MenuPlace { x: f64, edge: f64, above: bool }
+
+priv fn menu_place(spot: Spot, all: Vec<Display>) -> MenuPlace {
+    let area = NO_PLACE
+    for d in all { if d.main { area = d.space } }
+    let line = spot.line ?? area
+    let loose = spot.kind is .Window
+    let middle = Point { x: if loose { line.x + line.w / 2.0 } else { line.x + 1.0 }, y: line.y + line.h / 2.0 }
+    for d in all { if holds(d.whole, middle) { area = d.space } }
+    let x = if loose { middle.x - MENU_WIDTH / 2.0 } else if spot.kind is .Field && line.w > 60.0 { line.x } else { line.x - 32.0 }
+    let above = loose || bottom(line) + 6.0 + MENU_TALLEST > bottom(area)
+    let edge = if loose { bottom(line) - std.f64.min(140.0, line.h / 4.0) } else if above { line.y - 6.0 } else { bottom(line) + 6.0 }
+    if above { edge = std.f64.max(edge, area.y + MENU_TALLEST) }
+    MenuPlace { x: std.f64.max(area.x + 8.0, std.f64.min(x, right(area) - MENU_WIDTH - 8.0)).round(), edge: edge.round(), above: above }
+}
+
+priv fn menu_frame(at: MenuPlace, height: f64) -> Rect {
+    Rect { x: at.x, y: if at.above { at.edge - height } else { at.edge }, w: MENU_WIDTH, h: height }
+}
+
+priv fn at_caret(x: f64, y: f64, all: Vec<Display>) -> MenuPlace {
+    menu_place(Spot { line: .Some(Rect { x: x, y: y, w: 0.0, h: 18.0 }), kind: .Caret }, all)
+}
+
+test "the menu opens under the caret, or above it near the bottom of the screen" {
+    let all: Vec<Display> = [Display { whole: Rect { x: 0.0, y: 0.0, w: 1500.0, h: 1000.0 }, space: Rect { x: 0.0, y: 30.0, w: 1500.0, h: 900.0 }, main: true }
+        Display { whole: Rect { x: 1500.0, y: 0.0, w: 1000.0, h: 800.0 }, space: Rect { x: 1500.0, y: 0.0, w: 1000.0, h: 800.0 }, main: false }]
+    let low = at_caret(400.0, 100.0, all)
+    assert !low.above && low.x == 368.0 && menu_frame(low, 92.0).y == 124.0
+    let high = at_caret(400.0, 800.0, all)
+    assert high.above && bottom(menu_frame(high, 92.0)) == 794.0
+    assert at_caret(5.0, 100.0, all).x == 8.0 && at_caret(1510.0, 100.0, all).x == 1508.0 && at_caret(1498.0, 100.0, all).x == 1172.0
+    let field = menu_place(Spot { line: .Some(Rect { x: 400.0, y: 100.0, w: 300.0, h: 30.0 }), kind: .Field }, all)
+    assert field.x == 400.0 && field.edge == 136.0
+    let window = menu_place(Spot { line: .Some(Rect { x: 100.0, y: 100.0, w: 800.0, h: 400.0 }), kind: .Window }, all)
+    assert window.above && window.x == 340.0 && window.edge == 400.0
+    assert menu_place(Spot { line: .None, kind: .Window }, all).edge == 790.0
+}
+
+test "a caret has to be the size of a line and near the window" {
+    let window = Rect { x: 100.0, y: 100.0, w: 500.0, h: 400.0 }
+    assert believable(Rect { x: 100.0, y: 120.0, w: 0.0, h: 16.0 }, .Some(window))
+    assert !believable(Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, .Some(window)) && !believable(Rect { x: 0.0, y: 1080.0, w: 0.0, h: 16.0 }, .Some(window))
+    assert along(Rect { x: 10.0, y: 0.0, w: 300.0, h: 30.0 }, 4).x == 40.0 && along(Rect { x: 10.0, y: 0.0, w: 300.0, h: 90.0 }, 4).x == 10.0
+}

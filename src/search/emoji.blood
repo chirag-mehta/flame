@@ -1,0 +1,115 @@
+namespace flame
+
+// Finds emoji by name or by an everyday word.
+
+// Returns where the emoji with this exact name sits in the list. The keyboard thread asks, so nothing here allocates.
+priv fn find_emoji(list: [u8], name: [u8]) -> Option<(u64, u64)> {
+    if name.is_empty() { return .None }
+    let start: u64 = 0 // Of this line, which is also where its emoji starts.
+    let end: u64 = 0 // Of its emoji.
+    let word: u64 = 0 // Where this name starts.
+    let names = true
+    for i in 0..list.len() {
+        let c = list[i]
+        if c == 10 { start = i + 1; end = 0; names = true; continue }
+        if !names || (c != 32 && c != 124) { continue }
+        if end == 0 { end = i }
+        else if i - word == name.len() && same(list, word, name) { return .Some((start, end)) }
+        word = i + 1
+        if c == 124 { names = false }
+    }
+    .None
+}
+
+priv fn same(list: [u8], start: u64, name: [u8]) -> bool {
+    for i in 0..name.len() {
+        if list[start + i] != name[i] { return false }
+    }
+    true
+}
+
+// How well one typed word fits. A whole name wins, then any whole word, then the start of either.
+priv fn fit(names: str, words: str, term: str) -> u64 {
+    let best: u64 = 0
+    for name in names.split(" ") {
+        if name == term { return 6 }
+        let score: u64 = if name.starts_with(term) { 4 } else if name.contains("_$term") { 3 } else if name.contains(term) { 1 } else { 0 }
+        best = std.num.max(best, score)
+    }
+    for word in words.split(" ") {
+        if word == term { return 5 }
+        if word.starts_with(term) { best = std.num.max(best, 4) }
+    }
+    best
+}
+
+// Every word has to fit. Several words can also be one name, so "fire engine" is :fire_engine: before any firefighter.
+priv fn fit_all(names: str, words: str, terms: Vec<str>, whole: str) -> u64 {
+    let score: u64 = 6
+    for term in terms { score = std.num.min(score, fit(names, words, term)) }
+    if terms.len() > 1 { std.num.max(score, fit(names, "", whole)) } else { score }
+}
+
+priv struct EmojiMatch {
+    symbol: str
+    names: str
+    score: u64
+    uses: u64
+}
+
+priv fn emoji_matches(x: Index, query: str, least: u64 = 1) -> Vec<EmojiMatch> needs { Mac } {
+    let terms: Vec<str> = []
+    let whole = query.replace(":", "").replace(" ", "_")
+    for term in query.replace(":", " ").replace("_", " ").split(" ") {
+        if !term.is_empty() { terms.push(term.clone()) }
+    }
+    let found: Vec<EmojiMatch> = []
+    for line in EMOJI.split("\n") {
+        let parts = line.split("|")
+        let gap = parts[0].find(" ") ?? continue
+        let symbol = parts[0][..gap]
+        let names = parts[0][gap + 1..].clone()
+        let score = fit_all(names, parts[1], terms, whole)
+        if score < least { continue }
+        found.push(EmojiMatch {
+            symbol: symbol.clone()
+            names: names.clone()
+            score: score
+            uses: times_used(x, symbol)
+        })
+    }
+    found.sort_by { a, b => if a.score == b.score { b.uses.cmp(a.uses) } else { b.score.cmp(a.score) } }
+    found
+}
+
+priv fn emoji_rows(x: Index, query: str) -> Vec<ResultRow> needs { Mac } {
+    let rows: Vec<ResultRow> = []
+    for item in emoji_matches(x, query) {
+        rows.push(ResultRow { kind: "Emoji", title: ":${item.names.replace(" ", ":  :")}:", value: item.symbol.clone() })
+    }
+    rows
+}
+
+test "emoji are found by exact name only when typed" {
+    let list = "🎉 tada|party popper\n👍 thumbsup +1|thumbs up"
+    assert find_emoji(list, "tada") is .Some((0, 4))
+    assert find_emoji(list, "+1") is .Some((23, 27))
+    for name in ["", "tad", "tada2", "party", "🎉", "tada|party", "thumbsup +1"] { assert find_emoji(list, name) is .None }
+    assert find_emoji(EMOJI, "saluting_face").is_some()
+}
+
+test "several words can be one name" {
+    let terms: Vec<str> = ["fire", "engine"]
+    assert fit_all("fire_engine", "", terms, "fire_engine") == 6
+    assert fit_all("woman_firefighter", "woman fire engine", terms, "fire_engine") == 5
+    assert fit_all("fire", "hot lit", terms, "fire_engine") == 0
+}
+
+test "emoji search prefers names over descriptions" {
+    assert fit("tada", "party popper", "tada") == 6
+    assert fit("tada", "party popper", "party") == 5
+    assert fit("thumbsup +1", "thumbs up", "thu") == 4
+    assert fit("broken_heart", "", "heart") == 3
+    assert fit("tada", "party popper", "pop") == 4
+    assert fit("tada", "party popper", "fire") == 0
+}

@@ -1,0 +1,110 @@
+namespace flame
+
+// Carries out an action, for the result it was opened on.
+
+priv fn run_action(mut s: State, action: str, process: u64 = 0) needs { Mac, std.sys.Fs } {
+    if s.cursor >= s.rows.len() { return }
+    let row = s.rows[s.cursor].clone()
+    if !actions(row.kind, running(row)).split("\n").contains(action) { return }
+    match action {
+        "Browse Folder" => enter_folder(mut s)
+        "Preview" => {
+            s.preview = !s.preview
+            s.navigated = true
+            draw(mut s)
+        }
+        "Remove from History" => {
+            let kept: Vec<Clip> = []
+            for clip in s.clips {
+                if clip.id != row.clip { kept.push(clip.clone()) }
+            }
+            forget_clip(mut s.history, row.clip)
+            s.clips = kept
+            update(mut s, false)
+        }
+        "Open" | "Use Clipboard Item" | "Use Snippet" | "Use Emoji" | "Copy" | "Run Command" => choose(mut s)
+        "Edit Snippet…" | "Delete Snippet…" => {
+            s.prefs.picked = row.title.clone()
+            deliver(if action == "Edit Snippet…" { 52 } else { 51 }, 0)
+        }
+        "Hide" | "Restart" | "Quit" | "Force Quit" => {
+            if tell_app(action, row.value, process) { hide(mut s); return }
+            s.failure = "Couldn’t ${action.lower()} ${row.title}."
+            draw(mut s)
+        }
+        _ => {
+            if carry_out(mut s, action, row.value, row.clip) { hide(mut s) }
+        }
+    }
+}
+
+priv fn panel_target(s: State) -> str {
+    if s.cursor >= s.rows.len() { return "" }
+    "${s.rows[s.cursor].kind} ${identity(s.rows[s.cursor])}"
+}
+
+priv fn open_panel(mut s: State) needs { Mac } {
+    if s.cursor >= s.rows.len() { return }
+    s.navigated = true // Results that arrive later keep this one selected.
+    s.awaiting_enter = false
+    s.command = false
+    draw(mut s)
+    let row = s.rows[s.cursor]
+    let all = listed(actions(row.kind, running(row)))
+    s.panel = ActionPanel { open: true, target: panel_target(s), shown: all.clone(), all: all, process: running_process(row.value) }
+    draw_panel(mut s.front, s.panel)
+}
+
+priv fn close_panel(mut s: State) needs { Mac } {
+    if !s.panel.open { return }
+    s.panel = ActionPanel {}
+    let face = s.front.face ?? return
+    let drawer = s.front.drawer ?? return
+    Mac.set_hidden(drawer.view, true)
+    Mac.set_words(drawer.filter, ns(""))
+    type_into(face.window, face.field, s.front.typing_at)
+}
+
+priv fn finish_panel(mut s: State, name: str) needs { Mac, std.sys.Fs } {
+    let same = s.panel.target == panel_target(s)
+    let process = s.panel.process
+    close_panel(mut s)
+    if same { run_action(mut s, name, process) }
+}
+
+// Returns false for an event that the launcher should handle as usual.
+priv fn panel_event(mut s: State, event: u64) -> bool needs { Mac, std.sys.Fs } {
+    let count = s.panel.shown.len()
+    if event == 6 || event == 7 {
+        if count == 0 { return true }
+        s.panel.cursor = (s.panel.cursor + (if event == 7 { 1 } else { count - 1 })) % count
+    } else if event == 117 {
+        let filter = said(.Some(fold(Mac.words_in((s.front.drawer ?? return true).filter))))
+        s.panel.shown = narrowed(s.panel.all, filter)
+        s.panel.filtering = !filter.is_empty()
+        s.panel.cursor = 0
+    } else if event == 118 {
+        let name = for item in s.panel.all {
+            if item.keys == s.panel.pressed { break item.name.clone() }
+        } else { "" }
+        if !name.is_empty() { finish_panel(mut s, name) }
+        return true
+    } else if event == 8 { // The launcher's own Open button, which VoiceOver can still reach.
+        close_panel(mut s)
+        return false
+    } else if event == 119 || (event >= 120 && event < 140) {
+        let chosen = if event == 119 { s.panel.cursor } else { event - 120 }
+        if chosen < count { finish_panel(mut s, s.panel.shown[chosen].name.clone()) }
+        return true
+    } else if event >= 140 && event < 160 { // The pointer moved over a row.
+        if event - 140 >= count || event - 140 == s.panel.cursor { return true }
+        s.panel.cursor = event - 140
+    } else if event == 27 || event == 28 || event == 116 {
+        close_panel(mut s)
+        return true
+    } else {
+        return event == 63 || (event >= 100 && event < 108)
+    }
+    draw_panel(mut s.front, s.panel)
+    true
+}

@@ -1,0 +1,107 @@
+namespace flame
+
+// Opening apps, files and web pages, and telling a running app to hide, quit or restart.
+
+priv const REOPEN: u64 = 45
+priv const REFUSED: u64 = 46
+priv fn shared_workspace() -> Thing needs { Mac } { Mac.workspace(Mac.workspaces()) }
+
+priv fn open_place(mut x: Index, kind: str, value: str, typed: str) -> bool needs { Mac } {
+    let link = if kind == "Setting" { Mac.web_link(Mac.links(), ns(value)) ?? return false } else { Mac.file_link(Mac.links(), ns(value)) }
+    if !Mac.open_link(shared_workspace(), link) { return false }
+    set_app_behind(.None)
+    add_choice(mut x, typed, value)
+    add_use(mut x, value, 4)
+    true
+}
+
+priv fn reveal(path: str) needs { Mac } {
+    set_app_behind(.None)
+    Mac.show_in_finder(shared_workspace(), list([Mac.file_link(Mac.links(), ns(path))]))
+}
+
+// Everything but letters, digits and -._~ is spelled as bytes, so no search can change the address.
+priv fn web_words(text: str) -> str {
+    let digits = "0123456789ABCDEF"
+    let out = ""
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let plain = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 46 || b == 95 || b == 126
+        if plain && b < 128 { out.push_byte(b); continue }
+        let high = b.to_u64() / 16
+        let low = b.to_u64() % 16
+        out = "$out%${digits[high..high + 1]}${digits[low..low + 1]}"
+    }
+    out
+}
+
+test "a web search keeps every character" {
+    assert web_words("c++ & ü?") == "c%2B%2B%20%26%20%C3%BC%3F"
+}
+
+priv fn search_web(words: str) -> bool needs { Mac } {
+    let link = Mac.web_link(Mac.links(), ns("https://www.google.com/search?q=${web_words(words)}")) ?? return false
+    set_app_behind(.None)
+    Mac.open_link(shared_workspace(), link)
+}
+
+priv fn running_app(path: str) -> Option<Thing> needs { Mac } {
+    let real = Mac.without_links(ns(path))
+    let apps = Mac.all_running(shared_workspace())
+    for i in 0..Mac.size(apps) {
+        let app = Mac.item(apps, i)
+        if Mac.pid_of(app) == Mac.own_pid() { continue }
+        let place = Mac.link_path(Mac.bundle_link(app) ?? continue) ?? continue
+        if Mac.same(Mac.without_links(place), real) { return .Some(app) }
+    }
+    .None
+}
+
+// 1 for an app with something to hide, 2 for any other that is running.
+priv fn running_kind(path: str) -> u64 needs { Mac } {
+    let app = running_app(path) ?? return 0
+    if Mac.is_hidden(app) || Mac.app_kind(app) != 0 { 2 } else { 1 }
+}
+
+priv fn running_process(path: str) -> u64 needs { Mac } { if running_app(path) is .Some(app) { Mac.pid_of(app).to_u64() } else { 0 } }
+priv struct Leaving { app: Thing, path: str, left: u64 }
+
+priv fn tell_app(action: str, path: str, process: u64) -> bool needs { Mac } {
+    let app = running_app(path) ?? return false
+    if Mac.pid_of(app).to_u64() != process { return false }
+    match action {
+        "Hide" => { let _hidden = Mac.hide_app(app); return true } // It answers no even when the app does hide.
+        "Force Quit" => return Mac.force_quit(app)
+        _ => {}
+    }
+    if !Mac.ask_to_quit(app) { return false }
+    if action == "Restart" { later(200, REOPEN, std.hot.box_new_shared(Leaving { app: Mac.keep(app), path: path.clone(), left: 300 })) }
+    true
+}
+
+// An app may stop to ask about unsaved work. Flame opens it again only once it is really gone, and forgets about it after a minute.
+priv fn reopen(move app: Leaving) needs { Mac } {
+    if !Mac.has_quit(app.app) && app.left > 1 {
+        app.left -= 1
+        later(200, REOPEN, std.hot.box_new_shared(app))
+        return
+    }
+    if Mac.has_quit(app.app) {
+        Mac.open_app(shared_workspace(), Mac.file_link(Mac.links(), ns(app.path)), Mac.open_settings(Mac.openings()), 0)
+    }
+    Mac.drop(app.app)
+}
+
+// Everything the launcher can do with a row. False if it didn't work.
+priv fn carry_out(mut s: State, action: str, value: str, clip: u64) -> bool needs { Mac } {
+    match action {
+        "Application" | "File" | "Folder" | "Setting" => open_place(mut s.index, action, value, s.typed)
+        "Copy Only" | "Copy Path" => (if clip != 0 { copy_clip(s.history, clip) } else { copy_text(ns(value)) }) is .Some(_)
+        "Copy File" => copy_things(list([Mac.file_link(Mac.links(), ns(value))])) is .Some(_)
+        "Reveal in Finder" => { reveal(value); true }
+        "Google" => search_web(value)
+        "Command" => { run_command(value); true }
+        "Emoji" => { add_use(mut s.index, value, 1); paste(mut s, action, value, clip) }
+        _ => paste(mut s, action, value, clip)
+    }
+}

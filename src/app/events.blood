@@ -1,0 +1,88 @@
+namespace flame
+
+// How anything outside the main loop reaches it. macOS calls a callback, often on another thread. The callback delivers an
+// event and returns. The main loop takes events one at a time, and it alone changes the state.
+
+priv struct Waiting {
+    events: Vec<(u64, u64)> = []
+    asleep: bool = false // The main loop is waiting for macOS, and needs a nudge.
+}
+
+// The room is found through the main queue, which keeps things for whoever asks from any thread.
+priv fn the_room() -> u64 needs { Mac } { Mac.shared(main_queue(), Mac.selector(c"flame")) }
+
+priv fn deliver(event: u64, value: u64) needs { Mac } {
+    let room = the_room()
+    Mac.lock(room + QUEUE_LOCK)
+    let queue = std.hot.box_take<Waiting>(number_at(room + QUEUE))
+    queue.events.push((event, value))
+    let asleep = queue.asleep
+    queue.asleep = false
+    std.hot.box_put(number_at(room + QUEUE), move queue)
+    Mac.unlock(room + QUEUE_LOCK)
+    if asleep { Mac.start_work(main_queue(), 0, Mac.nudger()) }
+}
+
+@c_fn("flame_nudge")
+pub fn on_nudge(value: u64) needs { Mac } { nudge() }
+
+// An event that means nothing, so that whoever waits for macOS looks up.
+priv fn nudge() needs { Mac } {
+    if Mac.made_event(Mac.event_class(), 15, Point { x: 0.0, y: 0.0 }, 0, 0.0, 0, .None, 0, 0, 0) is .Some(event) { Mac.queue_event(the_app(), event, true) }
+}
+
+priv fn waiting_event() -> Option<(u64, u64)> needs { Mac } {
+    let room = the_room()
+    Mac.lock(room + QUEUE_LOCK)
+    let queue = std.hot.box_take<Waiting>(number_at(room + QUEUE))
+    let next: Option<(u64, u64)> = .None
+    if queue.events.is_empty() { queue.asleep = true } else { next = .Some(queue.events.remove(0) ?? (0, 0)) }
+    std.hot.box_put(number_at(room + QUEUE), move queue)
+    Mac.unlock(room + QUEUE_LOCK)
+    next
+}
+
+priv fn the_app() -> Thing needs { Mac } { Mac.application(Mac.applications()) }
+
+// What macOS lends Flame lasts until this is called again. .None if nothing happens in time.
+priv fn next_event(mut s: State, seconds: f64 = 1000000000.0) -> Option<u64> needs { Mac } {
+    fresh_pool(mut s)
+    let app = the_app()
+    let until = Mac.date_in(Mac.dates(), seconds)
+    Mac.keep_windows_current(app)
+    loop {
+        if waiting_event() is .Some((event, value)) { s.value = value; return .Some(event) }
+        let lent = Mac.open_pool()
+        let heard = Mac.next_event(app, ~0, until, constant(c"NSDefaultRunLoopMode"), true)
+        if heard is .Some(e) { if !settings_took(mut s, e) && !launcher_took(mut s, e) { Mac.pass_on(app, e) } }
+        Mac.close_pool(lent)
+        if heard is .None { return .None }
+    }
+}
+
+priv fn fresh_pool(mut s: State) needs { Mac } {
+    if s.pool != 0 { Mac.close_pool(s.pool) }
+    s.pool = Mac.open_pool()
+}
+
+// A block for macOS to call when something happens. The event is all it says.
+priv fn telling(event: u64) -> u64 needs { Mac } { block_with(Mac.teller().raw(), event) }
+
+@c_fn("flame_tell")
+pub fn on_tell(block: u64, about: u64) needs { Mac } { deliver(remembered(block), 0) }
+
+// Buttons, fields and windows report to an object. There is one for the launcher and the menus, and one for Settings.
+priv fn listener(class: Thing) -> Thing needs { Mac } {
+    let only = Mac.selector(c"only")
+    if Mac.attached(class, only) is .Some(made) { return made }
+    let made = Mac.new(class)
+    Mac.attach(class, only, .Some(made), 1)
+    made
+}
+
+priv fn ear() -> Thing needs { Mac } {
+    listener(own_class(c"FlameEar", c"NSObject", [(Mac.selector(c"action:"), Mac.act_hearer().raw(), c"v@:@"), (Mac.selector(c"controlTextDidChange:"), Mac.type_hearer().raw(), c"v@:@")]))
+}
+
+@c_fn("flame_act")
+pub fn on_act(me: Thing, name: u64, sender: Thing) needs { Mac } { deliver(Mac.tag(sender).to_u64(), 1) } // 1 says that you did it yourself.

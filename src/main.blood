@@ -1,0 +1,224 @@
+namespace flame
+
+pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if !args.is_empty() && args[0] == "challenge" { return challenge(args.slice(1, args.len()))? }
+        if args.len() > 1 && args[0] == "results" {
+            provide { Mac } { return results(args)? }
+        }
+        if args.len() == 2 && args[0] == "bench" && args[1] == "ui" {
+            provide { Mac } { bench_panel()? }
+            return 0
+        }
+        if args.len() == 1 && args[0] == "doctor" {
+            provide { Mac } { return if ask_doctor()? { 0 } else { 1 } }
+        }
+        if args.len() == 2 && args[0] == "--icons" {
+            provide { Mac } { return if icons(args[1]) { 0 } else { 1 } }
+        }
+        if args.len() == 2 && args[0] == "search" {
+            provide { Mac } { summon(args[1]) }
+            return 0
+        }
+        if args.len() == 1 && (args[0] == "--scan" || args[0] == "index") {
+            scan(std.sys.Env.var("HOME") ?? "", args[0] == "index")?
+            return 0
+        }
+        if args.len() == 1 && args[0] == "bench" { benchmark()?; return 0 }
+        let background = args.len() == 1 && args[0] == "--background"
+        if !background && args.len() > 0 && !args[0].starts_with("-psn") { return cli(args)? }
+        let home = std.sys.Env.var("HOME") ?? ""
+        let path = "$home/Library/Application Support/Flame/snippets.json"
+        provide { Mac } {
+            let room = make_room()
+            let s = State { home: home.clone(), room: room }
+            let lent = Mac.open_pool()
+            start_flame(mut s, background)
+            if !login_settled() { let _signed_up = open_at_login(true) }
+            hear_focus(room)
+            answer_doctor(room)
+            start_shortcuts(mut s.shortcuts)
+            start_windows(mut s.windows)
+            start_history(mut s.history, "$home/Library/Application Support/Flame/Clipboard")
+            load_uses(mut s.index)
+            hear_switches()
+            s.catalog = load_index(s.index)
+            read_all(mut s.index, home)
+            Mac.close_pool(lent)
+            loop {
+                let event = next_event(mut s) ?? continue
+                if event == PRESSED { event = shortcut_pressed(mut s, s.value) ?? continue }
+                if event == LAUNCHED { event = if s.shortcuts.spotlight { 72 } else if s.shortcuts.waiting[0] { 36 } else { 1 } }
+                event = index_event(mut s, event) ?? continue
+                if s.panel.open && panel_event(mut s, event) { continue }
+                match event {
+                    0 => {
+                        stop_keyboard(room)
+                        finish_history(mut s.history)
+                        break
+                    }
+                    1 | 2 | 3 => {
+                        if s.visible && s.mode + 1 == event { hide(mut s) } else { show(mut s, event - 1) }
+                    }
+                    35 => {
+                        let access = s.visible && s.mode != 0 && !Mac.can_paste()
+                        preferences_event(mut s, if access { 38 } else { 35 }, "$home/Library/Application Support/Flame")
+                    }
+                    36 | 37 | 38 | 48 | 49 | 50 | 51 | 52 | 53 | 72 | 79 => preferences_event(mut s, event, "$home/Library/Application Support/Flame")
+                    23 => {
+                        s.front.asked = .Some(std.hot.box_into_inner<str>(s.value))
+                        show(mut s, 0)
+                    }
+                    4 => hide(mut s)
+                    24 => run_action(mut s, "Preview")
+                    25 => run_action(mut s, "Copy Path")
+                    26 => run_action(mut s, "Use Plain Text")
+                    27 => open_panel(mut s)
+                    29 | 30 => {
+                        if s.visible { hide(mut s) }
+                        if add_folder(mut s) { deliver(INDEX_CHANGED, 0) }
+                    }
+                    31 => { // When you ask for it yourself, it reads every folder you chose.
+                        if s.value == 1 { s.index.whole = true }
+                        read_all(mut s.index, home)
+                    }
+                    32 => enter_folder(mut s)
+                    33 => go_back(mut s)
+                    34 => {
+                        if take_folder(mut s, std.hot.box_into_inner<Folder>(s.value)) {
+                            update(mut s, true)
+                            if !s.browser.restore.is_empty() {
+                                let selected = s.browser.restore.clone()
+                                restore_selection(mut s, selected)
+                            }
+                            if s.awaiting_enter && !s.waiting { choose(mut s) }
+                        }
+                    }
+                    28 => {
+                        if s.preview { s.preview = false; draw(mut s) }
+                        else if browsing(s) && !s.browser.trail.is_empty() { go_back(mut s) }
+                        else { hide(mut s) }
+                    }
+                    5 => edit(mut s)
+                    6 | 7 => {
+                        s.awaiting_enter = false
+                        s.failure = ""
+                        if !s.rows.is_empty() {
+                            s.navigated = true
+                            let n = s.rows.len()
+                            s.cursor = (s.cursor + (if event == 6 { n - 1 } else { 1 })) % n
+                            s.offset = scroll(s.cursor, s.offset, n)
+                            draw(mut s)
+                        }
+                    }
+                    8 => choose(mut s)
+                    9 => {
+                        s.awaiting_enter = false
+                        if can_google(s) && search_web(s.raw) { hide(mut s) }
+                    }
+                    74 => {
+                        let answer = s.cursor < s.rows.len() && is_answer(s.rows[s.cursor].kind)
+                        run_action(mut s, if answer { "Copy" } else { "Copy Only" })
+                    }
+                    80 => run_action(mut s, "Edit Snippet…")
+                    81 => run_action(mut s, "Delete Snippet…")
+                    75 => {
+                        if s.mode == 2 { preferences_event(mut s, 48, "$home/Library/Application Support/Flame") }
+                    }
+                    82 => { if !s.visible || s.mode != 3 { show(mut s, 3) } }
+                    10 => show(mut s, (s.mode + 1) % 4)
+                    22 => show(mut s, (s.mode + 3) % 4)
+                    FILES_CHANGED | INDEX_CHANGED | MORE_FILES => {
+                        if event == INDEX_CHANGED { s.catalog = load_index(s.index) }
+                        if event == FILES_CHANGED { s.catalog.warm_offset = 0 }
+                        let pending = index_chunk(mut s.catalog, s.index)
+                        if pending { later(0, MORE_FILES, 0) } else { add_found(mut s.catalog, s.index, s.lookup.files) } // Or what you are looking at would go.
+                        if s.visible && s.mode == 0 && !browsing(s) && (!pending || (event == INDEX_CHANGED && s.rows.is_empty())) { update(mut s, true) }
+                    }
+                    MATCHES_FOUND => {
+                        if !s.visible || s.mode != 0 || browsing(s) { continue }
+                        merge_files(mut s)
+                        update(mut s, true)
+                        if s.awaiting_enter && !s.waiting { choose(mut s) }
+                    }
+                    HISTORY => hear_history(mut s, std.hot.box_into_inner<News>(s.value))
+                    PICTURE => hear_picture(mut s, std.hot.box_into_inner<Photo>(s.value))
+                    TICK => watch_clipboard(mut s)
+                    SCREENS => { if !s.picker.typed.is_empty() { close_menu(mut s) } }
+                    EXPAND => expand(mut s, std.hot.box_into_inner<Expansion>(s.value))
+                    USED => add_use(mut s.index, std.hot.box_into_inner<str>(s.value), 1)
+                    NAMED => name_changed(mut s, std.hot.box_into_inner<Name>(s.value))
+                    FOUND => caret_found(mut s, std.hot.box_into_inner<Found>(s.value))
+                    PASTE => paste_when_ready(mut s, s.value)
+                    REOPEN => reopen(std.hot.box_into_inner<Leaving>(s.value))
+                    REFUSED => command_refused(std.hot.box_into_inner<Command>(s.value))
+                    69 | 76 => {
+                        if event == 69 || s.mode == 1 { unlock_history(mut s.history) }
+                    }
+                    MOUSE => follow_drag(mut s.windows, unpack_mouse(s.value), s.visible)
+                    FIT_AGAIN => { if s.value == s.windows.turn { let _moved = fit_window(mut s.windows); note(room, s) } }
+                    78 => { toggle_windows(mut s.windows); note(room, s) }
+                    HANDLED => handle(mut s, std.hot.box_into_inner<Handled>(s.value))
+                    FILTERED => filter_list(mut s.prefs, s.snippets)
+                    CLOSING => close_settings(mut s)
+                    FOCUSED => settings_focused(mut s)
+                    BLURRED => stop_recording(mut s)
+                    RESET => new_shortcut(mut s, s.value, standard_shortcut(s.value))
+                    TRY_AGAIN => { if s.prefs.recording is .None && retry_shortcuts(mut s.shortcuts) { shortcuts_changed(mut s) } }
+                    13 => {
+                        sync_windows(mut s.windows)
+                        note(room, s)
+                        if s.prefs.recording is .None && retry_shortcuts(mut s.shortcuts) { shortcuts_changed(mut s) }
+                        let items = read_snippets(path) ?? []
+                        let changed = std.json.encode(s.snippets) != std.json.encode(items)
+                        let refresh = changed && s.prefs.page == 37 && !s.prefs.editing && settings_open(s.prefs)
+                        s.snippets = items
+                        if refresh { preference_page(mut s) }
+                        watch_keys(room, s.snippets)
+                        // Whoever is looking at the page about this access sees it change.
+                        if Mac.trusted() != s.trusted && settings_open(s.prefs) && (s.prefs.page == 38 || (s.prefs.page == 37 && !s.prefs.editing)) { deliver(53, 0) }
+                        s.trusted = Mac.trusted()
+                        if s.visible && s.mode == 2 { update(mut s, true) }
+                        if changed && !s.picker.rows.is_empty() { refresh_menu(mut s) }
+                    }
+                    15 => {
+                        clear_history(mut s.history)
+                        s.clips.clear()
+                        if s.visible && s.mode == 1 { update(mut s, false) }
+                    }
+                    18 => {
+                        s.awaiting_enter = false
+                        run_action(mut s, "Reveal in Finder")
+                    }
+                    16 => pause_history(mut s.history)
+                    60 | 61 | 62 => {
+                        if s.visible && s.mode + 60 != event { show(mut s, event - 60) }
+                    }
+                    HELD => show_hints(mut s.front, s.value)
+                    63 | 64 => {
+                        s.command = s.visible && event == 63
+                        if s.visible { draw(mut s) }
+                    }
+                    84 | 85 | 86 | 90 | 91 | 92 | 93 | 94 | 95 | 110 | 111 | 112 | 113 | 114 | 115 => picker_event(mut s, event)
+                    65 | 66 => wheel(mut s, event == 66)
+                    71 => { if s.visible { draw(mut s) } }
+                    _ => {
+                        if event >= 200 && event < 200 + window_actions().len() {
+                            if !Mac.trusted() { preferences_event(mut s, 38, "$home/Library/Application Support/Flame") }
+                            else {
+                                let moved = arrange_window(mut s.windows, event - 200, s.visible)
+                                note(room, s)
+                                if s.visible && moved { hide(mut s) }
+                            }
+                        } else if event >= 100 && event < 108 {
+                            let target = s.offset + event - 100
+                            if target < s.rows.len() { s.cursor = target; choose(mut s) }
+                        }
+                    }
+                }
+            }
+        }
+        0
+    }
+}

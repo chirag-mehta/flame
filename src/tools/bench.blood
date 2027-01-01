@@ -1,0 +1,64 @@
+namespace flame
+
+// flame bench measures searching, and flame bench ui measures the launcher itself.
+
+priv fn benchmark() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let catalog = Catalog {}
+    for i in 0..5000 {
+        let name = "project-$i-assets"
+        for j in 0..name.len() { catalog.names.push(name.byte(j)) }
+        catalog.ends.push(catalog.names.len())
+        catalog.uses.push(i % 9)
+    }
+    let top = Vec.filled<u64>(8, 0)
+    let times: Vec<u64> = []
+    let hits: u64 = 0
+    let queries: Vec<str> = ["as", "assets", "pro", "nomatch", "pjt"]
+    for i in 0..505 {
+        let begin = std.perf.now_ns()
+        hits += rank(catalog.names, catalog.ends, catalog.uses, 0, queries[i % 5], catalog.paths, "", mut top.items.slice_mut(0, 8))
+        let elapsed = std.perf.now_ns() - begin
+        if i >= 5 { times.push(elapsed) }
+    }
+    times.sort()
+    std.sys.Stdio.write_out("500 rankings of 5000 synthetic names, 5 warmups, ${hits} total hits. Median ${times[249] / 1000} us, p95 ${times[474] / 1000} us.\n")?
+}
+
+priv fn report(name: str, mut times: Vec<u64>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    times.sort()
+    let n = times.len()
+    std.sys.Stdio.write_out("$name ($n) median ${times[(n - 1) / 2] / 1000} us, p95 ${times[(n * 95 - 1) / 100] / 1000} us.\n")?
+}
+
+priv fn flush(mut s: State) needs { Mac } {
+    show_now(s.front)
+    fresh_pool(mut s)
+}
+
+priv fn bench_panel() needs { Mac, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let _room = make_room()
+    let s = State { visible: true, home: std.sys.Env.var("HOME") ?? "" }
+    start_hidden(mut s)
+    if !index_ready(mut s) { std.sys.Stdio.eprintln("Catalog unavailable"); return }
+    std.sys.Stdio.write_out("${s.catalog.paths.len()} entries. AppKit offscreen, 10 warmups.\n")?
+    let queries: Vec<str> = ["c", "cha", "chat", "a", "ass", "assets", "assets football", ".sql", "displays", "saf"]
+    let edits: Vec<u64> = []
+    let arrows: Vec<u64> = []
+    for i in 0..110 {
+        let q = queries[i % queries.len()]
+        let start = std.perf.now_ns()
+        fill_field(s.front, q)
+        edit(mut s)
+        flush(mut s)
+        if i >= 10 { edits.push(std.perf.now_ns() - start) }
+        if s.rows.len() > 1 {
+            let tick = std.perf.now_ns()
+            s.cursor = 1
+            draw(mut s)
+            flush(mut s)
+            if i >= 10 { arrows.push(std.perf.now_ns() - tick) }
+        }
+    }
+    report("Input to local panel update", mut edits)?
+    if !arrows.is_empty() { report("Selection update", mut arrows)? }
+}

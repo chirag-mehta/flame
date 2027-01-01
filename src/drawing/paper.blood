@@ -1,0 +1,127 @@
+namespace flame
+
+// Draws the launcher. Each time something changes, the whole page is drawn again. Paper keeps the views it made and only
+// changes what is different.
+
+@derive(Copy)
+struct Paper { // Not private, because only then can other files use its methods.
+    surface: Thing
+    views: Thing // By kind and place.
+    spare: Thing // The names of those that haven't come back yet.
+    icons: Thing
+    logo: Thing
+}
+
+// All of it lasts as long as Flame does.
+pub fn Paper.on(surface: Thing) -> Paper needs { Mac } {
+    let icons = Mac.new(Mac.caches())
+    Mac.set_cache_count(icons, 256)
+    Paper { surface: Mac.keep(surface), views: Mac.new(Mac.growing_groups()), spare: Mac.new(Mac.growing_sets()), icons: icons, logo: Mac.keep(mark()) }
+}
+
+pub fn Paper.begin(p: Paper) needs { Mac } { Mac.add_all(p.spare, Mac.names(p.views)) }
+
+pub fn Paper.finish(p: Paper) needs { Mac } {
+    let old = Mac.all_in(p.spare)
+    for i in 0..Mac.size(old) {
+        if Mac.entry(p.views, Mac.item(old, i)) is .Some(view) { Mac.remove_view(view) }
+    }
+    Mac.remove_entries(p.views, old)
+    Mac.empty_out(p.spare)
+}
+
+priv fn area(x: u64, y: u64, width: u64, height: u64) -> Rect { Rect { x: x.to_f64(), y: y.to_f64(), w: width.to_f64(), h: height.to_f64() } }
+
+// What was made last is in front, except for what belongs behind everything else.
+pub fn Paper.view(p: Paper, class: Thing, name: str, place: Rect, behind: bool = false) -> Thing needs { Mac } {
+    let key = ns(name)
+    let view = Mac.entry(p.views, key) ?? {
+        let made = Mac.lend(Mac.framed(Mac.alloc(class), place))
+        Mac.set_entry(p.views, made, key)
+        Mac.add_view_at(p.surface, made, if behind { -1 } else { 1 }, .None)
+        made
+    }
+    Mac.take_out(p.spare, key)
+    if !same_place(Mac.place_on_screen(view), place) { Mac.set_view_place(view, place) }
+    view
+}
+
+priv fn shows(view: Thing, name: std.ffi.CStr, value: Thing) -> bool needs { Mac } {
+    if Mac.attached(view, Mac.selector(name)) is .Some(now) { Mac.same(now, value) } else { false }
+}
+
+// Forgets what it showed, so that nothing old flashes up when the launcher opens again.
+pub fn Paper.forget(p: Paper) needs { Mac } {
+    let all = Mac.values(p.views)
+    for i in 0..Mac.size(all) {
+        let view = Mac.item(all, i)
+        if Mac.layer(view) is .Some(layer) { Mac.end_motions(layer) }
+        if Mac.is_a(view, caption_class()) { pin(view, c"text", .None) }
+        if Mac.is_a(view, hint_class()) { pin(view, c"word", .None) }
+        if Mac.is_a(view, picture_class()) { Mac.set_image(view, .None) }
+        if Mac.is_a(view, Mac.buttons()) {
+            Mac.set_tip(view, .None)
+            Mac.set_help(view, .None)
+            Mac.set_label(view, .None)
+        }
+    }
+}
+
+priv fn fraction(value: f64) -> Thing needs { Mac } { Mac.a_fraction(Mac.numbers(), value) }
+
+// Returns how wide it is. It ends at the anchor, unless its style says that it starts there or is centred on it.
+pub fn Paper.hint(p: Paper, tag: u64, word: str, cap: str, anchor: u64, y: u64, style: str) -> u64 needs { Mac } {
+    let lead = if word.is_empty() { 0.0 } else { std.f64.min(320.0, Mac.extent(inked(word, style, 13.0)).x.ceil() + 1.0) }
+    let tail = cap_width(cap)
+    let width = lead + tail + (if lead > 0.0 && tail > 0.0 { 7.0 } else { 0.0 })
+    let at = anchor.to_f64()
+    let x = if style.contains("left") { at } else if style.contains("center") { (at - width / 2.0).round() } else { at - width }
+    // Several rows can show ⌘.
+    let name = if word.is_empty() { "hint $cap${x.to_i64()},$y" } else { "hint $word" }
+    let view = p.view(hint_class(), name, Rect { x: x, y: y.to_f64(), w: width, h: 22.0 })
+    Mac.set_tag(view, tag.to_i64())
+    if shows(view, c"word", ns(word)) && shows(view, c"cap", ns(cap)) && shows(view, c"style", ns(style)) { return width.to_u64() }
+    Mac.set_title(view, ns(""))
+    Mac.set_bordered(view, false)
+    Mac.set_shy(view, true)
+    Mac.set_target(view, ear())
+    Mac.set_action(view, Mac.selector(c"action:"))
+    pin(view, c"word", .Some(ns(word)))
+    pin(view, c"cap", .Some(ns(cap)))
+    pin(view, c"style", .Some(ns(style)))
+    Mac.set_heard(view, tag > 0)
+    Mac.set_spoken(view, ns(if word.is_empty() { cap } else { word }))
+    Mac.set_help(view, .Some(ns(cap)))
+    Mac.redraw(view, true)
+    width.to_u64()
+}
+
+pub fn Paper.button(p: Paper, tag: u64, name: str, x: u64, y: u64, width: u64, height: u64, chosen: bool) needs { Mac } {
+    p.press(tag, name, name, x, y, width, height, chosen)
+}
+
+// Nothing of it shows. It takes the clicks for whatever is drawn at its place, and VoiceOver finds it.
+pub fn Paper.press(p: Paper, tag: u64, name: str, help: str, x: u64, y: u64, width: u64, height: u64, chosen: bool) needs { Mac } {
+    let view = p.view(Mac.buttons(), "button $x,$y", area(x, y, width, height), true)
+    if !Mac.is_clear(view) {
+        Mac.set_title(view, ns(""))
+        Mac.set_bordered(view, false)
+        Mac.set_clear(view, true)
+        Mac.set_shy(view, true)
+        Mac.set_target(view, ear())
+        Mac.set_action(view, Mac.selector(c"action:"))
+    }
+    let tip: Option<Thing> = if help.is_empty() { .None } else { .Some(ns(help)) }
+    Mac.set_tag(view, tag.to_i64())
+    Mac.set_spoken(view, ns(name))
+    Mac.set_help(view, tip)
+    Mac.set_chosen(view, chosen)
+    if said(Mac.tip_of(view)) != help { Mac.set_tip(view, tip) }
+}
+
+// VoiceOver says this.
+priv fn speak(window: Thing, text: str) needs { Mac } {
+    if text.is_empty() || !Mac.has_voice(Mac.workspace(Mac.workspaces())) { return }
+    Mac.tell_voice(window, constant(c"NSAccessibilityAnnouncementRequestedNotification"),
+        pairs([(constant(c"NSAccessibilityAnnouncementKey"), ns(text)), (constant(c"NSAccessibilityPriorityKey"), Mac.a_number(Mac.numbers(), 90))]))
+}

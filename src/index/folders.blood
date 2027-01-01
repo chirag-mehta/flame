@@ -1,0 +1,97 @@
+namespace flame
+
+// Your search folders: adding one, and reading what is in them.
+
+priv struct FolderJob { home: str, picked: Option<Vec<str>> }
+priv struct FoldersFound { places: Vec<Place>, chosen: Set<str>, missing: str, limited: bool }
+
+priv fn read_folders(mut x: Index, home: str) needs { Mac } {
+    if x.scanning { x.again = true; return }
+    x.scanning = true
+    let picked: Option<Vec<str>> = if x.whole { .None } else { .Some(picked_folders()) }
+    x.whole = false
+    Mac.start_work(Mac.queue(17, 0), std.hot.box_new_shared(FolderJob { home: home.clone(), picked: picked }), Mac.folder_scanner())
+}
+
+priv fn picked_folders() -> Vec<str> needs { Mac } {
+    let saved = Mac.saved_words(Mac.standard(Mac.defaults()), ns("pickedSearchFolders")) ?? return []
+    [said(.Some(Mac.item(saved, i))) for i in 0..Mac.size(saved)]
+}
+
+// macOS gives a callback nothing, so this one brings its own way to files.
+@c_fn("flame_scan_folders")
+pub fn on_scan_folders(box: u64) { provide { std.sys.SystemFs, Mac } { scan_for(box) } }
+
+priv fn scan_for(box: u64) needs { Mac, std.sys.Fs } {
+    let job = std.hot.box_into_inner<FolderJob>(box)
+    let report = scan_folders(job.home, job.picked)
+    let chosen: Set<str> = Set.new()
+    for path in report.paths { let _new = chosen.insert(path.clone()) }
+    let places = placed_at(report.paths)
+    places.append_move(placed_at(report.discovered))
+    let missing = if report.unavailable.is_empty() { "" } else { report.unavailable[0].clone() }
+    deliver(FOLDERS_READ, std.hot.box_new_shared(FoldersFound { places: places, chosen: chosen, missing: missing, limited: report.limited }))
+}
+
+priv fn take_folders(mut s: State, move found: FoldersFound) needs { Mac } {
+    s.index.scanning = false
+    s.index.missing = found.missing
+    s.index.notice = if !s.index.missing.is_empty() { "Check access to ${std.path.file_name_in(.Posix, s.index.missing) ?? ""}" } else if found.limited { "Folder scan limit reached" } else { "" }
+    if bar_menu() is .Some(menu) && Mac.item_tagged(menu, 30) is .Some(item) {
+        Mac.set_hidden(item, s.index.notice.is_empty())
+        Mac.set_title(item, ns(if s.index.notice.is_empty() { "Search folders" } else { s.index.notice }))
+        Mac.set_tip(item, if s.index.missing.is_empty() { .None } else { .Some(ns(s.index.missing)) })
+    }
+    s.index.chosen = found.chosen
+    s.index.folders = found.places
+    if s.index.again { s.index.again = false; read_folders(mut s.index, s.home) }
+}
+
+// Asks you for a folder. True if there is a new one to search.
+priv fn add_folder(mut s: State) -> bool needs { Mac, std.sys.Fs } {
+    Mac.come_forward(the_app(), true)
+    let picker = Mac.open_panel(Mac.open_panels())
+    Mac.set_folders(picker, true)
+    Mac.set_files(picker, false)
+    Mac.set_prompt(picker, ns("Add to Flame"))
+    Mac.set_note(picker, ns("Search this folder and the names of files inside it."))
+    if !s.index.missing.is_empty() { Mac.set_folder(picker, Mac.file_link(Mac.links(), ns(std.path.parent(s.index.missing) ?? "/"))) }
+    if Mac.run_panel(picker) != 1 { return false }
+    let folder = said(Mac.link_path(Mac.picked_link(picker) ?? return false))
+    if folder.is_empty() || folder == "/" || folder.contains("\n") || folder.contains("\r") { Mac.beep(); return false }
+    save_folder(s.home, folder) catch {
+        std.sys.IoError { .. } => { trouble("Flame couldn’t save that folder."); return false }
+        std.Malformed { .. } => { trouble("Flame couldn’t read its list of folders."); return false }
+    }
+    if guarded(s.home, "$folder/") {
+        let picked = picked_folders()
+        if !picked.contains(folder) {
+            picked.push(folder)
+            Mac.save_setting(Mac.standard(Mac.defaults()), list([ns(path) for path in picked]), ns("pickedSearchFolders"))
+        }
+    }
+    read_folders(mut s.index, s.home)
+    true
+}
+
+priv fn save_folder(home: str, folder: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let dir = "$home/Library/Application Support/Flame"
+    let file = "$dir/roots.txt"
+    std.sys.Fs.make_dir_all(dir)?
+    let old = if std.sys.Fs.exists(file)? { std.sys.Fs.read_text(file)? } else { "" }
+    if old.lines().contains(folder) { return }
+    let gap = if old.is_empty() || old.ends_with("\n") { "" } else { "\n" }
+    std.sys.Fs.write_atomic(file, "$old$gap$folder\n")?
+}
+
+test "a folder is saved once, on a line of its own" {
+    provide { std.sys.MemFs } {
+        save_folder("/me", "/me/one")?
+        save_folder("/me", "/me/two")?
+        save_folder("/me", "/me/one")?
+        assert std.sys.Fs.read_text("/me/Library/Application Support/Flame/roots.txt")? == "/me/one\n/me/two\n"
+        std.sys.write_text("/me/Library/Application Support/Flame/roots.txt", "/me/one")?
+        save_folder("/me", "/me/two")?
+        assert saved_folders("/me").len() == 2
+    }
+}

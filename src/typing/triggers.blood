@@ -1,0 +1,75 @@
+namespace flame
+
+// When what you typed ends in a snippet's trigger.
+
+priv fn word(c: u8) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 || c == 45
+}
+
+pub fn valid_trigger(key: [u8]) -> bool {
+    if key.len() < 2 || key.len() > 48 || key[0] != 58 { return false }
+    for i in 1..key.len() {
+        if !word(key[i]) { return false }
+    }
+    true
+}
+
+// Rich editors put invisible characters around text. Treat those, wide spaces and curly punctuation as gaps.
+priv fn gap(text: [u8], end: u64) -> bool {
+    let last = text[end - 1]
+    if end >= 2 && text[end - 2] == 194 && last == 160 { return true }
+    if end < 3 { return false }
+    let first = text[end - 3]
+    let middle = text[end - 2]
+    ((first == 226 || first == 227) && middle == 128) || (first == 239 && middle == 187 && last == 191) || (first == 239 && middle == 191 && last == 188)
+}
+
+// A trigger only counts at the start or after a gap, so "http://" and "10:30" are left alone.
+priv fn fresh(text: [u8], offset: u64) -> bool {
+    if offset == 0 { return true }
+    let before = text[offset - 1]
+    if word(before) || before == 58 || before == 47 { return false }
+    before < 128 || gap(text, offset)
+}
+
+pub fn matches(prefix: [u8], key: [u8]) -> bool {
+    if !valid_trigger(key) || prefix.len() < key.len() { return false }
+    let offset = prefix.len() - key.len()
+    if !fresh(prefix, offset) { return false }
+    for i in 0..key.len() {
+        if prefix[offset + i] != key[i] { return false }
+    }
+    true
+}
+
+test "only expand complete standalone triggers" {
+    assert matches("Hello :linkedin", ":linkedin")
+    assert matches(":hi", ":hi")
+    assert !matches("https://site:hi", ":hi")
+    assert !matches("::hi", ":hi")
+    assert !matches(":hi there", ":hi")
+    assert !valid_trigger(":")
+    assert !valid_trigger(":a b")
+}
+
+priv fn follow_trigger(mut s: State) {
+    if s.mode == 0 && s.raw.starts_with(":") {
+        s.trigger_search = true
+        s.mode = 2
+    } else if s.trigger_search && !s.raw.starts_with(":") {
+        s.trigger_search = false
+        s.mode = 0
+    }
+}
+
+test "a colon opens snippets locally until removed" {
+    let s = State { catalog: Catalog {}, raw: ":link" }
+    follow_trigger(mut s)
+    assert s.mode == 2 && !can_google(s)
+    s.raw = ""
+    follow_trigger(mut s)
+    assert s.mode == 0
+    s.mode = 2
+    follow_trigger(mut s)
+    assert s.mode == 2
+}

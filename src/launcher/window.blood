@@ -1,0 +1,198 @@
+namespace flame
+
+// The launcher's window and its text field. They are made once and last as long as Flame does.
+
+// These last as long as Flame does.
+@derive(Copy)
+priv struct Face { window: Thing, field: Thing, paper: Paper }
+
+@derive(Copy)
+priv struct Drawer { view: Thing, filter: Thing, paper: Paper } // The actions, over the launcher.
+
+priv struct Front {
+    face: Option<Face> = .None
+    drawer: Option<Drawer> = .None
+    typing_at: Span = Span { start: 0, size: 0 } // Where the caret was before the actions opened.
+    asked: Option<str> = .None // What `flame search` wants looked for.
+    prompt: str = ""
+    size: u64 = 0 // Of the letters in the field, and how tall that makes a line.
+    line: f64 = 0.0
+    file: Option<Thing> = .None // The preview of a file.
+    file_drawn: bool = false
+    clip: Option<Thing> = .None // The text or image of a clip or a snippet, and which one it is.
+    clip_name: str = ""
+    clip_drawn: bool = false
+    announced: str = "" // What VoiceOver heard last.
+    held: bool = false // Command is down.
+    hints: bool = false // For long enough to show the shortcuts.
+    press: u64 = 0
+    travel: f64 = 0.0 // How far the wheel has turned since the list last moved.
+}
+
+priv fn face_class() -> Thing needs { Mac } {
+    own_class(c"FlameLauncher", c"NSPanel", [(Mac.selector(c"canBecomeKeyWindow"), Mac.yes().raw(), c"B@:"), (Mac.selector(c"resignKeyWindow"), Mac.leaver().raw(), c"v@:")])
+}
+
+// You clicked somewhere else.
+@c_fn("flame_left")
+pub fn on_left(me: Thing, name: u64) needs { Mac } {
+    Mac.leave_up(me, face_class())
+    if Mac.is_showing(me) { deliver(4, 0) }
+}
+
+// The field's own tag is the event that says it changed.
+@c_fn("flame_typed")
+pub fn on_typed(me: Thing, name: u64, note: Thing) needs { Mac } { if Mac.about_whom(note) is .Some(field) { deliver(Mac.tag(field).to_u64(), 0) } }
+
+priv fn make_face() -> Face needs { Mac } {
+    let whole = area(0, 0, 720, 508)
+    let window = Mac.panel_at(Mac.alloc(face_class()), whole, 128, 2, false) // Without a frame, and without bringing Flame's other windows along.
+    Mac.set_title(window, ns("Flame"))
+    Mac.set_solid(window, false)
+    Mac.set_back(window, Mac.clear(Mac.colours()))
+    Mac.set_shadow(window, true)
+    Mac.set_motion(window, 2) // None of its own.
+    Mac.set_hides(window, false)
+    Mac.set_level(window, 3) // Over other windows.
+    Mac.set_spaces(window, 1 | 256) // On every space, and over full screen apps.
+    Mac.set_look(window, Mac.look_named(Mac.looks(), constant(c"NSAppearanceNameDarkAqua")))
+    let body = new_canvas(whole)
+    Mac.set_layered(body, true)
+    if Mac.layer(body) is .Some(layer) {
+        Mac.set_fill(layer, .Some(Mac.core_colour(coal())))
+        Mac.set_corner(layer, 20.0)
+        Mac.set_curve(layer, constant(c"kCACornerCurveContinuous"))
+        Mac.set_clipping(layer, true)
+        Mac.set_border(layer, 1.0)
+        Mac.set_border_colour(layer, Mac.core_colour(thin(cream(), 0.16)))
+    }
+    Mac.set_content(window, body)
+    let surface = new_canvas(whole)
+    Mac.set_layered(surface, true)
+    Mac.add_view(body, surface)
+    let field = bare_field(5)
+    Mac.set_view_place(field, area(68, 24, 466, 32))
+    if Mac.cell(field) is .Some(cell) {
+        Mac.set_wraps(cell, false)
+        Mac.set_scrollable(cell, true)
+    }
+    Mac.add_view(body, field)
+    Face { window: window, field: field, paper: Paper.on(surface) }
+}
+
+priv fn bare_field(changed: i64) -> Thing needs { Mac } {
+    let field = Mac.new(Mac.fields())
+    Mac.fill_behind(field, false)
+    Mac.set_bordered(field, false)
+    Mac.set_ring(field, 1) // None.
+    Mac.set_ink(field, cream())
+    Mac.set_one_line(field, true)
+    Mac.set_tag(field, changed)
+    Mac.set_delegate(field, .Some(ear()))
+    field
+}
+
+priv fn prompt_text(text: str, letters: Thing, colour: Thing) -> Thing needs { Mac } {
+    let look = pairs([(constant(c"NSFontAttributeName"), letters), (constant(c"NSForegroundColorAttributeName"), colour)])
+    Mac.lend(Mac.written(Mac.alloc(Mac.writings()), ns(text), look))
+}
+
+// A path is longer than a search, so it gets smaller letters.
+priv fn draw_field(mut f: Front, prompt: str, size: u64) needs { Mac } {
+    let field = (f.face ?? return).field
+    if f.size != size {
+        Mac.set_font(field, font(size.to_f64(), MEDIUM))
+        f.line = Mac.cell_size(Mac.cell(field) ?? return).y.ceil()
+        f.size = size
+        f.prompt = ""
+    }
+    if f.prompt != prompt {
+        f.prompt = prompt.clone()
+        Mac.set_prompt_text(field, prompt_text(prompt, font(size.to_f64(), MEDIUM), cinder()))
+        Mac.set_spoken(field, ns(prompt))
+    }
+    let place = Rect { x: 68.0, y: 16.0 + ((48.0 - f.line) / 2.0).floor(), w: 466.0, h: f.line }
+    if !same_place(Mac.place_on_screen(field), place) { Mac.set_view_place(field, place) }
+}
+
+// The app you came from. Text goes back to it, and its window is the one that moves.
+priv fn app_behind() -> Option<Thing> needs { Mac } { Mac.attached(ear(), Mac.selector(c"behind")) }
+
+priv fn set_app_behind(app: Option<Thing>) needs { Mac } { pin(ear(), c"behind", app) }
+
+priv fn screen_with(point: Point) -> Option<Thing> needs { Mac } {
+    let all = Mac.screens(Mac.screen_class())
+    for i in 0..Mac.size(all) {
+        let screen = Mac.item(all, i)
+        let place = Mac.screen_frame(screen)
+        if point.x >= place.x && point.x < place.x + place.w && point.y >= place.y && point.y < place.y + place.h { return .Some(screen) }
+    }
+    Mac.main_screen(Mac.screen_class())
+}
+
+// Puts the caret in a field.
+priv fn type_into(window: Thing, field: Thing, at: Span) needs { Mac } {
+    let _ = Mac.focus_on(window, .Some(field))
+    let editor = Mac.editor_of(field) ?? return
+    Mac.set_caret(editor, caret_red())
+    Mac.select(editor, at)
+}
+
+priv fn end_of(field: Thing) -> Span needs { Mac } { Span { start: Mac.length(Mac.words_in(field)), size: 0 } }
+
+priv fn open_face(mut f: Front) needs { Mac } {
+    let face = f.face ?? return
+    let showing = Mac.is_showing(face.window)
+    if !showing {
+        set_app_behind(Mac.front_app(Mac.workspace(Mac.workspaces())))
+        if screen_with(Mac.pointer(Mac.event_class())) is .Some(screen) {
+            let space = Mac.screen_space(screen)
+            let size = Mac.place_on_screen(face.window)
+            Mac.set_corner_place(face.window, Point { x: (space.x + space.w / 2.0 - size.w / 2.0).round(), y: (space.y + (space.h - size.h) * 0.64).round() })
+        }
+        forget_command(mut f)
+    }
+    let asked = std.mem.take(mut f.asked)
+    if asked is .Some(_) || !showing { Mac.set_words(face.field, ns(asked ?? "")) }
+    Mac.make_key(face.window, .None)
+    type_into(face.window, face.field, end_of(face.field))
+}
+
+priv fn close_face(mut f: Front) needs { Mac } {
+    let face = f.face ?? return
+    Mac.take_down(face.window, .None)
+    Mac.set_words(face.field, ns(""))
+    close_file(mut f)
+    close_beside(mut f)
+    f.announced = ""
+    Mac.set_hidden(face.paper.surface, true)
+    face.paper.forget()
+    forget_command(mut f)
+    if !Mac.is_active(the_app()) { return }
+    if app_behind() is .Some(app) { if !Mac.has_quit(app) { let _ = Mac.activate(app, 0) } }
+}
+
+// Types for you.
+priv fn fill_field(f: Front, text: str) needs { Mac } {
+    let field = (f.face ?? return).field
+    Mac.set_words(field, ns(text))
+    let editor = Mac.editor_of(field) ?? return
+    Mac.set_text(editor, ns(text))
+    Mac.select(editor, end_of(field))
+    Mac.scroll_to_range(editor, end_of(field))
+}
+
+// Without the blanks around it, unless it is too long to search for.
+priv fn typed_words(f: Front) -> Option<Thing> needs { Mac } {
+    let words = Mac.words_in((f.face ?? return .None).field)
+    if said(.Some(words)).len() > most_typed { return .None }
+    .Some(Mac.trimmed(words, Mac.blanks(Mac.letter_sets())))
+}
+
+// Only what you see counts for `flame bench ui`, so it waits until everything is on screen.
+priv fn show_now(f: Front) needs { Mac } {
+    let body = Mac.content((f.face ?? return).window) ?? return
+    Mac.lay_out(body)
+    Mac.draw_now(body)
+    Mac.flush(Mac.screen_updates())
+}

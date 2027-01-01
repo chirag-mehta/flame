@@ -1,0 +1,105 @@
+namespace flame
+
+priv struct Clock {
+    minutes: u64
+    half: bool // Written with am or pm.
+    bare: bool = false // Only a number, like the 9 in "9 est to ist".
+    rest: str
+}
+
+// Reads 3pm, 3:30 pm or 15:00 from the start, and leaves the rest.
+priv fn clock(text: str) -> Option<Clock> {
+    if text.starts_with("noon") { return .Some(Clock { minutes: 720, half: true, rest: text[4..].trim().clone() }) }
+    if text.starts_with("midnight") { return .Some(Clock { minutes: 0, half: true, rest: text[8..].trim().clone() }) }
+    let end: u64 = 0
+    while end < text.len() && (digit(text.byte(end)) || text.byte(end) == 58) { end += 1 }
+    let typed = text[..end].clone()
+    let parts = typed.split(":")
+    if parts.len() > 2 || !all_digits(parts[0]) || parts[0].len() > 2 { return .None }
+    if parts.len() == 2 && (!all_digits(parts[1]) || parts[1].len() != 2) { return .None }
+    let hour = std.num.parse_u64(parts[0]) ?? return .None
+    let minute = if parts.len() == 2 { std.num.parse_u64(parts[1]) ?? return .None } else { 0 }
+    let rest = text[end..].trim().clone()
+    let after = rest.starts_with("pm")
+    let half = after || rest.starts_with("am")
+    if half {
+        rest = rest[2..].clone()
+        if (!rest.is_empty() && !rest.starts_with(" ")) || hour == 0 || hour > 12 { return .None }
+        hour = hour % 12 + (if after { 12 } else { 0 })
+    }
+    if hour > 23 || minute > 59 { return .None }
+    .Some(Clock { minutes: hour * 60 + minute, half: half, bare: !half && parts.len() == 1, rest: rest.trim().clone() })
+}
+
+priv fn told(minutes: u64, half: bool) -> str {
+    let hour = minutes / 60
+    let past = if minutes % 60 < 10 { "0${minutes % 60}" } else { "${minutes % 60}" }
+    if half { return "${if hour % 12 == 0 { 12 } else { hour % 12 }}:$past ${if hour < 12 { "AM" } else { "PM" }}" }
+    if hour < 10 { "0$hour:$past" } else { "$hour:$past" }
+}
+
+priv fn placed(time: str, zone: Zone) -> str {
+    if zone.id.is_empty() { "$time here" } else if zone.code { "$time ${zone.name}" } else { "$time in ${zone.name}" }
+}
+
+priv fn elsewhere(query: str) -> Option<ResultRow> needs { Mac, std.sys.Fs } {
+    if query.len() > 60 { return .None }
+    for lead in ["time in ", "now in ", "current time in ", "what time is it in "] {
+        if query.starts_with(lead) { return time_now(zone(query[lead.len()..].trim()) ?? return .None) }
+    }
+    if query.ends_with(" time") { return time_now(zone(query[..query.len() - 5].trim()) ?? return .None) }
+    let at = clock(query) ?? return .None
+    let phrase = " ${at.rest.replace("→", " to ").replace("->", " to ")}"
+    for word in [" to", " in", " t", " i"] { // Where to is still being typed.
+        if phrase.ends_with(word) { phrase = phrase[..phrase.len() - word.len()].clone(); break }
+    }
+    let halves = if phrase.contains(" in ") { phrase.split(" in ") } else { phrase.split(" to ") }
+    if halves.len() > 2 || (halves.len() == 1 && phrase.trim().is_empty()) { return .None }
+    if halves.len() == 1 && at.bare { return .None } // 7z is an app and 1 London could be an address.
+    let start = halves[0].trim()
+    let from = if start.is_empty() { Zone {} } else { zone(start) ?? return .None }
+    let to = if halves.len() == 2 { zone(halves[1].trim()) ?? return .None } else { Zone {} }
+    // Today at that time over there, because the clocks may have changed in one place and not in the other.
+    let now = Mac.now(0)
+    let source = zone_file(from.id)
+    let west = shift_at(source, now) ?? return .None
+    let today = (now / 60 + west) / 1440 * 1440
+    let minutes = at.minutes.to_i64()
+    let moment = today + minutes - (shift_at(source, (today + minutes - west) * 60) ?? west)
+    let there = moment + (shift_at(zone_file(to.id), moment * 60) ?? return .None)
+    let clock_there = told((there % 1440).to_u64(), at.half)
+    let title = placed(clock_there, to)
+    let day = if there / 1440 > today / 1440 { ", the next day" } else if there / 1440 < today / 1440 { ", the day before" } else { "" }
+    // The city says which PST or IST was meant.
+    let steps = from.id.split("/")
+    let origin = Zone { id: from.id.clone(), name: steps[steps.len() - 1].replace("_", " ") }
+    .Some(ResultRow { kind: "Time", title: "$title$day", value: if to.id.is_empty() { clock_there } else { title.clone() }, note: placed(told(at.minutes, at.half), origin) })
+}
+
+priv fn time_now(there: Zone) -> Option<ResultRow> needs { Mac, std.sys.Fs } {
+    let now = Mac.now(0)
+    let away = shift_at(zone_file(there.id), now) ?? return .None
+    let home = shift_at(zone_file(""), now) ?? return .None
+    let text = placed(told(((now / 60 + away) % 1440).to_u64(), !clock24()), there)
+    let ahead = (now / 60 + away) / 1440 - (now / 60 + home) / 1440
+    let day = if ahead > 0 { ", tomorrow" } else if ahead < 0 { ", yesterday" } else { "" }
+    .Some(ResultRow { kind: "Time", title: "$text$day", value: text.clone(), note: apart(away, home) })
+}
+
+priv fn apart(away: i64, home: i64) -> str {
+    if away == home { return "Same time as you" }
+    let gap = (away - home).abs()
+    let hours = if gap / 60 == 1 { "1 hour" } else { "${gap / 60} hours" }
+    let length = if gap % 60 == 0 { hours } else if gap < 60 { "$gap minutes" } else { "$hours ${gap % 60} minutes" }
+    "$length ${if away > home { "ahead of" } else { "behind" }} you"
+}
+
+test "a time is read from the front of what you type" {
+    for pair in ["3pm pst|900 pst", "3 pm pst in est|900 pst in est", "12am|0 ", "12:30 pm in tokyo|750 in tokyo", "15:45 utc|945 utc", "noon est|720 est", "9 est to ist|540 est to ist"] {
+        let parts = pair.split("|")
+        let at = clock(parts[0]) ?? Clock { minutes: 9999, half: false, rest: "" }
+        assert "${at.minutes} ${at.rest}" == parts[1]
+    }
+    for text in ["13pm", "3:5pm", "25:00", "3pmx", "1:2:3", "2026", "pst"] { assert clock(text).is_none() }
+    assert told(0, true) == "12:00 AM" && told(750, true) == "12:30 PM" && told(545, false) == "09:05"
+}

@@ -1,0 +1,69 @@
+namespace flame
+
+// Words on paper.
+
+// Text on one line. It lets the pointer through, and VoiceOver reads it.
+priv fn caption_class() -> Thing needs { Mac } {
+    own_class(c"FlameCaption", c"NSView", [(Mac.selector(c"isFlipped"), Mac.yes().raw(), c"B@:"), (Mac.selector(c"hitTest:"), Mac.untouched().raw(), FINDS)
+        (Mac.selector(c"drawRect:"), Mac.caption_drawer().raw(), DRAWS), (Mac.selector(c"isAccessibilityElement"), Mac.caption_heard().raw(), c"B@:")
+        (Mac.selector(c"accessibilityRole"), Mac.caption_role().raw(), c"@@:"), (Mac.selector(c"accessibilityValue"), Mac.caption_words().raw(), c"@@:")])
+}
+
+@c_fn("flame_caption_heard")
+pub fn on_caption_heard(me: Thing, name: u64) -> bool needs { Mac } { !pinned(me, c"style").contains("dim") }
+
+@c_fn("flame_caption_role")
+pub fn on_caption_role(me: Thing, name: u64) -> Option<Thing> needs { Mac } { .Some(constant(c"NSAccessibilityStaticTextRole")) }
+
+@c_fn("flame_caption_words")
+pub fn on_caption_words(me: Thing, name: u64) -> Option<Thing> needs { Mac } {
+    let text = pinned(me, c"text")
+    .Some(ns(if pinned(me, c"style").contains("trail") { text.replace("/", "") } else { text }))
+}
+
+// Apple draws these emoji in one dark grey, for light backgrounds. On Flame's they would vanish.
+priv const GREY_EMOJI: str = "➕ ➖ ➗ 🟰 ✖️ ✔️ ➰ ➿ 〰️ ©️ ®️ ™️ 🔙 🔚 🔛 🔜 🔝 💱 💲 🐾 👣"
+
+@c_fn("flame_draw_caption")
+pub fn on_draw_caption(me: Thing, name: u64, move dirty: Rect) needs { Mac } {
+    let text = pinned(me, c"text")
+    let size = Mac.whole_number(Mac.attached(me, Mac.selector(c"size")) ?? return).to_f64()
+    let line = inked(text, pinned(me, c"style"), size)
+    let whole = Mac.bounds(me)
+    let grey = for emoji in GREY_EMOJI.split(" ") { if emoji == text { break true } } else { false }
+    if !grey { Mac.write_in(line, whole); return }
+    let context = Mac.core_context(Mac.context_now(Mac.contexts()) ?? return)
+    Mac.begin_layer(context, 0)
+    Mac.write_in(line, whole)
+    Mac.fill_with(cream())
+    Mac.fill_over(whole, 5) // Only where the emoji is.
+    Mac.end_layer(context)
+}
+
+// A long clip is cut before it is drawn. macOS counts its letters, so an emoji is never cut in half.
+priv fn one_line(text: str) -> Thing needs { Mac } {
+    let line = ns(text)
+    if Mac.length(line) > 400 { line = Mac.up_to(line, Mac.letter_at(line, 400).start) }
+    Mac.swapped(line, ns("\n"), ns(" "))
+}
+
+pub fn Paper.label(p: Paper, text: str, x: u64, y: u64, width: u64, size: u64, style: str) needs { Mac } {
+    let view = p.view(caption_class(), "label $x,$y", area(x, y, width, size + 7))
+    let words = one_line(text)
+    let look = ns(style)
+    let height = Mac.a_number(Mac.numbers(), size.to_i64())
+    if shows(view, c"text", words) && shows(view, c"style", look) && shows(view, c"size", height) { return }
+    pin(view, c"text", .Some(words))
+    pin(view, c"style", .Some(look))
+    pin(view, c"size", .Some(height))
+    Mac.redraw(view, true)
+    if Mac.layer(view) is .Some(layer) { Mac.end_motion_of(layer, ns("late")) }
+    if !style.contains("late") { return }
+    // Most waits are over before anyone could read this.
+    Mac.set_layered(view, true)
+    let wait = Mac.motion_of(Mac.stepped_motions(), ns("opacity"))
+    Mac.set_steps(wait, list([fraction(0.0), fraction(0.0), fraction(1.0)]))
+    Mac.set_step_times(wait, list([fraction(0.0), fraction(0.7), fraction(1.0)]))
+    Mac.set_duration(wait, 0.45)
+    Mac.move_layer(Mac.layer(view) ?? return, wait, ns("late"))
+}

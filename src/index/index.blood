@@ -1,0 +1,161 @@
+namespace flame
+
+// Everything Flame can find without asking macOS each time. Other threads read it, and the main loop takes in what they bring.
+
+priv const APPS_READ: u64 = 165
+priv const FILES_READ: u64 = 166
+priv const FOLDERS_READ: u64 = 167
+priv const SEARCH_DUE: u64 = 168
+priv const SEARCH_DONE: u64 = 169
+priv const SWITCHED: u64 = 170
+priv const READ_AGAIN: u64 = 171
+priv const MATCHES_FOUND: u64 = 11
+priv const FILES_CHANGED: u64 = 19
+priv const INDEX_CHANGED: u64 = 20
+priv const MORE_FILES: u64 = 21
+priv struct App { path: str, title: str, name: str }
+
+// The name is only the last part, as search compares it.
+priv struct Place { path: str, name: str }
+
+priv struct Index {
+    apps: Vec<App> = []
+    uses: Map<str, u64> = Map.new() // How often you opened each path, and used each emoji.
+    history: Map<str, u64> = Map.new() // What macOS counted before Flame did.
+    choices: Map<str, str> = Map.new() // What you opened last time for the same words.
+    folders: Vec<Place> = []
+    chosen: Set<str> = Set.new() // Those that are in a folder you chose.
+    files: Vec<Place> = []
+    kinds: Map<str, u64> = Map.new()
+    checked: Map<str, u64> = Map.new()
+    checked_at: u64 = 0
+    turn: u64 = 0
+    scanning: bool = false
+    again: bool = false
+    whole: bool = false // The next scan may read every folder you chose, also where macOS asks you first.
+    notice: str = ""
+    missing: str = ""
+    early: Vec<str> = [] // The apps you switched to before Flame knew which ones there are.
+    read_once: u64 = 0 // 1 once the apps have been read, and 2 more once the files have.
+}
+
+// macOS asks you before an app may read these, so Flame leaves them alone until it has to.
+priv fn guarded(home: str, path: str) -> bool {
+    path.starts_with("$home/Desktop/") || path.starts_with("$home/Documents/") || path.starts_with("$home/Downloads/")
+}
+
+priv fn worth_finding(path: str) -> bool {
+    let unwanted: Vec<str> = ["/.", "/Library/", ".app/", "/node_modules/", "/vendor/"]
+    !path.is_empty() && !path.ends_with(".app") && !unwanted.any({ part => path.contains(part) })
+}
+
+test "search leaves out hidden files, apps and what a build made" {
+    assert worth_finding("/me/work/plan.md") && worth_finding("/me/app/main.sql")
+    for path in ["", "/me/.git/config", "/me/Library/a", "/me/One.app", "/me/One.app/a", "/me/node_modules/a", "/me/vendor/a"] { assert !worth_finding(path) }
+    assert guarded("/me", "/me/Desktop/a") && !guarded("/me", "/me/Desktop") && !guarded("/me", "/me/work/Desktop/a")
+}
+
+// As macOS counts characters, so that a short name in any alphabet counts as short.
+priv fn wide_size(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b < 0x80 || b >= 0xC0 { n += if b >= 0xF0 { 2 } else { 1 } }
+    }
+    n
+}
+
+priv fn shortest_first(paths: Vec<str>) -> Vec<str> {
+    let sized = [(wide_size(path), path.clone()) for path in paths]
+    sized.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    [path.clone() for (_, path) in sized]
+}
+
+test "shorter paths come first, in any alphabet" {
+    assert wide_size("é") == 1 && wide_size("日本") == 2 && wide_size("🔥") == 2
+    assert shortest_first(["/ccc", "/日本", "/b", "/a"]) == ["/a", "/b", "/日本", "/ccc"]
+}
+
+priv fn placed_at(paths: Vec<str>) -> Vec<Place> needs { Mac } {
+    let found: Vec<Place> = []
+    for path in paths {
+        let pool = Mac.open_pool()
+        found.push(Place { path: path.clone(), name: said(.Some(fold(ns(std.path.file_name_in(.Posix, path) ?? "")))) })
+        Mac.close_pool(pool)
+    }
+    found
+}
+
+// Reads everything again. What comes back replaces what was there.
+priv fn read_all(mut x: Index, home: str) needs { Mac } {
+    x.turn += 1
+    Mac.start_work(Mac.queue(25, 0), std.hot.box_new_shared(AppJob { turn: x.turn, home: home.clone() }), Mac.app_reader())
+    read_folders(mut x, home)
+    Mac.start_work(Mac.queue(17, 0), std.hot.box_new_shared(FileJob { turn: x.turn, home: home.clone(), known: x.uses.keys() }), Mac.file_reader())
+}
+
+// 0 if it is gone, 2 for a folder and 1 for anything else. It asks macOS about the same path once a second at most.
+priv fn kind_at(mut s: State, path: str) -> u64 needs { Mac } {
+    if s.lookup.kinds.lookup(path) is .Some(kind) { return kind }
+    if s.index.kinds.lookup(path) is .Some(kind) { return kind }
+    let now = std.perf.now_ns()
+    if now > s.index.checked_at + 1000000000 { s.index.checked.clear(); s.index.checked_at = now }
+    if s.index.checked.lookup(path) is .Some(kind) { return kind }
+    let folder = false
+    let place = ns(path)
+    if !Mac.is_there(Mac.files(Mac.file_managers()), place, mut folder) { return 0 }
+    let named = (std.path.file_name_in(.Posix, path) ?? "").contains(".")
+    let kind: u64 = if folder && !(named && Mac.is_package(shared_workspace(), place)) { 2 } else { 1 }
+    s.index.checked.insert(path.clone(), kind)
+    kind
+}
+
+priv fn trouble(text: str) needs { Mac } {
+    let alert = Mac.lend(Mac.new(Mac.alerts()))
+    Mac.set_message(alert, ns(text))
+    let _answer = Mac.run_alert(alert)
+}
+
+// What the other threads found goes into the state. What is left for the main loop is to show it, if that changes anything.
+priv fn index_event(mut s: State, event: u64) -> Option<u64> needs { Mac } {
+    match event {
+        APPS_READ => {
+            let found = std.hot.box_into_inner<AppsFound>(s.value)
+            if found.turn != s.index.turn { return .None }
+            s.index.apps = found.apps
+            s.index.history = found.history
+            s.index.read_once |= 1
+            for path in std.mem.take(mut s.index.early) { count_switch(mut s.index, path) }
+            .Some(INDEX_CHANGED)
+        }
+        FILES_READ => {
+            let found = std.hot.box_into_inner<FilesFound>(s.value)
+            if found.turn != s.index.turn { return .None }
+            s.index.files = found.files
+            s.index.kinds = found.kinds
+            s.index.read_once |= 2
+            .Some(FILES_CHANGED)
+        }
+        FOLDERS_READ => { take_folders(mut s, std.hot.box_into_inner<FoldersFound>(s.value)); mark_chosen(mut s.catalog, s.index.chosen); .Some(FILES_CHANGED) }
+        SEARCH_DUE => { if s.lookup.waiting && s.value == s.lookup.turn { look_now(mut s.lookup) }; .None }
+        SEARCH_DONE => if take_search(mut s.lookup, std.hot.box_into_inner<SearchFound>(s.value)) { .Some(MATCHES_FOUND) } else { .None }
+        SWITCHED => { count_switch(mut s.index, std.hot.box_into_inner<str>(s.value)); .None }
+        READ_AGAIN => { read_all(mut s.index, s.home); .None }
+        _ => .Some(event)
+    }
+}
+
+// Waits until there is something to search, for the commands that print or measure. False if it takes too long.
+priv fn index_ready(mut s: State) -> bool needs { Mac, std.sys.Fs, std.sys.Env } {
+    s.index.whole = true
+    read_all(mut s.index, s.home)
+    let since = std.perf.now_ns()
+    while s.index.read_once != 3 || (s.index.scanning && std.perf.now_ns() - since < 5 * SECOND) {
+        if std.perf.now_ns() - since > 30 * SECOND { return false }
+        let event = next_event(mut s, 0.05) ?? continue
+        let _shown = index_event(mut s, event)
+    }
+    s.catalog = load_index(s.index)
+    while index_chunk(mut s.catalog, s.index) { fresh_pool(mut s) }
+    true
+}

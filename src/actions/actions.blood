@@ -1,0 +1,124 @@
+namespace flame
+
+// Everything Command K can do with the selected result.
+
+// Command K opens these in a panel over the launcher. keys.blood listens to its keys.
+priv struct Action {
+    name: str
+    group: u64
+    symbol: str
+    keys: str // One word for each key cap. The panel shows them and listens for exactly the same ones.
+    harsh: bool = false
+}
+
+// A blank line starts a new group. The first action is what Return does without the panel.
+priv fn actions(kind: str, running: u64 = 0) -> str {
+    match kind {
+        "File" => "Open\nPreview\nReveal in Finder\n\nCopy Path\nCopy File"
+        "Folder" => "Open\nBrowse Folder\nReveal in Finder\n\nCopy Path"
+        "Application" => match running {
+            0 => "Open\n\nReveal in Finder\nCopy Path"
+            1 => "Open\n\nHide\nRestart\nQuit\nForce Quit\n\nReveal in Finder\nCopy Path"
+            _ => "Open\n\nRestart\nQuit\nForce Quit\n\nReveal in Finder\nCopy Path"
+        }
+        "Clipboard" => "Use Clipboard Item\nUse Plain Text\nCopy Only\n\nRemove from History"
+        "Snippet" => "Use Snippet\nCopy Only\n\nEdit Snippet…\nDelete Snippet…"
+        "Emoji" => "Use Emoji\nCopy Only"
+        "Sum" | "Temperature" | "Time" | "Colour" => "Copy"
+        "Command" => "Run Command\nCopy Only"
+        _ => "Open"
+    }
+}
+
+priv fn action(name: str, group: u64) -> Action {
+    let (symbol, keys) = match name {
+        "Open" => ("arrow.up.forward.app", "↵")
+        "Use Clipboard Item" | "Use Snippet" | "Use Emoji" => ("arrow.turn.down.left", "↵")
+        "Browse Folder" => ("chevron.right", "→")
+        "Preview" => ("eye", "⌘ Y")
+        "Reveal in Finder" => ("folder", "⌘ ↵")
+        "Copy Path" => ("link", "⇧ ⌘ C")
+        "Copy File" => ("doc.on.doc", "")
+        "Copy" | "Copy Only" => ("doc.on.doc", "⌘ C")
+        "Run Command" => ("terminal", "↵")
+        "Use Plain Text" => ("textformat", "⇧ ↵")
+        "Remove from History" => ("trash", "")
+        "Edit Snippet…" => ("pencil", "⌘ E")
+        "Delete Snippet…" => ("trash", "⌘ ⌫")
+        "Hide" => ("eye.slash", "⌘ H")
+        "Restart" => ("arrow.clockwise", "⌥ ⌘ R")
+        "Quit" => ("xmark.circle", "⌘ ⌫")
+        "Force Quit" => ("bolt.slash", "⌥ ⌘ ⌫")
+        _ => ("circle", "")
+    }
+    let harsh = match name { "Remove from History" | "Delete Snippet…" | "Quit" | "Force Quit" => true, _ => false }
+    Action { name: name.clone(), group: group, symbol: symbol.clone(), keys: keys.clone(), harsh: harsh }
+}
+
+priv fn listed(items: str) -> Vec<Action> {
+    let list: Vec<Action> = []
+    let group: u64 = 0
+    for name in items.split("\n") {
+        if name.is_empty() { group += 1 } else { list.push(action(name, group)) }
+    }
+    list
+}
+
+// Every word typed has to start a word of the action, so "q" finds Quit and Force Quit.
+priv fn narrowed(all: Vec<Action>, query: str) -> Vec<Action> {
+    let list: Vec<Action> = []
+    for item in all {
+        let name = " ${item.name.lower()}"
+        let fits = for word in query.split(" ") {
+            if !word.is_empty() && !name.contains(" $word") { break false }
+        } else { true }
+        if fits { list.push(item.clone()) }
+    }
+    list
+}
+
+priv fn running(row: ResultRow) -> u64 needs { Mac } {
+    if row.kind == "Application" { running_kind(row.value) } else { 0 }
+}
+
+test "file and clipboard actions stay separate" {
+    assert actions("File").contains("Preview")
+    assert !actions("Clipboard").contains("Copy Path")
+    assert actions("Clipboard").contains("Remove from History")
+    assert !actions("File").contains("Remove from History")
+    assert actions("Snippet").contains("Edit Snippet…") && actions("Snippet").contains("Delete Snippet…")
+}
+
+test "Finder and copy-only actions apply to the right selections" {
+    for kind in ["File", "Folder", "Application"] {
+        assert actions(kind).contains("Reveal in Finder")
+        assert !actions(kind).contains("Copy Only")
+    }
+    for kind in ["Clipboard", "Snippet"] {
+        assert !actions(kind).contains("Reveal in Finder")
+        assert actions(kind).contains("Copy Only")
+    }
+    for kind in ["Google", "Setting", "Preferences"] {
+        assert !actions(kind).contains("Reveal in Finder")
+    }
+}
+
+test "only a running app can be quit, and no two actions share a key" {
+    assert !actions("Application").contains("Quit")
+    assert actions("Application", 1).contains("Hide") && !actions("Application", 2).contains("Hide")
+    for kind in ["File", "Folder", "Application", "Clipboard", "Snippet", "Emoji", "Sum", "Command"] {
+        let list = listed(actions(kind, 1))
+        for i in 0..list.len() {
+            assert list[i].symbol != "circle"
+            for j in 0..i { assert list[i].keys.is_empty() || list[i].keys != list[j].keys }
+        }
+    }
+}
+
+test "typing narrows the actions by the start of any word" {
+    let all = listed(actions("Application", 1))
+    let found = narrowed(all, "q")
+    assert found.len() == 2 && found[0].name == "Quit" && found[1].name == "Force Quit"
+    assert narrowed(all, "force q").len() == 1
+    assert narrowed(all, "").len() == all.len() && narrowed(all, "uit").is_empty()
+}

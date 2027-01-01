@@ -1,0 +1,73 @@
+namespace flame
+
+// Icons, symbols and pictures on paper.
+
+// It lets the pointer through, and VoiceOver leaves it out, because the button on top of it says what it is.
+priv fn picture_class() -> Thing needs { Mac } {
+    own_class(c"FlamePicture", c"NSImageView", [(Mac.selector(c"hitTest:"), Mac.untouched().raw(), FINDS), (Mac.selector(c"isAccessibilityElement"), Mac.no().raw(), c"B@:")])
+}
+
+// How a picture fits its place.
+priv const SHRINK: u64 = 0
+
+priv const AS_IS: u64 = 2
+priv const FILL: u64 = 3
+
+pub fn Paper.image(p: Paper, image: Option<Thing>, place: Rect, how: u64, tint: Option<Thing>) -> Thing needs { Mac } {
+    let view = p.view(picture_class(), "picture ${place.x.to_i64()},${place.y.to_i64()}", place)
+    if !same_thing(Mac.image_in(view), image) { Mac.set_image(view, image) }
+    if Mac.fit_of(view) != how { Mac.set_fit(view, how) }
+    if !same_thing(Mac.tint_of(view), tint) { Mac.set_tint(view, tint) }
+    view
+}
+
+priv fn same_thing(a: Option<Thing>, b: Option<Thing>) -> bool needs { Mac } {
+    if a is .Some(one) && b is .Some(other) { one.raw == other.raw || Mac.same(one, other) } else { a is .None && b is .None }
+}
+
+pub fn Paper.glyph(p: Paper, name: str, size: u64) -> Option<Thing> needs { Mac } {
+    let key = ns("symbol $name $size")
+    if Mac.entry(p.icons, key) is .Some(image) { return .Some(image) }
+    let image = symbol_image(name, size.to_f64()) ?? return .None
+    Mac.set_entry(p.icons, image, key)
+    .Some(image)
+}
+
+pub fn Paper.file_icon(p: Paper, path: str) -> Option<Thing> needs { Mac } {
+    let key = ns(path)
+    if Mac.entry(p.icons, key) is .Some(image) { return .Some(image) }
+    let image = Mac.icon_of(Mac.workspace(Mac.workspaces()), key)
+    Mac.set_entry(p.icons, image, key)
+    .Some(image)
+}
+
+pub fn Paper.symbol(p: Paper, name: str, x: u64, y: u64, width: u64, height: u64, size: u64, style: str) needs { Mac } {
+    let _drawn = p.image(p.glyph(name, size), area(x, y, width, height), AS_IS, .Some(ink(style)))
+}
+
+pub fn Paper.picture(p: Paper, image: Thing, x: u64, y: u64, width: u64, height: u64) needs { Mac } {
+    let _drawn = p.image(.Some(image), area(x, y, width, height), SHRINK, .None)
+}
+
+// The flame itself. It flickers while Flame works, unless you asked macOS for less motion.
+pub fn Paper.flame(p: Paper, x: u64, y: u64, size: u64, working: bool) needs { Mac } {
+    let view = p.image(.Some(p.logo), area(x, y, size, size), FILL, .None)
+    let burning = if Mac.layer(view) is .Some(layer) { Mac.motion_on(layer, ns("burn")) is .Some(_) } else { false }
+    if burning == working { return }
+    if !working {
+        if Mac.layer(view) is .Some(layer) { Mac.end_motion_of(layer, ns("burn")) }
+        return
+    }
+    if Mac.wants_stillness(Mac.workspace(Mac.workspaces())) { return }
+    Mac.set_layered(view, true)
+    let layer = Mac.layer(view) ?? return
+    let burn = Mac.motion_of(Mac.motions(), ns("opacity"))
+    Mac.set_from(burn, fraction(1.0))
+    Mac.set_to(burn, fraction(0.45))
+    Mac.set_duration(burn, 0.55)
+    Mac.set_back_again(burn, true)
+    Mac.set_repeats(burn, std.f32.INFINITY)
+    Mac.set_timing(burn, Mac.timing(Mac.timings(), constant(c"kCAMediaTimingFunctionEaseInEaseOut")))
+    Mac.set_start(burn, Mac.layer_time(layer, Mac.media_time(), .None) + 0.25)
+    Mac.move_layer(layer, burn, ns("burn"))
+}
