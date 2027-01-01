@@ -1,7 +1,7 @@
 namespace flame
 
 // One line for each emoji: the emoji, its names, then other words that find it. The most used come first.
-// The names are the ones GitHub and Slack use, from gemoji (see resources/emoji-license.txt). Newer emoji and the other
+// The names are the ones GitHub and Slack use, from gemoji (see resources/licenses/Emoji.txt). Newer emoji and the other
 // words come from the Unicode names.
 const EMOJI: str = """
 😂 joy|face tears laugh laughing lol haha funny lmao

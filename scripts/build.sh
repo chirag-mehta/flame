@@ -33,7 +33,9 @@ if commit=$(git rev-parse --short HEAD 2>/dev/null); then
     plutil -replace CFBundleVersion -string "$(git rev-list --count HEAD)" "$app/Info.plist"
     plutil -insert FlameCommit -string "$commit" "$app/Info.plist"
 fi
-mkdir -p build/Flame.iconset "$app/Resources"
+mkdir -p build/Flame.iconset "$app/Resources/Licenses"
+cp LICENSE "$app/Resources/Licenses/Flame.txt"
+cp resources/licenses/* "$app/Resources/Licenses/"
 "$app/MacOS/Flame" --icons build/Flame.iconset
 iconutil -c icns build/Flame.iconset -o "$app/Resources/Flame.icns"
 codesign --force --sign "${identity:--}" build/Flame.app

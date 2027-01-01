@@ -14,5 +14,5 @@
 <key>NSDownloadsFolderUsageDescription</key><string>Flame reads file names when you browse or add a folder in Downloads.</string>
 <key>NSDocumentsFolderUsageDescription</key><string>Flame reads file names when you browse or add a folder in Documents.</string>
 <key>NSAppleEventsUsageDescription</key><string>Flame opens a tab in your terminal to run a command you typed after &gt;.</string>
-<key>NSPasteboardUsageDescription</key><string>Flame keeps recent copies in memory for clipboard history.</string>
+<key>NSPasteboardUsageDescription</key><string>Flame remembers what you copy for 30 days, encrypted on this Mac.</string>
 </dict></plist>

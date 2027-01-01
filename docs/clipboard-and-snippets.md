@@ -36,7 +36,7 @@ Type `:` and two letters for a menu of snippets and emoji beside the caret. You 
 
 There is no menu in terminals, where `:wq` means something else, or in Slack, Discord, Notion and Linear, which have their own. Browsers and apps like Cursor only say where their text box is, so there it opens beside the box.
 
-Emoji names are from [gemoji](https://github.com/github/gemoji), under [its license](../resources/emoji-license.txt).
+Emoji names are from [gemoji](https://github.com/github/gemoji), under [its license](../resources/licenses/Emoji.txt).
 
 ## What Flame sees when you type
 
