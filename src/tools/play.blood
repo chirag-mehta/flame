@@ -4,6 +4,7 @@ namespace flame
 // show whether a change broke a key, and the launch video is made of them. A script has one step on each line:
 //
 //     type orch                 each letter, like a person would
+//     letters search orch       the same, with a picture after each: search-1.png to search-4.png
 //     press down cmd+k          keys, with what is held before a +
 //     hold cmd                  a key that stays down
 //     let go                    until here
@@ -49,6 +50,10 @@ test "keys are written as they are said" {
     assert key_press("cmd+nothing") is .None && key_press("down") is .Some(_)
 }
 
+test "typing goes letter by letter" {
+    assert std.text.join(letters("né👩‍🚀 x"), "|") == "n|é|👩‍🚀| |x"
+}
+
 priv fn play(script: str, folder: str) -> u8 needs { Mac, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     let s = State { visible: true, room: make_room() }
     let shoot = Shoot { folder: folder.clone(), names: [] }
@@ -63,7 +68,16 @@ priv fn play(script: str, folder: str) -> u8 needs { Mac, std.sys.Fs, std.sys.St
         let word = step[0..gap]
         let rest = step[gap..].trim()
         let known = match word {
-            "type" => { type_text(mut s, window, rest); true }
+            "type" => { for letter in letters(rest) { type_letter(mut s, window, letter) }; true }
+            "letters" => {
+                let end = rest.find(" ") ?? rest.len()
+                let typed = letters(rest[end..].trim())
+                for i in 0..typed.len() {
+                    type_letter(mut s, window, typed[i])
+                    shoot.take(mut s, window, "${rest[0..end]}-${i + 1}")
+                }
+                !typed.is_empty()
+            }
             "press" => press_all(mut s, window, rest.split(" "))
             "hold" => if held_flag(rest) is .Some(flag) { change_held(mut s, window, flag); true } else { false }
             "let" => { change_held(mut s, window, 0); true }
@@ -80,13 +94,20 @@ priv fn play(script: str, folder: str) -> u8 needs { Mac, std.sys.Fs, std.sys.St
     shoot.ended()
 }
 
-priv fn type_text(mut s: State, window: Thing, words: str) needs { Mac, std.sys.Fs } {
+// What a person sees as one letter, even if it is made of several.
+priv fn letters(words: str) -> Vec<str> {
+    let found: Vec<str> = []
     let at: u64 = 0
     while at < words.len() {
         let next = std.text.next_grapheme(words, at)
-        send_key(mut s, window, KeyPress { code: NO_KEY, flags: 0, text: words[at..next].clone() })
+        found.push(words[at..next].clone())
         at = next
     }
+    found
+}
+
+priv fn type_letter(mut s: State, window: Thing, letter: str) needs { Mac, std.sys.Fs } {
+    send_key(mut s, window, KeyPress { code: NO_KEY, flags: 0, text: letter.clone() })
 }
 
 priv fn press_all(mut s: State, window: Thing, names: Vec<str>) -> bool needs { Mac, std.sys.Fs } {
