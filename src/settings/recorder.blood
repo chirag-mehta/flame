@@ -56,6 +56,7 @@ priv fn regain_shortcuts(mut s: State) needs { Mac } {
 }
 
 priv fn shortcuts_changed(mut s: State) needs { Mac } {
-    if s.settings.page == .General || s.settings.page == .Spotlight { refresh_settings(mut s) }
+    if s.settings.page == .General { refresh_settings(mut s) }
+    welcome_got_key(mut s)
     if s.visible { draw(mut s) }
 }

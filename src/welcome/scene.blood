@@ -1,0 +1,253 @@
+namespace flame
+
+// What moves in the welcome: the flame and its embers, the big keys, and a switch that shows what to turn on.
+
+@derive(Copy)
+priv struct Scene { view: Thing, glow: Thing, stand: Thing, flame: Thing, embers: Thing, sparks: Thing }
+
+priv const FLAME_SIZE: f64 = 150.0
+
+priv fn new_layer_in(parent: Thing, class: Thing, place: Rect) -> Thing needs { Mac } {
+    let layer = Mac.new_layer(class)
+    Mac.set_view_place(layer, place)
+    Mac.add_layer(parent, layer)
+    layer
+}
+
+priv fn middle(x: f64, y: f64, w: f64, h: f64) -> Rect { Rect { x: x - w / 2.0, y: y - h / 2.0, w: w, h: h } }
+
+priv fn make_scene(content: Thing, still: bool) -> Option<Scene> needs { Mac } {
+    let view = new_canvas(WELCOME_PLACE)
+    Mac.set_layered(view, true)
+    Mac.add_view(content, view)
+    let base = Mac.layer(view)?
+    let glow = new_layer_in(base, Mac.light_layers(), middle(360.0, 190.0, 640.0, 560.0))
+    Mac.set_light_kind(glow, constant(c"kCAGradientLayerRadial"))
+    Mac.set_start_point(glow, Point { x: 0.5, y: 0.5 })
+    Mac.set_end_point(glow, Point { x: 1.0, y: 1.0 })
+    Mac.set_colours(glow, list([Mac.core_colour(thin(blood_red(), a)) for a in [0.42f64, 0.2, 0.06, 0.0]]))
+    let spark = spark_image()
+    let embers = emitter(base, spark, [
+        ember_cell(spark, 9.0, 3.6, 54.0, 0.5, 0.4)
+        ember_cell(spark, 6.0, 2.4, 90.0, 0.9, 0.26)
+    ])
+    // The stand has the place and the size, and the flame on it moves. Both stretch from the foot.
+    let stand = new_layer_in(base, Mac.layers(), middle(360.0, 190.0, FLAME_SIZE, FLAME_SIZE))
+    Mac.set_anchor(stand, Point { x: 0.5, y: 1.0 })
+    let flame = new_layer_in(stand, Mac.layers(), Rect { x: 0.0, y: 0.0, w: FLAME_SIZE, h: FLAME_SIZE })
+    let picture = mark()
+    Mac.set_size(picture, Point { x: FLAME_SIZE, y: FLAME_SIZE })
+    Mac.set_contents(flame, Mac.contents_at(picture, 2.0))
+    Mac.set_anchor(flame, Point { x: 0.5, y: 1.0 })
+    Mac.set_position(flame, Point { x: FLAME_SIZE / 2.0, y: FLAME_SIZE })
+    let sparks = emitter(base, spark, [burst_cell(spark)])
+    Mac.set_rate(sparks, 0.0f32)
+    let scene = Scene { view: Mac.keep(view), glow: glow, stand: stand, flame: flame, embers: embers, sparks: sparks }
+    if still || prefers_stillness() { Mac.set_rate(embers, 0.0f32); return .Some(scene) }
+    play_forever(flame, through("transform.scale.y", [1.0, 1.045, 0.985, 1.03, 0.99, 1.0], [0.0, 0.18, 0.41, 0.6, 0.83, 1.0], 2.3), "breathe")
+    play_forever(flame, through("transform.rotation.z", [0.0, 0.022, -0.014, 0.012, -0.02, 0.0], [0.0, 0.22, 0.45, 0.63, 0.86, 1.0], 3.7), "sway")
+    play_forever(glow, through("opacity", [1.0, 0.8, 0.96, 0.74, 1.0], [0.0, 0.27, 0.5, 0.78, 1.0], 2.9), "glow")
+    .Some(scene)
+}
+
+// A soft round dot.
+priv fn spark_image() -> Option<Thing> needs { Mac } {
+    let bitmap = start_picture(24, 24, 1.0)?
+    fill(Mac.rounded_path(Mac.paths(), Rect { x: 4.0, y: 4.0, w: 16.0, h: 16.0 }, 8.0, 8.0), [white(), white()], 90.0)
+    Mac.draw_on(Mac.contexts(), .None)
+    Mac.image_of(bitmap)
+}
+
+priv fn emitter(parent: Thing, spark: Option<Thing>, cells: Vec<Thing>) -> Thing needs { Mac } {
+    let made = new_layer_in(parent, Mac.emitters(), WELCOME_PLACE)
+    Mac.set_source(made, Point { x: 360.0, y: 220.0 })
+    Mac.set_source_size(made, Point { x: 46.0, y: 30.0 })
+    Mac.set_source_shape(made, constant(c"kCAEmitterLayerRectangle"))
+    Mac.set_mixing(made, constant(c"kCAEmitterLayerAdditive"))
+    if spark is .Some(_) { Mac.set_cells(made, list(cells)) }
+    made
+}
+
+priv const UPWARDS: f64 = -1.5708
+
+priv fn ember_cell(spark: Option<Thing>, each_second: f32, life: f32, speed: f64, spread: f64, size: f64) -> Thing needs { Mac } {
+    let cell = Mac.new_cell(Mac.emitter_cells())
+    Mac.set_contents(cell, spark)
+    Mac.set_rate(cell, each_second)
+    Mac.set_life(cell, life)
+    Mac.set_life_range(cell, life * 0.5f32)
+    Mac.set_direction(cell, UPWARDS)
+    Mac.set_spread(cell, spread)
+    Mac.set_speed(cell, speed)
+    Mac.set_speed_range(cell, speed * 0.5)
+    Mac.set_rise(cell, -14.0)
+    Mac.set_scale(cell, size)
+    Mac.set_scale_range(cell, size * 0.6)
+    Mac.set_scale_change(cell, 0.0 - size / life.to_f64() * 0.8)
+    Mac.set_paint(cell, Mac.core_colour(rgb(255.0, 120.0, 84.0)))
+    Mac.set_fading(cell, -1.0f32 / life)
+    cell
+}
+
+priv fn burst_cell(spark: Option<Thing>) -> Thing needs { Mac } {
+    let cell = ember_cell(spark, 900.0f32, 0.95f32, 420.0, 3.1416, 0.42)
+    Mac.set_speed_range(cell, 300.0)
+    Mac.set_rise(cell, 260.0)
+    cell
+}
+
+// Large with the greeting, and small above what the other steps show.
+priv fn place_flame(scene: Scene, large: bool, moving: bool) needs { Mac } {
+    start_change(if moving { 0.8 } else { 0.0 })
+    let size = if large { 1.0 } else { 0.38 }
+    Mac.set_position(scene.stand, Point { x: 360.0, y: if large { 264.0 } else { 104.0 } })
+    Mac.set_form(scene.stand, Turn { a: size, f: size, k: 1.0, p: 1.0 })
+    Mac.set_position(scene.glow, Point { x: 360.0, y: if large { 190.0 } else { 150.0 } })
+    Mac.set_opacity(scene.glow, if large { 1.0f32 } else { 0.72f32 })
+    for emitter in [scene.embers, scene.sparks] { Mac.set_source(emitter, Point { x: 360.0, y: if large { 214.0 } else { 86.0 } }) }
+    Mac.set_scale_all(scene.embers, if large { 1.0f32 } else { 0.7f32 })
+    end_change()
+}
+
+// One key of the shortcut, big enough to press with your eyes. The cap moves, and the light on it is red.
+@derive(Copy)
+priv struct BigKey { cap: Thing, light: Thing }
+
+priv const KEY_HIGH: f64 = 84.0
+priv const KEY_TRAVEL: f64 = 6.0
+
+priv fn key_width(name: str) -> f64 { if name == "Space" { 250.0 } else { 92.0 } }
+
+// The keys of a shortcut side by side, with their middle at 360.
+priv fn big_keys(page: Thing, shortcut: str, top: f64, still: bool) -> Vec<BigKey> needs { Mac } {
+    let base = Mac.layer(page) ?? return []
+    let names = keycaps(shortcut, false)
+    let wide = 12.0 * (names.len() - 1).to_f64()
+    for name in names { wide += key_width(name) }
+    let x = 360.0 - wide / 2.0
+    let keys: Vec<BigKey> = []
+    for name in names {
+        let w = key_width(name)
+        let well = new_layer_in(base, Mac.layers(), Rect { x: x, y: top + KEY_TRAVEL + 2.0, w: w, h: KEY_HIGH })
+        Mac.set_fill(well, .Some(Mac.core_colour(rgb(9.0, 7.0, 7.0))))
+        round_layer(well, 20.0)
+        let cap = new_layer_in(base, Mac.layers(), Rect { x: x, y: top, w: w, h: KEY_HIGH })
+        let whole = Rect { x: 0.0, y: 0.0, w: w, h: KEY_HIGH }
+        lift(new_layer_in(cap, Mac.layers(), whole), 20.0, rgb(74.0, 63.0, 59.0), rgb(45.0, 38.0, 35.0), thin(cream(), 0.3))
+        let light = new_layer_in(cap, Mac.layers(), whole)
+        lift(light, 20.0, rgb(226.0, 46.0, 68.0), rgb(172.0, 20.0, 41.0), thin(ember(), 0.7))
+        Mac.set_opacity(light, 0.0f32)
+        let size = if name == "Space" { 21.0 } else { 34.0 }
+        let word = new_layer_in(cap, Mac.word_layers(), Rect { x: 0.0, y: ((KEY_HIGH - size * 1.2) / 2.0).round(), w: w, h: size * 1.3 })
+        Mac.set_sharpness(word, 2.0)
+        Mac.set_word(word, ns(name))
+        Mac.set_word_font(word, font(size, MEDIUM))
+        Mac.set_word_size(word, size)
+        Mac.set_word_colour(word, Mac.core_colour(cream()))
+        Mac.set_word_side(word, constant(c"kCAAlignmentCenter"))
+        keys.push(BigKey { cap: cap, light: light })
+        x += w + 12.0
+    }
+    if !still && !prefers_stillness() {
+        // Now and then the keys go down by themselves, to say what to do.
+        for i in 0..keys.len() {
+            let late = 0.03 * i.to_f64()
+            play_forever(keys[i].cap, through("transform.translation.y", [0.0, 0.0, KEY_TRAVEL, KEY_TRAVEL, 0.0, 0.0], [0.0, 0.5 + late, 0.53 + late, 0.6, 0.65, 1.0], 3.2), "invite")
+        }
+    }
+    keys
+}
+
+priv fn round_layer(layer: Thing, radius: f64) needs { Mac } {
+    Mac.set_corner(layer, radius)
+    Mac.set_curve(layer, constant(c"kCACornerCurveContinuous"))
+}
+
+// Down, red, and up again.
+priv fn press_keys(w: Welcome) needs { Mac } {
+    start_change(0.06)
+    for key in w.keys {
+        Mac.end_motions(key.cap)
+        Mac.set_opacity(key.light, 1.0f32)
+        if !prefers_stillness() { Mac.move_layer(key.cap, through("transform.translation.y", [0.0, KEY_TRAVEL, KEY_TRAVEL, 0.0], [0.0, 0.14, 0.45, 1.0], 0.4), ns("press")) }
+    }
+    end_change()
+}
+
+priv fn flare(w: Welcome) needs { Mac } {
+    press_keys(w)
+    let scene = w.scene ?? return
+    if w.still || prefers_stillness() { return }
+    Mac.move_layer(scene.sparks, through("birthRate", [1.0, 1.0, 0.0], [0.0, 0.35, 1.0], 0.22), ns("burst"))
+    Mac.move_layer(scene.flame, through("transform.scale.y", [1.0, 2.1, 1.5], [0.0, 0.4, 1.0], 0.5), ns("breathe"))
+    Mac.move_layer(scene.flame, through("transform.scale.x", [1.0, 1.5, 1.2], [0.0, 0.4, 1.0], 0.5), ns("swell"))
+    Mac.move_layer(scene.glow, through("transform.scale", [1.0, 1.9, 1.5], [0.0, 0.5, 1.0], 0.5), ns("swell"))
+    Mac.move_layer(scene.glow, through("opacity", [0.72, 1.0, 0.9], [0.0, 0.3, 1.0], 0.5), ns("glow"))
+}
+
+// The line in System Settings that you are about to look for, with its switch going on.
+@derive(Copy)
+priv struct Toggle { track: Thing, lit: Thing, knob: Thing, pointer: Thing }
+
+priv const TOGGLE_TIMES: [f64; 6] = [0.0, 0.42, 0.5, 0.86, 0.92, 1.0]
+
+priv fn access_line(page: Thing, still: bool) -> Option<Toggle> needs { Mac } {
+    let base = Mac.layer(page)?
+    let line = new_layer_in(base, Mac.layers(), middle(360.0, 174.0, 400.0, 68.0))
+    lift(line, 18.0, rgb(50.0, 43.0, 40.0), rgb(38.0, 32.0, 30.0), thin(cream(), 0.22))
+    page_mark(page, area(178, 156, 36, 36))
+    let name = text_label(page, "Flame", area(226, 164, 200, 20), 15.0, MEDIUM, cream())
+    Mac.set_heard(name, false)
+    let track = new_layer_in(base, Mac.layers(), Rect { x: 494.0, y: 161.0, w: 46.0, h: 26.0 })
+    Mac.set_fill(track, .Some(Mac.core_colour(rgb(92.0, 82.0, 77.0))))
+    Mac.set_corner(track, 13.0)
+    let lit = new_layer_in(track, Mac.layers(), Rect { x: 0.0, y: 0.0, w: 46.0, h: 26.0 })
+    Mac.set_fill(lit, .Some(Mac.core_colour(rgb(48.0, 209.0, 88.0))))
+    Mac.set_corner(lit, 13.0)
+    Mac.set_opacity(lit, 0.0f32)
+    let knob = new_layer_in(track, Mac.layers(), Rect { x: 2.0, y: 2.0, w: 22.0, h: 22.0 })
+    Mac.set_fill(knob, .Some(Mac.core_colour(white())))
+    Mac.set_corner(knob, 11.0)
+    let pointer = Mac.image_view(Mac.image_views(), symbol_image("pointer.arrow", 24.0) ?? symbol_image("cursorarrow", 24.0)?)
+    Mac.set_tint(pointer, .Some(white()))
+    Mac.set_heard(pointer, false)
+    Mac.set_view_place(pointer, area(526, 180, 30, 34))
+    Mac.set_layered(pointer, true)
+    Mac.add_view(page, pointer)
+    let toggle = Toggle { track: track, lit: lit, knob: knob, pointer: pointer }
+    if still || prefers_stillness() { set_toggle(toggle, true); return .Some(toggle) }
+    let seconds = 3.4
+    play_forever(lit, through("opacity", [0.0, 0.0, 1.0, 1.0, 0.0, 0.0], TOGGLE_TIMES.to_vec(), seconds), "switch")
+    play_forever(knob, through("transform.translation.x", [0.0, 0.0, 20.0, 20.0, 0.0, 0.0], TOGGLE_TIMES.to_vec(), seconds), "switch")
+    if Mac.layer(pointer) is .Some(hand) {
+        play_forever(hand, through("transform.translation.x", [70.0, 0.0, 0.0, 0.0, 70.0], [0.0, 0.34, 0.5, 0.72, 1.0], seconds), "across")
+        play_forever(hand, through("transform.translation.y", [44.0, 0.0, 0.0, 0.0, 44.0], [0.0, 0.34, 0.5, 0.72, 1.0], seconds), "down")
+        play_forever(hand, through("opacity", [0.0, 1.0, 1.0, 1.0, 0.0], [0.0, 0.2, 0.5, 0.72, 0.95], seconds), "fade")
+    }
+    .Some(toggle)
+}
+
+priv fn page_mark(page: Thing, place: Rect) needs { Mac } {
+    let icon = Mac.image_view(Mac.image_views(), mark())
+    Mac.set_fit(icon, 3)
+    Mac.set_heard(icon, false)
+    Mac.set_view_place(icon, place)
+    Mac.add_view(page, icon)
+}
+
+priv fn set_toggle(toggle: Toggle, on: bool) needs { Mac } {
+    for layer in [toggle.lit, toggle.knob] { Mac.end_motions(layer) }
+    start_change(0.25)
+    Mac.set_opacity(toggle.lit, if on { 1.0f32 } else { 0.0f32 })
+    Mac.set_position(toggle.knob, Point { x: if on { 33.0 } else { 13.0 }, y: 13.0 })
+    end_change()
+}
+
+// macOS just let Flame in.
+priv fn show_granted(w: Welcome) needs { Mac } {
+    let toggle = w.toggle ?? return
+    set_toggle(toggle, true)
+    if Mac.layer(toggle.pointer) is .Some(hand) { Mac.end_motions(hand) }
+    Mac.set_hidden(toggle.pointer, true)
+    say_granted(w)
+}

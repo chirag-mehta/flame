@@ -1,0 +1,180 @@
+namespace flame
+
+// The first time you open Flame: what it is, its shortcut, the one permission it asks for, and a first try. Every step can
+// be skipped, and a step that has nothing to ask doesn't come up.
+
+@derive(Copy, Eq, Show)
+priv enum WelcomeStep { Hello, Keys, Access, Try }
+
+priv struct Welcome {
+    steps: Vec<WelcomeStep> = [] // The ones for this Mac.
+    step: WelcomeStep = .Hello
+    turn: u64 = 0 // Goes up with each step, so that what comes late can tell.
+    stuck: bool = false // Spotlight kept its shortcut.
+    stray: bool = false // Flame runs from its disk image.
+    leaving: bool = false // The launcher is about to take over.
+    lesson: bool = false // The launcher lists things to try.
+    still: bool = false // Nothing moves, for pictures.
+    window: Option<Thing> = .None
+    scene: Option<Scene> = .None
+    page: Option<Thing> = .None
+    keys: Vec<BigKey> = []
+    toggle: Option<Toggle> = .None
+}
+
+// In macOS's defaults.
+priv const WELCOMED: str = "welcomed"
+
+priv fn welcomed() -> bool needs { Mac } {
+    let kept = Mac.standard(Mac.defaults())
+    Mac.flag(kept, ns(WELCOMED)) || Mac.flag(kept, ns("usedSearchShortcut"))
+}
+
+priv fn steps_for(spotlight: bool, trusted: bool) -> Vec<WelcomeStep> {
+    let steps: Vec<WelcomeStep> = [.Hello]
+    if spotlight { steps.push(.Keys) }
+    if !trusted { steps.push(.Access) }
+    steps.push(.Try)
+    steps
+}
+
+// You may have given Flame what a step asks for before you got there.
+priv fn step_after(steps: Vec<WelcomeStep>, now: WelcomeStep, spotlight: bool, trusted: bool) -> Option<WelcomeStep> {
+    let passed = false
+    for step in steps {
+        if passed && !(step == .Keys && !spotlight) && !(step == .Access && trusted) { return .Some(step) }
+        if step == now { passed = true }
+    }
+    .None
+}
+
+test "the welcome only asks for what is missing" {
+    assert steps_for(false, true) == [WelcomeStep.Hello, WelcomeStep.Try]
+    let all = steps_for(true, false)
+    assert all == [WelcomeStep.Hello, WelcomeStep.Keys, WelcomeStep.Access, WelcomeStep.Try]
+    assert step_after(all, .Hello, true, false) == .Some(WelcomeStep.Keys)
+    assert step_after(all, .Hello, false, true) == .Some(WelcomeStep.Try)
+    assert step_after(all, .Keys, false, false) == .Some(WelcomeStep.Access)
+    assert step_after(all, .Try, true, false) is .None
+}
+
+priv fn welcome_open(w: Welcome) -> bool needs { Mac } { if w.window is .Some(window) { Mac.is_showing(window) } else { false } }
+
+priv fn open_welcome(mut s: State, steps: Vec<WelcomeStep>) needs { Mac } {
+    let _left = leave_launcher(mut s)
+    s.welcome.steps = steps.clone()
+    s.welcome.leaving = false
+    take_step(mut s, steps[0])
+    front_welcome(s.welcome)
+}
+
+priv fn front_welcome(w: Welcome) needs { Mac } {
+    let window = w.window ?? return
+    Mac.come_forward(the_app(), true)
+    Mac.make_key(window, .None)
+}
+
+priv fn take_step(mut s: State, step: WelcomeStep) needs { Mac } {
+    s.welcome.step = step
+    s.welcome.turn += 1
+    s.welcome.stuck = false
+    draw_step(mut s)
+    if step == .Access && !s.welcome.still { deliver_later(400, .AccessDue(s.welcome.turn)) }
+}
+
+// macOS runs an app that you haven't moved yet from a place of its own, where nothing would last.
+priv fn astray(bundle: str) -> bool { bundle.contains("/AppTranslocation/") || (bundle.starts_with("/Volumes/") && !bundle.contains("/Applications/")) }
+
+test "Flame notices that it wasn’t moved to Applications yet" {
+    assert astray("/Volumes/Flame/Flame.app") && astray("/private/var/folders/a/T/AppTranslocation/B/d/Flame.app")
+    assert !astray("/Applications/Flame.app") && !astray("/Volumes/Work/Applications/Flame.app") && !astray("/Users/me/flame/build/Flame.app")
+}
+
+// Opens the disk image, where Applications is next to Flame, and makes room for the copy you are about to open.
+priv fn show_disk_image() needs { Mac } {
+    let _shown = Mac.open_link(Mac.workspace(Mac.workspaces()), Mac.file_link(Mac.links(), ns("/Volumes/Flame")))
+    deliver(.Do(.Quit))
+}
+
+// What the main button does when the step asks for nothing else, and what “Not now” does.
+priv fn next_step(mut s: State) needs { Mac } {
+    if !welcome_open(s.welcome) || s.welcome.leaving { return }
+    if step_after(s.welcome.steps, s.welcome.step, s.shortcuts.spotlight, Mac.trusted()) is .Some(step) { take_step(mut s, step) } else { ignite(mut s) }
+}
+
+// You pressed the shortcut. The keys go down, the flame flares up, and the launcher opens where the welcome was.
+priv fn ignite(mut s: State) needs { Mac } {
+    if s.welcome.leaving { return }
+    s.welcome.leaving = true
+    flare(s.welcome)
+    deliver_later(if s.welcome.still { 0 } else { 430 }, .WelcomeOver(s.welcome.turn))
+}
+
+priv fn hand_over(mut s: State, turn: u64) needs { Mac, std.sys.Fs } {
+    if turn != s.welcome.turn || !s.welcome.leaving { return }
+    s.welcome.lesson = true
+    show(mut s, .Search)
+}
+
+// True if the welcome has an answer of its own for a shortcut.
+priv fn welcome_heard(mut s: State, command: Command) -> bool needs { Mac } {
+    if !welcome_open(s.welcome) { return false }
+    if command == OPENERS[SEARCH].command { ignite(mut s); return true }
+    close_welcome(mut s)
+    false
+}
+
+// Looks at each event before macOS passes it on. True if that is all there is to do.
+priv fn welcome_took(mut s: State, e: Thing) -> bool needs { Mac } {
+    let window = s.welcome.window ?? return false
+    if Mac.kind_of(e) != EVENT_KEY || (Mac.window_of(e) ?? return false).raw != window.raw { return false }
+    let key = Mac.key_code(e).to_u64()
+    let flags = Mac.modifiers(e) & MODIFIERS
+    if key == KEY_ESCAPE || (key == KEY_W && flags == COMMAND) { close_welcome(mut s); return true }
+    if is_return(key) && flags == 0 { deliver(.Do(main_command(s))); return true }
+    false
+}
+
+// What Return does.
+priv fn main_command(s: State) -> Command {
+    match s.welcome.step {
+        .Keys => if s.welcome.stuck { .OpenKeyboardSettings } else { .TakeSpotlightKey }
+        .Access => .OpenAccessibility
+        .Hello if s.welcome.stray => .ShowDiskImage
+        _ => .Continue
+    }
+}
+
+priv fn close_welcome(mut s: State) needs { Mac } {
+    let window = s.welcome.window ?? return
+    if !Mac.is_showing(window) { return }
+    Mac.set_flag(Mac.standard(Mac.defaults()), true, ns(WELCOMED))
+    s.welcome.turn += 1
+    s.welcome.leaving = false
+    Mac.take_down(window, .None)
+    clear_welcome(mut s.welcome)
+}
+
+// Flame looks a few times a second while it waits for this, because you are watching.
+priv fn look_for_access(mut s: State, turn: u64) needs { Mac } {
+    if turn != s.welcome.turn || !welcome_open(s.welcome) { return }
+    if !Mac.trusted() { deliver_later(400, .AccessDue(turn)); return }
+    show_granted(s.welcome)
+    front_welcome(s.welcome)
+    deliver_later(1100, .StepOver(turn))
+}
+
+priv fn step_over(mut s: State, turn: u64) needs { Mac } { if turn == s.welcome.turn { next_step(mut s) } }
+
+// Spotlight let go of ⌘Space, by Flame's hand or yours.
+priv fn welcome_got_key(mut s: State) needs { Mac } {
+    if !welcome_open(s.welcome) { return }
+    if s.welcome.step == .Keys && !s.shortcuts.spotlight { press_keys(s.welcome); deliver_later(450, .StepOver(s.welcome.turn)) }
+    else if s.welcome.step == .Try && !s.welcome.leaving { take_step(mut s, .Try) } // The keys on it have changed.
+}
+
+priv fn welcome_stuck(mut s: State) needs { Mac } {
+    if !welcome_open(s.welcome) || s.welcome.step != .Keys { return }
+    s.welcome.stuck = true
+    draw_step(mut s)
+}

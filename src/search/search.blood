@@ -15,6 +15,7 @@ priv fn search(mut s: State) needs { Mac, std.sys.Fs } {
         if !command.is_empty() { s.rows.push(Row { kind: .Command, title: command.clone(), value: command, note: "Run in ${terminal_name()}" }) }
         return
     }
+    if s.query.is_empty() && s.welcome.lesson { s.rows = example_rows(); return }
     let found = ranked_rows(mut s)
     let rows: Vec<Row> = []
     let typed = typed_website(s)

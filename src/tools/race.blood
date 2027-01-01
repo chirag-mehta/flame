@@ -1,0 +1,209 @@
+namespace flame
+
+// flame race times Flame against another launcher from outside, with the same keys and the same clock for both.
+//
+//     flame race "Alfred 5" ctrl+alt+space 12
+//
+// Each round opens one of them with its shortcut, sends it a word and closes it with Escape. It never presses Return. It
+// starts when you have been away for a while, and if you touch anything it stops and waits for you to leave again.
+//
+//     opening   from the shortcut until macOS lists the window as on screen
+//     a letter  from the key until the app has done its last work for it
+//     work      the processor time of opening, the word and closing
+
+priv const WORD: str = "safari"
+priv const AWAY_FOR: f64 = 20.0
+priv const QUIET_MS: f64 = 45.0 // An app that has done nothing for this long is done.
+priv const MOST_MS: f64 = 700.0 // Whatever takes longer went wrong.
+priv const WARMUPS: u64 = 1
+
+priv struct Racer {
+    name: str
+    pid: i32
+    shortcut: KeyPress
+    opening: Vec<f64> = []
+    letters: Vec<f64> = []
+    work: Vec<f64> = []
+}
+
+// What macOS counts for an app. The times are in the ticks of the processor's own clock.
+@derive(Copy)
+priv struct Effort { ticks: u64, memory: u64, wakeups: u64 }
+
+priv fn effort(pid: i32) -> Effort needs { Mac } {
+    let all = Vec.filled<u64>(64, 0)
+    if Mac.effort_of(pid, 4, mut all.items.slice_mut(0, 64)) != 0 { return Effort { ticks: 0, memory: 0, wakeups: 0 } }
+    Effort { ticks: all[2] + all[3], memory: all[9], wakeups: all[4] + all[5] }
+}
+
+priv const TICKS_IN_MS: f64 = 24000.0 // On Apple silicon.
+
+priv fn in_ms(ticks: u64) -> f64 { ticks.to_f64() / TICKS_IN_MS }
+priv fn ms_since(begin: u64) -> f64 { (std.perf.now_ns() - begin).to_f64() / 1000000.0 }
+
+priv fn racer(name: str, keys: str) -> Option<Racer> needs { Mac } {
+    let all = Mac.all_running(Mac.workspace(Mac.workspaces()))
+    for i in 0..Mac.size(all) {
+        let app = Mac.item(all, i)
+        if said(Mac.app_name(app)) == name { return .Some(Racer { name: name.clone(), pid: Mac.pid_of(app), shortcut: key_press(keys)? }) }
+    }
+    .None
+}
+
+// A launcher is the only wide window that either of them has.
+priv fn is_open(pid: i32) -> bool needs { Mac } {
+    let all = Mac.lend(Mac.windows_on_screen(1 | 16, 0) ?? return false)
+    for i in 0..Mac.size(all) {
+        let window = Mac.item(all, i)
+        if Mac.small_number(Mac.entry(window, constant(c"kCGWindowOwnerPID")) ?? continue) != pid { continue }
+        let place = NO_PLACE
+        if Mac.unpack_rect(Mac.entry(window, constant(c"kCGWindowBounds")) ?? continue, mut place) && place.w > 300.0 { return true }
+    }
+    false
+}
+
+// The mouse and the keys you pressed since you logged in. The race presses keys too, so it only looks at those in between.
+priv fn touches() -> u64 needs { Mac } {
+    let all = 0u64
+    for kind in [1u32, 3, 5, 6, 22] { all += Mac.events_counted(1, kind).to_u64() }
+    all
+}
+
+priv fn tap_keys(pid: i32, key: KeyPress) needs { Mac } {
+    for down in [true, false] {
+        let event = Mac.lend(Mac.key_event(0, key.code.to_u16(), down) ?? return)
+        Mac.set_event_flags(event, key.flags)
+        // A shortcut is for macOS to hand out. Everything else goes to the launcher alone.
+        if pid == 0 { Mac.post(0, event) } else { Mac.send_to(pid, event) }
+    }
+}
+
+// How long until the app has done its last work, or nothing if it never rests.
+priv fn time_to_quiet(pid: i32, begin: u64) -> Option<f64> needs { Mac } {
+    let before = effort(pid).ticks
+    let last = 0.0
+    while ms_since(begin) < MOST_MS {
+        let _ = Mac.nap(150)
+        let now = effort(pid).ticks
+        let at = ms_since(begin)
+        if now != before { before = now; last = at } else if last > 0.0 && at - last > QUIET_MS { return .Some(last) }
+    }
+    .None
+}
+
+priv fn put_away(racer: Racer) -> bool needs { Mac } {
+    for _ in 0..4 {
+        if !is_open(racer.pid) { return true }
+        tap_keys(racer.pid, KeyPress { code: KEY_ESCAPE, flags: 0, text: "" })
+        let _ = Mac.nap(160000)
+    }
+    !is_open(racer.pid)
+}
+
+// One turn. False if you came back, or if something didn't open.
+priv fn take_turn(mut racer: Racer, counts: bool) -> bool needs { Mac } {
+    let lent = Mac.open_pool()
+    defer Mac.close_pool(lent)
+    let touched = touches()
+    let front = front_pid()
+    if !put_away(racer) { return false }
+    let at_rest = effort(racer.pid).ticks
+    let begin = std.perf.now_ns()
+    tap_keys(0, racer.shortcut)
+    while !is_open(racer.pid) {
+        if ms_since(begin) > MOST_MS { return false }
+        let _ = Mac.nap(200)
+    }
+    let opened = ms_since(begin)
+    let _ = time_to_quiet(racer.pid, begin)
+    let times: Vec<f64> = []
+    for letter in letters(WORD) {
+        if touches() != touched { let _closed = put_away(racer); return false }
+        let key = key_press(letter) ?? return false
+        let start = std.perf.now_ns()
+        tap_keys(racer.pid, key)
+        if time_to_quiet(racer.pid, start) is .Some(ms) { times.push(ms) }
+    }
+    let closed = put_away(racer)
+    let _ = Mac.nap(250000)
+    if !closed || touches() != touched || front_pid() != front || times.len() < WORD.len() { return false }
+    if counts {
+        racer.opening.push(opened)
+        racer.letters.append_cloned(times)
+        racer.work.push(in_ms(effort(racer.pid).ticks - at_rest))
+    }
+    true
+}
+
+priv fn wait_until_away() needs { Mac, std.sys.Stdio } {
+    let said_so = false
+    while true {
+        let touched = touches()
+        let front = front_pid()
+        let quiet = for _ in 0..(AWAY_FOR * 4.0).to_u64() {
+            let _ = Mac.nap(250000)
+            if touches() != touched || Mac.idle_time(1, 10) < 1.0 || front_pid() != front { break false }
+        } else { true }
+        if quiet { return }
+        if !said_so { std.sys.Stdio.eprintln("Waiting until nobody touches this Mac for ${AWAY_FOR.to_u64()} seconds"); said_so = true }
+    }
+}
+
+priv fn spread_of(times: Vec<f64>) -> str {
+    if times.is_empty() { return "nothing" }
+    let sorted = times.clone()
+    sorted.sort_by { a, b => a.cmp(b) }
+    "${tenths(at_part(sorted, 50))} (${tenths(at_part(sorted, 10))} to ${tenths(at_part(sorted, 90))})"
+}
+
+priv fn at_part(sorted: Vec<f64>, percent: u64) -> f64 { sorted[((sorted.len() - 1) * percent + 50) / 100] }
+
+test "the middle and the edges of what was timed" {
+    assert spread_of([3.0, 1.0, 2.0, 5.0, 4.0]) == "3.0 (1.0 to 5.0)" && spread_of([]) == "nothing"
+}
+
+priv fn tenths(ms: f64) -> str { "${(ms * 10.0).round() / 10.0}" }
+
+priv fn race(args: Vec<str>) -> u8 needs { Mac, std.sys.Stdio } fails { std.sys.IoError } {
+    let lent = Mac.open_pool()
+    defer Mac.close_pool(lent)
+    if !Mac.trusted() { std.sys.Stdio.eprintln("The app you run this from needs Accessibility, to press the keys"); return 1 }
+    let other = racer(args[0], args[1]) ?? { std.sys.Stdio.eprintln("${args[0]} isn’t running, or ${args[1]} is not a shortcut"); return 1 }
+    let ours = racer("Flame", "cmd+space") ?? { std.sys.Stdio.eprintln("Flame isn’t running"); return 1 }
+    let racers: Vec<Racer> = [ours, other]
+    let rounds = std.num.parse_u64(args[2]) ?? { std.sys.Stdio.eprintln("${args[2]} is not a number of rounds"); return 1 }
+    let done = 0u64
+    let failed = 0u64
+    wait_until_away()
+    while done < (rounds + WARMUPS) * 2 {
+        // They take turns at going first.
+        let i = (done / 2 + done) % 2
+        if take_turn(mut racers[i], done >= WARMUPS * 2) { done += 1; continue }
+        failed += 1
+        if failed > 12 { std.sys.Stdio.eprintln("Too many rounds went wrong"); break }
+        wait_until_away()
+    }
+    std.sys.Stdio.write_out("Milliseconds, the middle one and where 8 out of 10 fall. ${rounds} rounds of “$WORD”.\n")?
+    for racer in racers {
+        std.sys.Stdio.write_out("${racer.name}: opening ${spread_of(racer.opening)}, a letter ${spread_of(racer.letters)}, work ${spread_of(racer.work)}\n")?
+    }
+    0
+}
+
+// flame rest shows what launchers do while you don't use them.
+priv fn rest_report(names: Vec<str>) -> u8 needs { Mac, std.sys.Stdio } fails { std.sys.IoError } {
+    let lent = Mac.open_pool()
+    defer Mac.close_pool(lent)
+    let pids: Vec<i32> = []
+    for name in names { pids.push((racer(name, "cmd+space") ?? { std.sys.Stdio.eprintln("$name isn’t running"); return 1 }).pid) }
+    let before = [effort(pid) for pid in pids]
+    let begin = std.perf.now_ns()
+    let _ = Mac.nap(60000000)
+    let seconds = ms_since(begin) / 1000.0
+    for i in 0..names.len() {
+        let now = effort(pids[i])
+        let busy = in_ms(now.ticks - before[i].ticks) / seconds
+        std.sys.Stdio.write_out("${names[i]}: ${now.memory / 1048576} MB, ${tenths(busy)} ms of work a second, ${((now.wakeups - before[i].wakeups).to_f64() / seconds).round()} wakeups a second\n")?
+    }
+    0
+}

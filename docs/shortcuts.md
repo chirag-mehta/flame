@@ -27,7 +27,9 @@
 
 For an app that is running, ⌘ K also offers to hide, restart, quit or force quit it.
 
-**If Spotlight has ⌘ Space,** press Return on Flame's first screen and turn off **Show Spotlight search**. Until then, ⌃ ⌥ Space opens Flame and ⌃ ⌥ V opens clipboard history.
+**If Spotlight has ⌘ Space,** Flame asks for it when you first open it, and takes it over with one click. If you keep Spotlight, ⌃ ⌥ Space opens Flame and ⌃ ⌥ V opens clipboard history. To change your mind, use Settings, General. To give the keys back, turn on **Show Spotlight search** in System Settings, under Keyboard, Keyboard Shortcuts.
+
+Flame's menu bar menu has **Show Welcome**, which goes through the first steps again.
 
 ## Settings
 

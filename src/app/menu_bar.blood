@@ -22,6 +22,7 @@ priv fn menu_lines(paused: bool) -> Vec<Vec<MenuLine>> {
             MenuLine { name: "Refresh Index", command: .RefreshIndex, symbol: "arrow.clockwise" }
         ]
         [
+            MenuLine { name: "Show Welcome", command: .OpenWelcome, symbol: "hand.wave" }
             MenuLine { name: "Settings…", command: .OpenSettings, symbol: "gearshape", key: "," }
             MenuLine { name: "Quit Flame", command: .Quit, symbol: "power", key: "q" }
         ]

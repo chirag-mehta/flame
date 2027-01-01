@@ -1,0 +1,57 @@
+namespace flame
+
+// Movement. A layer stays where it was put, and these only play on top of it.
+
+priv fn prefers_stillness() -> bool needs { Mac } { Mac.wants_stillness(Mac.workspace(Mac.workspaces())) }
+
+// Goes through these values at these moments, which run from 0 to 1.
+priv fn through(what: str, values: Vec<f64>, moments: Vec<f64>, seconds: f64) -> Thing needs { Mac } {
+    let motion = Mac.motion_of(Mac.stepped_motions(), ns(what))
+    Mac.set_steps(motion, list([fraction(value) for value in values]))
+    Mac.set_step_times(motion, list([fraction(moment) for moment in moments]))
+    Mac.set_duration(motion, seconds)
+    Mac.set_timings(motion, list([ease() for _ in 1..values.len()]))
+    motion
+}
+
+priv fn ease() -> Thing needs { Mac } { Mac.timing(Mac.timings(), constant(c"kCAMediaTimingFunctionEaseInEaseOut")) }
+
+// Fast at first, and then it takes its time to arrive.
+priv fn arriving() -> Thing needs { Mac } { Mac.curve(Mac.timings(), 0.16f32, 1.0f32, 0.3f32, 1.0f32) }
+
+priv fn play_forever(layer: Thing, motion: Thing, name: str) needs { Mac } {
+    Mac.set_repeats(motion, std.f32.INFINITY)
+    Mac.move_layer(layer, motion, ns(name))
+}
+
+// From one value to where the layer is now.
+priv fn move_from(what: str, value: f64, seconds: f64) -> Thing needs { Mac } {
+    let motion = Mac.motion_of(Mac.motions(), ns(what))
+    Mac.set_from(motion, fraction(value))
+    Mac.set_duration(motion, seconds)
+    Mac.set_timing(motion, arriving())
+    motion
+}
+
+// A view fades in and rises into place, each a little after the one before it.
+priv fn arrive(view: Thing, order: u64) needs { Mac } {
+    Mac.set_layered(view, true)
+    let layer = Mac.layer(view) ?? return
+    let start = Mac.layer_time(layer, Mac.media_time(), .None) + 0.055 * order.to_f64()
+    let moves: Vec<Thing> = [move_from("opacity", 0.0, 0.5)]
+    if !prefers_stillness() { moves.push(move_from("transform.translation.y", 16.0, 0.7)) }
+    for i in 0..moves.len() {
+        Mac.set_start(moves[i], start)
+        Mac.set_outside(moves[i], constant(c"kCAFillModeBackwards"))
+        Mac.move_layer(layer, moves[i], ns("arrive $i"))
+    }
+}
+
+// What changes on layers in between moves there in this time.
+priv fn start_change(seconds: f64) needs { Mac } {
+    Mac.begin_update(Mac.screen_updates())
+    Mac.set_update_time(Mac.screen_updates(), seconds)
+    Mac.set_update_timing(Mac.screen_updates(), arriving())
+}
+
+priv fn end_change() needs { Mac } { Mac.end_update(Mac.screen_updates()) }

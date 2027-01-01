@@ -9,6 +9,7 @@ enum Kind {
     Window, FlameSettings, Command // Something Flame does.
     Sum, Temperature, Time, Colour // An answer.
     Clipboard, Snippet, Emoji
+    Example // Something to try.
 }
 
 @derive(std.Json)

@@ -48,7 +48,7 @@ priv fn obey(mut s: State, command: Command) needs { Mac, std.sys.Fs } {
             // Pasting is what is missing on those tabs.
             if s.visible && s.tab != .Search && !Mac.can_paste() { open_page(mut s, .Access) } else { open_settings(mut s) }
         }
-        .OpenPage(page) => open_page(mut s, page)
+        .OpenPage(page) => { close_welcome(mut s); open_page(mut s, page) }
         .ToggleLogin => toggle_login(mut s)
         .RecordShortcut(slot) => start_recording(mut s, slot)
         .ResetShortcut(slot) => new_shortcut(mut s, slot, OPENERS[slot].standard.clone())
@@ -57,9 +57,14 @@ priv fn obey(mut s: State, command: Command) needs { Mac, std.sys.Fs } {
         .DeleteSnippet => delete_picked(mut s)
         .SaveSnippet => save_draft(mut s)
         .CancelSnippet => cancel_draft(mut s)
+        .TakeSpotlightKey => take_spotlight_key(mut s)
         .OpenKeyboardSettings => open_keyboard_settings(s.settings)
         .OpenDiskAccess => { s.settings.reread = true; privacy_pane("Privacy_AllFiles") }
         .OpenAccessibility => { s.settings.reread = false; ask_for_access() }
+
+        .OpenWelcome => open_welcome(mut s, steps_for(s.shortcuts.spotlight, Mac.trusted()))
+        .Continue => next_step(mut s)
+        .ShowDiskImage => show_disk_image()
     }
 }
 

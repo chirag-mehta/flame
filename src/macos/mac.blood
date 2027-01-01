@@ -800,6 +800,65 @@ extern service Mac {
     @objc_class("NSValue") fn boxed_values() -> Thing
     @objc("valueWithCATransform3D:") fn a_turn(class: Thing, move turn: Turn) -> Thing
 
+    @objc("setTimingFunctions:") fn set_timings(motion: Thing, timings: Thing)
+    @objc("setFillMode:") fn set_outside(motion: Thing, mode: Thing)
+    @objc("begin") fn begin_update(class: Thing)
+    @objc("commit") fn end_update(class: Thing)
+    @objc("setAnimationDuration:") fn set_update_time(class: Thing, seconds: f64)
+    @objc("setAnimationTimingFunction:") fn set_update_timing(class: Thing, timing: Thing)
+
+    // The welcome, which is layers more than views.
+    @objc_class("CALayer") fn layers() -> Thing
+    @objc("setPosition:") fn set_position(layer: Thing, move at: Point)
+    @objc("setAnchorPoint:") fn set_anchor(layer: Thing, move at: Point)
+    @objc("setTransform:") fn set_form(layer: Thing, move turn: Turn)
+    @objc("setOpacity:") fn set_opacity(layer: Thing, much: f32)
+    @objc("setContents:") fn set_contents(layer: Thing, image: Option<Thing>)
+    @objc("setContentsScale:") fn set_sharpness(layer: Thing, scale: f64)
+    @objc("layerContentsForContentsScale:") fn contents_at(image: Thing, scale: f64) -> Option<Thing>
+    @objc("CGImage") fn image_of(bitmap: Thing) -> Option<Thing>
+    @objc("setType:") fn set_light_kind(layer: Thing, kind: Thing)
+    @objc("subviews") fn views_in(view: Thing) -> Thing
+    @objc_class("CATextLayer") fn word_layers() -> Thing
+    @objc("setString:") fn set_word(layer: Thing, text: Thing)
+    @objc("setFont:") fn set_word_font(layer: Thing, font: Thing)
+    @objc("setFontSize:") fn set_word_size(layer: Thing, size: f64)
+    @objc("setForegroundColor:") fn set_word_colour(layer: Thing, colour: Thing)
+    @objc("setAlignmentMode:") fn set_word_side(layer: Thing, side: Thing)
+    @objc_class("CAEmitterLayer") fn emitters() -> Thing
+    @objc("setEmitterPosition:") fn set_source(layer: Thing, move at: Point)
+    @objc("setEmitterSize:") fn set_source_size(layer: Thing, move size: Point)
+    @objc("setEmitterShape:") fn set_source_shape(layer: Thing, shape: Thing)
+    @objc("setRenderMode:") fn set_mixing(layer: Thing, mode: Thing)
+    @objc("setEmitterCells:") fn set_cells(layer: Thing, cells: Thing)
+    @objc("setScale:") fn set_scale_all(layer: Thing, scale: f32)
+    @objc_class("CAEmitterCell") fn emitter_cells() -> Thing
+    @objc("emitterCell") fn new_cell(class: Thing) -> Thing
+    @objc("setBirthRate:") fn set_rate(source: Thing, each_second: f32)
+    @objc("setLifetime:") fn set_life(cell: Thing, seconds: f32)
+    @objc("setLifetimeRange:") fn set_life_range(cell: Thing, seconds: f32)
+    @objc("setEmissionLongitude:") fn set_direction(cell: Thing, angle: f64)
+    @objc("setEmissionRange:") fn set_spread(cell: Thing, angle: f64)
+    @objc("setVelocity:") fn set_speed(cell: Thing, speed: f64)
+    @objc("setVelocityRange:") fn set_speed_range(cell: Thing, speed: f64)
+    @objc("setYAcceleration:") fn set_rise(cell: Thing, much: f64)
+    @objc("setScale:") fn set_scale(cell: Thing, scale: f64)
+    @objc("setScaleRange:") fn set_scale_range(cell: Thing, scale: f64)
+    @objc("setScaleSpeed:") fn set_scale_change(cell: Thing, each_second: f64)
+    @objc("setAlphaSpeed:") fn set_fading(cell: Thing, each_second: f32)
+    @objc("setColor:") fn set_paint(cell: Thing, colour: Thing)
+    @c_symbol("flame_welcome_closing") fn welcome_closer() -> std.ffi.CFn<fn(Thing, u64, Thing) -> bool>
+
+    // Timing other launchers.
+    fn effort_of(pid: i32, version: i32, @ptr mut counts: [u64]) -> i32 = "proc_pid_rusage"
+    fn events_counted(source: i32, kind: u32) -> u32 = "CGEventSourceCounterForEventType"
+    fn idle_time(source: i32, kind: u32) -> f64 = "CGEventSourceSecondsSinceLastEventType"
+    @objc("localizedName") fn app_name(app: Thing) -> Option<Thing>
+
+    // Spotlight's shortcut.
+    @objc("initWithSuiteName:") fn defaults_for(empty: Thing, app: Thing) -> Option<Thing>
+    @objc("addEntriesFromDictionary:") fn add_entries(dictionary: Thing, more: Thing)
+
     // The launcher's window.
     @objc_super("resignKeyWindow") fn leave_up(window: Thing, class: Thing)
     @objc("setFrameOrigin:") fn set_corner_place(window: Thing, move to: Point)

@@ -53,7 +53,7 @@ priv fn panel_target(s: State) -> str {
 }
 
 priv fn open_panel(mut s: State) needs { Mac } {
-    if s.cursor >= s.rows.len() { return }
+    if s.cursor >= s.rows.len() || s.rows[s.cursor].kind == .Example { return }
     s.navigated = true // Results that arrive later keep this one selected.
     s.awaiting_enter = false
     s.hints = false

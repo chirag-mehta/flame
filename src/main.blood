@@ -24,6 +24,8 @@ priv fn command_line(args: Vec<str>) -> u8 needs { Mac, std.sys.Env, std.sys.Fs,
         "challenge" => challenge(rest)?
         "bench" if rest.is_empty() => { benchmark()?; 0 }
         "bench" if rest.len() == 1 && rest[0] == "ui" => { bench_panel()?; 0 }
+        "race" if rest.len() == 3 => race(rest)?
+        "rest" if !rest.is_empty() => rest_report(rest)?
         "screenshots" if !rest.is_empty() => screenshots(rest[0], rest.slice(1, rest.len()))?
         "play" if rest.len() == 2 => play(rest[0], rest[1])?
         "--icons" if rest.len() == 1 => if icons(rest[0]) { 0 } else { 1 }

@@ -150,7 +150,7 @@ priv fn open_demo(mut s: State, name: str) -> Option<Thing> needs { Mac, std.sys
         look_up(mut s, "")
         return .Some((s.front.face ?? return .None).window)
     }
-    let pages: Vec<(str, Page)> = [("settings", .General), ("settings-snippets", .Snippets), ("settings-access", .Access), ("setup", .Spotlight)]
+    let pages: Vec<(str, Page)> = [("settings", .General), ("settings-snippets", .Snippets), ("settings-access", .Access)]
     for (known, page) in pages {
         if known != name { continue }
         s.settings.page = page

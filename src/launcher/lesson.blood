@@ -1,0 +1,31 @@
+namespace flame
+
+// What to try first. After the welcome, the launcher lists these in place of your apps. Choosing one types it for you.
+
+priv struct Example { words: str, shows: str, symbol: str }
+
+priv const EXAMPLES: [Example; 7] = [
+    Example { words: "calender", shows: "Apps, files and folders. Typing mistakes are fine", symbol: "magnifyingglass" }
+    Example { words: "20% off 150", shows: "Sums", symbol: "equal" }
+    Example { words: "72f to c", shows: "Temperatures", symbol: "thermometer.medium" }
+    Example { words: "9am tokyo to london", shows: "Times in other cities", symbol: "clock" }
+    Example { words: ":tada", shows: "Emoji and snippets. This works in any app too", symbol: "face.smiling" }
+    Example { words: "github.com", shows: "Websites and your bookmarks", symbol: "globe" }
+    Example { words: "left half", shows: "Moves the window behind Flame", symbol: "rectangle.split.2x1" }
+]
+
+priv fn example_rows() -> Vec<Row> { [Row { kind: .Example, title: example.words.clone(), value: example.words.clone(), note: example.shows.clone() } for example in EXAMPLES] }
+
+priv fn example_symbol(words: str) -> str {
+    for example in EXAMPLES { if example.words == words { return example.symbol.clone() } }
+    "magnifyingglass"
+}
+
+priv fn try_example(mut s: State, words: str) needs { Mac, std.sys.Fs } {
+    fill_field(s.front, words)
+    edit(mut s)
+}
+
+test "an example is one that Flame can answer" {
+    for example in EXAMPLES { assert !example_symbol(example.words).is_empty() && !example.shows.is_empty() }
+}

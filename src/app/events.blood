@@ -44,6 +44,12 @@ priv enum Event {
     SettingsFocused
     SettingsLeft
 
+    KeyDue(u64) // Spotlight may have let go of ⌘Space. The number says how often to look again.
+    AccessDue(u64) // You may have let Flame in. The number says which step of the welcome waits for it.
+    StepOver(u64)
+    WelcomeOver(u64) // The launcher takes over.
+    WelcomeClosing
+
     Signal(Signal)
 }
 
@@ -112,7 +118,7 @@ priv fn next_event(mut s: State, seconds: f64 = 1000000000.0) -> Option<Event> n
         if waiting_event() is .Some(event) { return .Some(event) }
         let lent = Mac.open_pool()
         let heard = Mac.next_event(app, ~0, until, constant(c"NSDefaultRunLoopMode"), true)
-        if heard is .Some(e) { if !settings_took(mut s, e) && !launcher_took(mut s, e) { Mac.pass_on(app, e) } }
+        if heard is .Some(e) { if !welcome_took(mut s, e) && !settings_took(mut s, e) && !launcher_took(mut s, e) { Mac.pass_on(app, e) } }
         Mac.close_pool(lent)
         if heard is .None { return .None }
     }

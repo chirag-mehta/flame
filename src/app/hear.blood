@@ -6,7 +6,7 @@ priv fn hear(mut s: State, move event: Event) needs { Mac, std.sys.Fs } {
     if s.panel.open && panel_took(mut s, event) { return }
     match event {
         .Do(command) => obey(mut s, command)
-        .ShortcutPressed(command) => { if !recorded(mut s, command) { obey(mut s, command) } }
+        .ShortcutPressed(command) => { if !recorded(mut s, command) && !welcome_heard(mut s, command) { obey(mut s, command) } }
         .Opened => greet(mut s)
         .Asked(words) => { s.front.asked = .Some(words); show(mut s, .Search) }
 
@@ -47,6 +47,12 @@ priv fn hear(mut s: State, move event: Event) needs { Mac, std.sys.Fs } {
         .SettingsFocused => settings_focused(mut s)
         .SettingsLeft => stop_recording(mut s)
 
+        .KeyDue(left) => look_for_key(mut s, left)
+        .AccessDue(turn) => look_for_access(mut s, turn)
+        .StepOver(turn) => step_over(mut s, turn)
+        .WelcomeOver(turn) => hand_over(mut s, turn)
+        .WelcomeClosing => close_welcome(mut s)
+
         .Signal(.ClipboardDue) => watch_clipboard(mut s)
         .Signal(.CheckupDue) => check_up(mut s)
         .Signal(.IndexDue) => reread(mut s)
@@ -56,7 +62,10 @@ priv fn hear(mut s: State, move event: Event) needs { Mac, std.sys.Fs } {
 
 // You opened Flame from Finder or the Dock.
 priv fn greet(mut s: State) needs { Mac, std.sys.Fs } {
-    if s.shortcuts.spotlight { open_page(mut s, .Spotlight) }
+    s.welcome.stray = astray(said(.Some(Mac.bundle_path(Mac.main_bundle(Mac.bundles())))))
+    if s.welcome.stray { open_welcome(mut s, [.Hello]) }
+    else if !welcomed() { open_welcome(mut s, steps_for(s.shortcuts.spotlight, Mac.trusted())) }
+    else if s.shortcuts.spotlight { open_welcome(mut s, [.Keys, .Try]) }
     else if s.shortcuts.slots[SEARCH].waiting { open_page(mut s, .General) }
     else { show(mut s, .Search) }
 }

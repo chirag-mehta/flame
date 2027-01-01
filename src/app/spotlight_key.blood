@@ -1,0 +1,46 @@
+namespace flame
+
+// Takes ⌘Space over from Spotlight, if you say so. It is the same switch as “Show Spotlight search” in System Settings,
+// under Keyboard, Keyboard Shortcuts, Spotlight, and you can turn it on again there.
+
+// macOS numbers its own shortcuts. This one is “Show Spotlight search”.
+priv const SPOTLIGHT_KEY: str = "64"
+priv const MAC_SHORTCUTS: str = "com.apple.symbolichotkeys"
+priv const RELOAD: str = "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings"
+
+// False if Flame would rather not. Then you can do it yourself.
+priv fn turn_off_spotlight_key(home: str) -> bool needs { Mac, std.sys.Fs } {
+    let store = Mac.lend(Mac.defaults_for(Mac.alloc(Mac.defaults()), ns(MAC_SHORTCUTS)) ?? return false)
+    let all = Mac.lend(Mac.new(Mac.growing_groups()))
+    if Mac.saved_group(store, ns("AppleSymbolicHotKeys")) is .Some(saved) { Mac.add_entries(all, saved) }
+    // A Mac where nobody changed a shortcut has no list. If there is one that can't be read, writing would lose the rest of it.
+    else if std.sys.Fs.exists("$home/Library/Preferences/$MAC_SHORTCUTS.plist") ?? true { return false }
+    let keys = list([Mac.a_number(Mac.numbers(), n.to_i64()) for n in [32u64, KEY_SPACE, COMMAND]])
+    let value = pairs([(ns("type"), ns("standard")), (ns("parameters"), keys)])
+    Mac.set_entry(all, pairs([(ns("enabled"), Mac.a_flag(Mac.numbers(), false)), (ns("value"), value)]), ns(SPOTLIGHT_KEY))
+    Mac.save_setting(store, all, ns("AppleSymbolicHotKeys"))
+    let task = Mac.lend(Mac.new(Mac.tasks()))
+    Mac.set_program(task, Mac.file_link(Mac.links(), ns(RELOAD)))
+    Mac.set_arguments(task, list([ns("-u")]))
+    Mac.launch(task, 0)
+}
+
+// macOS takes a moment to let go, so Flame asks a few times.
+priv const KEY_TRIES: u64 = 20
+
+priv fn take_spotlight_key(mut s: State) needs { Mac, std.sys.Fs } {
+    if !s.shortcuts.spotlight { return }
+    if turn_off_spotlight_key(s.home) { deliver_later(150, .KeyDue(KEY_TRIES)) } else { spotlight_kept_key(mut s) }
+}
+
+priv fn look_for_key(mut s: State, left: u64) needs { Mac } {
+    if !s.shortcuts.spotlight { return }
+    regain_shortcuts(mut s)
+    if !s.shortcuts.spotlight { return }
+    if left > 0 { deliver_later(150, .KeyDue(left - 1)) } else { spotlight_kept_key(mut s) }
+}
+
+priv fn spotlight_kept_key(mut s: State) needs { Mac } {
+    welcome_stuck(mut s)
+    if settings_open(s.settings) { open_keyboard_settings(s.settings) }
+}

@@ -8,7 +8,6 @@ priv fn show(mut s: State, tab: Tab) needs { Mac, std.sys.Fs } {
     close_panel(mut s)
     leave_folders(mut s.browser)
     s.preview = false
-    if s.settings.page == .Spotlight && settings_open(s.settings) { close_settings(mut s) }
     let opened = !s.visible
     s.visible = true
     s.tab = tab
@@ -20,10 +19,12 @@ priv fn show(mut s: State, tab: Tab) needs { Mac, std.sys.Fs } {
     if opened { s.index.checked.clear() }
     open_face(mut s.front)
     edit(mut s, opened)
+    close_welcome(mut s) // It was in the same place, so now the launcher covers it.
 }
 
 priv fn hide(mut s: State) needs { Mac } {
     close_panel(mut s)
+    if !s.raw.is_empty() { s.welcome.lesson = false } // You have tried something.
     s.awaiting_enter = false
     s.visible = false
     s.hints = false

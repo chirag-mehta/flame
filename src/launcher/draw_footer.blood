@@ -7,6 +7,11 @@ priv fn draw_footer(on: Paper, s: State) needs { Mac } {
     let right: u64 = 696
     if s.cursor < s.rows.len() {
         let row = s.rows[s.cursor]
+        if row.kind == .Example {
+            let _try = on.hint(.Choose, "Try", "↵", right, 475, "")
+            let _others = on.hint(.NextTab, "Clipboard, snippets and emoji", "⇥", 24, 475, "left")
+            return
+        }
         right -= on.hint(.OpenActions, "Actions", "⌘K", right, 475, "") + 18
         if s.hints {
             draw_shortcuts(on, row.kind, right, can_google(s))

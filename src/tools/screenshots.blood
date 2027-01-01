@@ -21,6 +21,7 @@ priv fn screenshots(folder: str, names: Vec<str>) -> u8 needs { Mac, std.sys.Fs,
     clipboard_pages(mut s, mut shoot, window)
     snippet_pages(mut s, mut shoot, window)
     settings_pages(mut s, mut shoot)
+    welcome_pages(mut s, mut shoot)
     menu_pages(mut s, mut shoot)
     finish_history(mut s.history)
     std.sys.Fs.remove_tree("$folder/demo-history")?
@@ -71,6 +72,10 @@ priv fn search_pages(mut s: State, mut shoot: Shoot, window: Thing) needs { Mac,
         look_up(mut s, words)
         shoot.take(mut s, window, name)
     }
+    s.welcome.lesson = true
+    look_up(mut s, "")
+    shoot.take(mut s, window, "lesson")
+    s.welcome.lesson = false
     look_up(mut s, "~/Projects/Orchid/")
     shoot.take(mut s, window, "browse")
     leave_folders(mut s.browser)
@@ -137,7 +142,7 @@ priv fn snippet_pages(mut s: State, mut shoot: Shoot, window: Thing) needs { Mac
 
 priv fn settings_pages(mut s: State, mut shoot: Shoot) needs { Mac } {
     let window = hidden_settings(mut s) ?? return
-    let pages: Vec<(str, Page)> = [("settings", .General), ("settings-snippets", .Snippets), ("settings-access", .Access), ("setup", .Spotlight)]
+    let pages: Vec<(str, Page)> = [("settings", .General), ("settings-snippets", .Snippets), ("settings-access", .Access)]
     for (name, page) in pages {
         s.settings.page = page
         shoot.take_settings(mut s, window, name)
@@ -145,13 +150,38 @@ priv fn settings_pages(mut s: State, mut shoot: Shoot) needs { Mac } {
     s.shortcuts.spotlight = true
     s.shortcuts.slots[SEARCH].waiting = true
     s.shortcuts.slots[SEARCH].now = OPENERS[SEARCH].temporary.clone()
-    shoot.take_settings(mut s, window, "setup-spotlight")
     s.settings.page = .General
     shoot.take_settings(mut s, window, "settings-spotlight")
     s.settings.page = .Snippets
     s.settings.editing = true
     s.settings.original = s.snippets[2].clone()
     shoot.take_settings(mut s, window, "settings-editor")
+}
+
+// Nothing moves in these, or no two sets would be alike.
+priv fn welcome_pages(mut s: State, mut shoot: Shoot) needs { Mac } {
+    s.welcome.still = true
+    s.welcome.steps = steps_for(true, false)
+    for (name, step) in [("welcome", WelcomeStep.Hello), ("welcome-keys", .Keys), ("welcome-access", .Access), ("welcome-try", .Try)] {
+        let window = hidden_welcome(mut s, step) ?? return
+        shoot.take(mut s, window, name)
+    }
+    s.welcome.stray = true
+    let first = hidden_welcome(mut s, .Hello) ?? return
+    shoot.take(mut s, first, "welcome-disk-image")
+    s.welcome.stray = false
+}
+
+priv fn hidden_welcome(mut s: State, step: WelcomeStep) -> Option<Thing> needs { Mac } {
+    s.welcome.step = step
+    draw_step(mut s)
+    let window = s.welcome.window?
+    Mac.set_alpha(window, 0.0)
+    Mac.set_spaces(window, 1 | 16)
+    Mac.bring_up(window)
+    Mac.set_corner_place(window, AWAY)
+    Mac.set_alpha(window, 1.0)
+    .Some(window)
 }
 
 priv fn menu_pages(mut s: State, mut shoot: Shoot) needs { Mac } {

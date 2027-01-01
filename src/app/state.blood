@@ -28,6 +28,7 @@ priv struct State {
     panel: ActionPanel = ActionPanel {}
     browser: Browser = Browser {}
     settings: SettingsWindow = SettingsWindow {}
+    welcome: Welcome = Welcome {}
     picker: Picker = Picker {}
     windows: Windows = Windows {}
     shortcuts: Shortcuts = Shortcuts {}

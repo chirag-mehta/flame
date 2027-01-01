@@ -31,7 +31,7 @@ pub fn Kind.actions(kind: Kind, status: Status = .Plain) -> Vec<Vec<Action>> {
         .Sum | .Temperature | .Time | .Colour => [[.Copy]]
         .Command => [[.Run, .Copy]]
         .Website => [[.Open, .Copy], [if status == .Yours { .RemoveWebsite } else { .AddWebsite }]]
-        .Window | .Setting | .FlameSettings | .Google => [[.Open]]
+        .Window | .Setting | .FlameSettings | .Google | .Example => [[.Open]]
     }
 }
 

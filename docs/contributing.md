@@ -9,6 +9,7 @@ Start with `src/app/state.blood`, which holds everything Flame knows, and `src/a
 | Folder | What is in it |
 | --- | --- |
 | `src/app` | Starting up, the main loop, the state, events and commands |
+| `src/welcome` | What you see the first time you open Flame |
 | `src/launcher` | The launcher's window: its list, its keys and how it is drawn |
 | `src/search` | Turning what you typed into ranked results |
 | `src/index` | Finding apps, folders and files, and asking Spotlight |

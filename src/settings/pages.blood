@@ -4,46 +4,20 @@ namespace flame
 
 priv fn draw_settings(mut s: State) needs { Mac } {
     let page = s.settings.page
-    settings_window(mut s.settings, match page { .Spotlight => 290, .General => if s.shortcuts.spotlight { 458 } else { 368 }, .Access => 376, .Snippets => 500 })
-    if page == .Spotlight { spotlight_page(s.settings, s.shortcuts) }
+    settings_window(mut s.settings, match page { .General => if s.shortcuts.spotlight { 458 } else { 368 }, .Access => 376, .Snippets => 500 })
+    page_icon(s.settings, mark(), .None, area(30, 42, 32, 32))
+    if s.settings.editing { editor_page(mut s.settings) }
     else {
-        page_icon(s.settings, mark(), .None, area(30, 42, 32, 32))
-        if s.settings.editing { editor_page(mut s.settings) }
-        else {
-            page_tab(s.settings, .General, "General", area(74, 40, 100, 36))
-            page_tab(s.settings, .Snippets, "Snippets", area(184, 40, 106, 36))
-            page_tab(s.settings, .Access, "Access", area(300, 40, 90, 36))
-            match page {
-                .General => general_page(mut s.settings, s.shortcuts)
-                .Access => access_page(s.settings)
-                _ => snippets_page(mut s.settings, s.snippets)
-            }
+        page_tab(s.settings, .General, "General", area(74, 40, 100, 36))
+        page_tab(s.settings, .Snippets, "Snippets", area(184, 40, 106, 36))
+        page_tab(s.settings, .Access, "Access", area(300, 40, 90, 36))
+        match page {
+            .General => general_page(mut s.settings, s.shortcuts)
+            .Access => access_page(s.settings)
+            .Snippets => snippets_page(mut s.settings, s.snippets)
         }
     }
     show_settings(s.settings)
-}
-
-// The small window for the first start, while Spotlight still has ⌘Space.
-priv fn spotlight_page(w: SettingsWindow, k: Shortcuts) needs { Mac } {
-    page_icon(w, mark(), .None, area(191, 30, 58, 58))
-    let search = k.slots[SEARCH]
-    if k.spotlight {
-        page_headline(w, "Spotlight is using ⌘Space", 104)
-        let _how = page_text(w, .Centred, "Turn off “Show Spotlight search” to switch to Flame.", area(16, 141, 408, 20))
-        page_button(w, .Primary, .OpenKeyboardSettings, "Open Keyboard Settings", area(110, 182, 220, 40))
-        page_button(w, .Quiet, .Toggle(.Search), if search.key != 0 { "Use ${shortcut_name(search.now)} for now" } else { "Open Flame" }, area(98, 229, 244, 30))
-    } else if search.waiting || search.key == 0 {
-        page_headline(w, "⌘Space is still in use", 112)
-        page_button(w, .Primary, .OpenPage(.General), "Choose a shortcut", area(110, 183, 220, 40))
-    } else {
-        page_headline(w, "Press ⌘Space", 110)
-        let _ready = page_text(w, .Centred, "Flame is ready.", area(16, 148, 408, 20))
-        page_button(w, .Quiet, .Toggle(.Search), "Open Flame", area(110, 190, 220, 36))
-    }
-}
-
-priv fn page_headline(w: SettingsWindow, text: str, y: u64) needs { Mac } {
-    if page_text(w, .Heading, text, area(16, y, 408, 32)) is .Some(label) { Mac.set_side(label, 1) }
 }
 
 priv fn general_page(mut w: SettingsWindow, k: Shortcuts) needs { Mac } {
@@ -51,8 +25,8 @@ priv fn general_page(mut w: SettingsWindow, k: Shortcuts) needs { Mac } {
     let y: u64 = 90
     if k.spotlight {
         let _title = page_text(w, .Title, "Spotlight is using ⌘Space", area(32, 98, 408, 22))
-        let _how = page_text(w, .Body, "Turn off “Show Spotlight search” to switch to Flame.", area(32, 125, 408, 22))
-        page_button(w, .Primary, .OpenKeyboardSettings, "Spotlight Shortcuts…", area(463, 106, 185, 36))
+        let _how = page_text(w, .Body, "Flame can take these keys over. You can give them back in System Settings.", area(32, 125, 408, 22))
+        page_button(w, .Primary, .TakeSpotlightKey, "Use ⌘Space", area(518, 106, 130, 36))
         page_rule(w, 171)
         y = 180
     }

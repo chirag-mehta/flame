@@ -143,16 +143,19 @@ priv fn type_into(window: Thing, field: Thing, at: Span) needs { Mac } {
 
 priv fn end_of(field: Thing) -> Span needs { Mac } { Span { start: Mac.length(Mac.words_in(field)), size: 0 } }
 
+// On the screen with the pointer, a little above the middle.
+priv fn place_launcher(window: Thing) needs { Mac } {
+    let space = Mac.screen_space(screen_with(Mac.pointer(Mac.event_class())) ?? return)
+    let size = Mac.place_on_screen(window)
+    Mac.set_corner_place(window, Point { x: (space.x + space.w / 2.0 - size.w / 2.0).round(), y: (space.y + (space.h - size.h) * 0.64).round() })
+}
+
 priv fn open_face(mut f: Front) needs { Mac } {
     let face = f.face ?? return
     let showing = Mac.is_showing(face.window)
     if !showing {
         set_app_behind(Mac.front_app(Mac.workspace(Mac.workspaces())))
-        if screen_with(Mac.pointer(Mac.event_class())) is .Some(screen) {
-            let space = Mac.screen_space(screen)
-            let size = Mac.place_on_screen(face.window)
-            Mac.set_corner_place(face.window, Point { x: (space.x + space.w / 2.0 - size.w / 2.0).round(), y: (space.y + (space.h - size.h) * 0.64).round() })
-        }
+        place_launcher(face.window)
         forget_command(mut f)
     }
     let asked = std.mem.take(mut f.asked)

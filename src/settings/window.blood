@@ -107,7 +107,7 @@ priv fn forget_page(mut w: SettingsWindow) {
 }
 
 priv fn settings_window(mut w: SettingsWindow, height: u64) needs { Mac } {
-    let frame = Rect { x: 0.0, y: 0.0, w: if w.page == .Spotlight { 440.0 } else { 680.0 }, h: height.to_f64() }
+    let frame = Rect { x: 0.0, y: 0.0, w: 680.0, h: height.to_f64() }
     let window = w.window ?? {
         // A title bar with a close and a minimise button, and the page under all of it.
         let made = Mac.window_at(Mac.alloc(Mac.window_class()), frame, 1 | 2 | 4 | 1 << 15, 2, false)
@@ -137,7 +137,6 @@ priv fn close_settings(mut s: State) needs { Mac } {
     Mac.shut(window)
     forget_page(mut s.settings)
     Mac.set_content(window, new_canvas(NO_PLACE))
-    if s.settings.page == .Spotlight { s.settings.page = .General }
     stop_editing(mut s.settings)
 }
 

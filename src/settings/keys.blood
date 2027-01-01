@@ -50,10 +50,6 @@ priv fn list_key(mut w: SettingsWindow, key: u64, focus: Option<Thing>) -> bool 
 
 // Return presses the button that the page is about.
 priv fn press_main_button(w: SettingsWindow, focus: Option<Thing>) -> bool needs { Mac } {
-    if w.page == .Spotlight {
-        let _pressed = press_button(w, .OpenKeyboardSettings) || press_button(w, .OpenPage(.General)) || press_button(w, .Toggle(.Search))
-        return true
-    }
     let on_button = if focus is .Some(view) { Mac.is_a(view, Mac.buttons()) } else { false }
     w.page == .Access && !Mac.trusted() && !on_button && press_button(w, .OpenAccessibility)
 }
@@ -70,11 +66,10 @@ priv fn to_field(name: std.ffi.CStr) needs { Mac } { let _ = Mac.send_action(the
 // With Command held.
 priv fn settings_command(mut s: State, key: u64, shift: bool, focus: Option<Thing>) -> bool needs { Mac } {
     let editing = s.settings.editing
-    let pages = !editing && s.settings.page != .Spotlight
     match key {
-        KEY_1 => { if pages { deliver(.Do(.OpenPage(.General))) } }
-        KEY_2 => { if pages { deliver(.Do(.OpenPage(.Snippets))) } }
-        KEY_3 => { if pages { deliver(.Do(.OpenPage(.Access))) } }
+        KEY_1 => { if !editing { deliver(.Do(.OpenPage(.General))) } }
+        KEY_2 => { if !editing { deliver(.Do(.OpenPage(.Snippets))) } }
+        KEY_3 => { if !editing { deliver(.Do(.OpenPage(.Access))) } }
         KEY_W => close_settings(mut s)
         KEY_N => { if !editing { deliver(.Do(.NewSnippet)) } }
         KEY_S | KEY_RETURN => { if editing { deliver(.Do(.SaveSnippet)) } }

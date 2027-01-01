@@ -9,7 +9,7 @@ enum Tab { Search, Clipboard, Snippets, Emoji }
 priv const TABS: [Tab; 4] = [.Search, .Clipboard, .Snippets, .Emoji]
 
 @derive(Copy, Eq, Show)
-priv enum Page { General, Snippets, Access, Spotlight } // Spotlight is the small window that frees ⌘Space.
+priv enum Page { General, Snippets, Access }
 
 @derive(Copy, Eq, Show)
 enum Command {
@@ -50,13 +50,18 @@ enum Command {
     DeleteSnippet
     SaveSnippet
     CancelSnippet
+    TakeSpotlightKey // ⌘Space, for Flame.
     OpenKeyboardSettings
     OpenDiskAccess
     OpenAccessibility
+
+    OpenWelcome
+    Continue // To the next step of the welcome.
+    ShowDiskImage
 }
 
 // macOS lets a control carry one number, so each command that a control can send has one: its place in this list.
-priv const ON_CONTROLS: [Command; 87] = [
+priv const ON_CONTROLS: [Command; 92] = [
     .Quit, .Toggle(.Search), .Toggle(.Clipboard), .Toggle(.Snippets)
     .Show(.Search), .Show(.Clipboard), .Show(.Snippets), .Show(.Emoji)
     .Choose, .SearchWeb, .EnterFolder, .LeaveFolder, .OpenActions
@@ -73,6 +78,7 @@ priv const ON_CONTROLS: [Command; 87] = [
     .OpenSettings, .OpenPage(.General), .OpenPage(.Snippets), .OpenPage(.Access), .ToggleLogin
     .RecordShortcut(0), .RecordShortcut(1), .ResetShortcut(0), .ResetShortcut(1)
     .NewSnippet, .EditSnippet, .DeleteSnippet, .SaveSnippet, .CancelSnippet, .OpenKeyboardSettings, .OpenDiskAccess, .OpenAccessibility
+    .TakeSpotlightKey, .OpenWelcome, .Continue, .ShowDiskImage, .NextTab
 ]
 
 // 0 is what macOS gives a control that says nothing, so these start at 1.

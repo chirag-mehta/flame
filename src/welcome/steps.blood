@@ -1,0 +1,171 @@
+namespace flame
+
+// The welcome's window, and what each step says. Everything is measured from the top left.
+
+// As large as the launcher and in the same place, so that one turns into the other.
+priv const WELCOME_PLACE: Rect = Rect { x: 0.0, y: 0.0, w: 720.0, h: 508.0 }
+
+priv fn welcome_ear() -> Thing needs { Mac } {
+    listener(own_class(c"FlameWelcomeEar", c"NSObject", [(Mac.selector(c"windowShouldClose:"), Mac.welcome_closer().raw(), c"B@:@")]))
+}
+
+@c_fn("flame_welcome_closing")
+pub fn on_welcome_closing(me: Thing, name: u64, window: Thing) -> bool needs { Mac } { deliver(.WelcomeClosing); false }
+
+priv fn welcome_window(mut w: Welcome) -> Thing needs { Mac } {
+    let window = w.window ?? {
+        // A close button, and the page under all of the title bar.
+        let made = Mac.window_at(Mac.alloc(Mac.window_class()), WELCOME_PLACE, 1 | 2 | 1 << 15, 2, false)
+        Mac.set_title(made, ns("Welcome to Flame"))
+        Mac.show_title(made, 1)
+        Mac.set_clear_bar(made, true)
+        Mac.set_gone_when_closed(made, false)
+        Mac.set_look(made, Mac.look_named(Mac.looks(), constant(c"NSAppearanceNameDarkAqua")))
+        Mac.set_back(made, coal())
+        Mac.set_delegate(made, .Some(welcome_ear()))
+        made
+    }
+    w.window = .Some(window)
+    window
+}
+
+priv fn clear_welcome(mut w: Welcome) needs { Mac } {
+    if w.scene is .Some(scene) { Mac.drop(scene.view) }
+    w.scene = .None
+    w.page = .None
+    w.keys = []
+    w.toggle = .None
+    if w.window is .Some(window) { Mac.set_content(window, new_canvas(WELCOME_PLACE)) }
+}
+
+priv fn draw_step(mut s: State) needs { Mac } {
+    let window = welcome_window(mut s.welcome)
+    let fresh = s.welcome.scene is .None
+    let still = s.welcome.still
+    let step = s.welcome.step
+    if fresh {
+        let content = new_canvas(WELCOME_PLACE)
+        Mac.set_layered(content, true)
+        Mac.set_content(window, content)
+        s.welcome.scene = make_scene(content, still)
+        place_launcher(window)
+    }
+    if s.welcome.page is .Some(old) { Mac.remove_view(old) }
+    let page = new_canvas(WELCOME_PLACE)
+    Mac.set_layered(page, true)
+    Mac.add_view(Mac.content(window) ?? return, page)
+    s.welcome.page = .Some(page)
+    s.welcome.keys = []
+    s.welcome.toggle = .None
+    if s.welcome.scene is .Some(scene) { place_flame(scene, step == .Hello, !fresh && !still) }
+
+    let words = match step {
+        .Hello => hello_words(page, s.welcome.stray)
+        .Keys => keys_words(mut s, page)
+        .Access => access_words(mut s, page)
+        .Try => try_words(mut s, page)
+    }
+    if s.welcome.steps.len() > 1 { draw_dots(page, s.welcome) }
+    if !still { for i in 0..words.len() { arrive(words[i], i + (if fresh { 3 } else { 1 })) } }
+    let _ = Mac.focus_on(window, .None)
+    if Mac.is_showing(window) { speak(window, said(.Some(Mac.words_in(words[0])))) }
+}
+
+// Each step gives back its words and buttons, in the order they arrive.
+priv fn hello_words(page: Thing, stray: bool) -> Vec<Thing> needs { Mac } {
+    [
+        line(page, "Flame", 284, 54, 46.0, SEMIBOLD, cream())
+        line(page, if stray { "Drag Flame to your Applications folder first, and open it there." } else { "Everything on your Mac, one shortcut away." }, 346, 24, 16.0, REGULAR, ash())
+        big_button(page, if stray { .ShowDiskImage } else { .Continue }, if stray { "Show Me" } else { "Get Started" }, 402, 168)
+    ]
+}
+
+priv fn keys_words(mut s: State, page: Thing) -> Vec<Thing> needs { Mac } {
+    s.welcome.keys = big_keys(page, "⌘Space", 128.0, s.welcome.still)
+    let other = shortcut_name(OPENERS[SEARCH].temporary)
+    let stuck = s.welcome.stuck
+    [
+        line(page, if stuck { "One switch to turn off" } else { "Open Flame with ⌘ Space?" }, 256, 38, 28.0, SEMIBOLD, cream())
+        line(page, if stuck { "Turn off “Show Spotlight search” in Keyboard Shortcuts, and Flame takes over." } else { "Spotlight uses these keys now. You can give them back in System Settings." }, 300, 24, 15.0, REGULAR, ash())
+        big_button(page, if stuck { .OpenKeyboardSettings } else { .TakeSpotlightKey }, if stuck { "Open System Settings" } else { "Use ⌘ Space" }, 352, 208)
+        small_button(page, .Continue, "Keep Spotlight, and use $other", 406)
+    ]
+}
+
+priv fn access_words(mut s: State, page: Thing) -> Vec<Thing> needs { Mac } {
+    s.welcome.toggle = access_line(page, s.welcome.still)
+    [
+        line(page, "Let Flame type for you", 256, 38, 28.0, SEMIBOLD, cream())
+        line(page, "It pastes, fills in snippets and emoji, and moves windows.", 300, 24, 15.0, REGULAR, ash())
+        big_button(page, .OpenAccessibility, "Turn On Accessibility", 352, 208)
+        small_button(page, .Continue, "Not now", 406)
+    ]
+}
+
+priv fn say_granted(w: Welcome) needs { Mac } {
+    let page = w.page ?? return
+    let all = Mac.views_in(page)
+    for i in 0..Mac.size(all) {
+        let view = Mac.item(all, i)
+        if Mac.is_a(view, Mac.buttons()) { Mac.set_hidden(view, true) }
+        else if Mac.is_a(view, Mac.fields()) && said(.Some(Mac.words_in(view))) == "Let Flame type for you" { Mac.set_words(view, ns("You’re all set")); arrive(view, 0) }
+    }
+}
+
+priv fn try_words(mut s: State, page: Thing) -> Vec<Thing> needs { Mac } {
+    let slot = s.shortcuts.slots[SEARCH]
+    if slot.key == 0 { // Another app has both of them.
+        return [
+            line(page, "Pick your own shortcut", 226, 38, 28.0, SEMIBOLD, cream())
+            line(page, "Another app is using the usual ones.", 270, 24, 15.0, REGULAR, ash())
+            big_button(page, .OpenPage(.General), "Choose a Shortcut", 322, 208)
+        ]
+    }
+    s.welcome.keys = big_keys(page, shortcut_name(slot.now), 128.0, s.welcome.still)
+    [
+        line(page, "Press ${std.text.join(keycaps(shortcut_name(slot.now), false), " ")}", 256, 38, 28.0, SEMIBOLD, cream())
+        line(page, "It works in every app. Esc puts Flame away.", 300, 24, 15.0, REGULAR, ash())
+        small_button(page, .Continue, "Or open it from here", 346)
+        line(page, "Flame opens when you log in. Settings has a switch for that.", 414, 20, 12.0, REGULAR, cinder())
+    ]
+}
+
+priv fn line(page: Thing, text: str, y: u64, height: u64, size: f64, weight: f64, colour: Thing) -> Thing needs { Mac } {
+    let label = text_label(page, text, area(60, y, 600, height), size, weight, colour)
+    Mac.set_side(label, 1)
+    label
+}
+
+priv fn command_button(page: Thing, command: Command, title: str, place: Rect, letters: Thing, colour: Thing) -> Thing needs { Mac } {
+    let button = Mac.button_with(Mac.buttons(), ns(title), .Some(ear()), Mac.selector(c"action:"))
+    Mac.set_tag(button, command.tag())
+    Mac.set_view_place(button, place)
+    Mac.set_bordered(button, false)
+    Mac.set_font(button, letters)
+    Mac.set_tint(button, .Some(colour))
+    Mac.add_view(page, button)
+    button
+}
+
+priv fn big_button(page: Thing, command: Command, title: str, y: u64, width: u64) -> Thing needs { Mac } {
+    let button = command_button(page, command, title, area(360 - width / 2, y, width, 44), font(15.0, SEMIBOLD), white())
+    round_off(button, blood_red(), 22.0)
+    button
+}
+
+priv fn small_button(page: Thing, command: Command, title: str, y: u64) -> Thing needs { Mac } {
+    command_button(page, command, title, area(210, y, 300, 30), font(13.0, MEDIUM), ash())
+}
+
+// Where you are. The bar is the one you choose results with.
+priv fn draw_dots(page: Thing, w: Welcome) needs { Mac } {
+    let base = Mac.layer(page) ?? return
+    let x = 360.0 - (w.steps.len().to_f64() * 14.0 + 8.0) / 2.0
+    for step in w.steps {
+        let here = step == w.step
+        let dot = new_layer_in(base, Mac.layers(), Rect { x: x, y: 470.0, w: if here { 20.0 } else { 6.0 }, h: 6.0 })
+        Mac.set_fill(dot, .Some(Mac.core_colour(if here { blood_red() } else { thin(cream(), 0.26) })))
+        Mac.set_corner(dot, 3.0)
+        x += if here { 28.0 } else { 14.0 }
+    }
+}
