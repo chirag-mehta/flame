@@ -1,6 +1,6 @@
 # What Flame teaches us about Blood
 
-Blood 0.0.26, macOS 26, Apple Silicon. Measurements come from one Mac. Results depend on its catalog, permissions and system load.
+Blood 0.0.30, macOS 26, Apple silicon. Older measurements used 0.0.26. Measurements come from one Mac. Results depend on its catalog, permissions and system load.
 
 ## The decision
 
@@ -35,16 +35,9 @@ The [50-query suite](../tests/challenge.json) was frozen before tuning. It inclu
 
 The no-setup run reduced misses from 40 to 3. The old build could not discover most temporary files, so this mainly measures discovery. The new build put 43 targets first without setup and 46 first with the common folder saved. Only the first evaluation on the separate [32-query holdout](../tests/holdout.json) was blind. Misses fell from 10 to 5. After seeing those results we extended typo matching to later words and normalized accented parent names. Two settings queries still missed. None of these are head-to-head relevance measurements against Alfred.
 
-### Opening the launcher before the panel changes
+### Opening, and each letter
 
-| Warm open | Median | p95 |
-| --- | ---: | ---: |
-| Alfred 5.8.2 | 32.0 ms | 40.5 ms |
-| Flame | 46.4 ms | 64.4 ms |
-
-Both apps were running. After a warmup pair, 20 pairs alternated which app opened first. A separate local probe posted each global shortcut with Core Graphics and polled the onscreen window list for the app's first nontransparent panel wider than 300 points and taller than 35 points. It dismissed each with the same shortcut. Alfred opened a 79-point-high search field and Flame a 514-point-high panel. Polling adds overhead. The endpoint says nothing about when the compositor showed the frame, when typing was accepted or when the desired result appeared.
-
-The table predates the switch to a nonactivating panel and removal of its opening animation. A repeat interrupted during use was discarded.
+[How fast Flame is](speed.md) has the current times next to Alfred, and how they were taken. Before, Flame opened in 55 ms and Alfred in 41. Two things brought that to 22: Flame draws its first list while it is closed, right after the last time you used it, and it puts its window on screen before it does anything else.
 
 ### Updating Flame's results
 

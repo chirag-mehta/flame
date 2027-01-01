@@ -1,20 +1,28 @@
 # Flame
 
-A keyboard launcher for your Mac. It is free, and written entirely in [Blood](https://github.com/anomalyco/blood).
+A keyboard launcher for your Mac. It is fast, free, and written entirely in [Blood](https://github.com/anomalyco/blood).
 
 [![Flame opening with Command Space, finding Calendar for “calender”, then a YouTube bookmark and a web address](docs/images/flame.webp)](#the-film)
 
-<p align="center"><a href="#the-film">Watch the film</a> (41 seconds, with sound)</p>
+<p align="center"><a href="#the-film">Watch the film</a> (55 seconds, with sound)</p>
 
 ## Install
 
-```sh
-git clone https://github.com/chirag-mehta/flame && cd flame && ./install.sh
+Paste this into Claude Code, Codex, Cursor or another assistant on your Mac:
+
+```text
+Install Flame on this Mac. Follow https://github.com/chirag-mehta/flame/blob/main/docs/install.md
 ```
 
-Then press <kbd>⌘</kbd> <kbd>Space</kbd>.
+Or run one line yourself:
 
-You need a Mac with Apple silicon, macOS 15 or later and Apple's developer tools (`xcode-select --install`). If you don't have Blood, the installer offers to get it. To update, run `git pull && ./install.sh`.
+```sh
+curl -fsSL https://raw.githubusercontent.com/chirag-mehta/flame/main/install.sh | bash
+```
+
+Or download [Flame.dmg](https://github.com/chirag-mehta/flame/releases/latest/download/Flame.dmg). macOS makes you [allow it once](docs/install.md#or-download-it).
+
+Flame then shows you around in a minute. You need a Mac with Apple silicon and macOS 15 or later.
 
 ## What it does
 
@@ -46,6 +54,10 @@ https://github.com/user-attachments/assets/2e3c85d1-f6cd-4c59-a894-395b6f6da21e
 
 ## Next to Alfred
 
+![Shorter is better. Opening: Flame 22 ms, Alfred 39 ms. Each letter: Flame 32 ms, Alfred 67 ms. On disk: Flame 2.9 MB, Alfred 18 MB](docs/images/speed.png)
+
+Flame 0.12 and Alfred 5.8.2 on the same M3 Pro, with the same keys. Both use 64 MB of memory, and Alfred does less while it waits. [How this was measured](docs/speed.md).
+
 ![Both find apps, files, folders, sums, web addresses and bookmarks. Clipboard history, snippets, terminal commands, emoji and moving windows are included in Flame, and need the Powerpack in Alfred, the last two with a workflow. Alfred's Powerpack has workflows, themes and sync, which Flame doesn't. Flame is free and runs on Apple silicon with macOS 15 or later. Alfred is free with a Powerpack from £40, and runs on any Mac with macOS 12 or later.](docs/images/comparison.png)
 
 From [Alfred's own pages](https://www.alfredapp.com/help/) about version 6.0.6, read on 1 January 2027. Alfred is from 2010 and does a lot that Flame doesn't, such as workflows, contacts, a dictionary and controls for your music.
@@ -55,6 +67,9 @@ From [Alfred's own pages](https://www.alfredapp.com/help/) about version 6.0.6, 
 - [Shortcuts, settings and windows](docs/shortcuts.md)
 - [Searching, browsing, websites and answers](docs/search.md)
 - [Clipboard, snippets and emoji](docs/clipboard-and-snippets.md), and what Flame keeps about you
+- [Installing, updating and removing](docs/install.md)
 - [Working on Flame](docs/contributing.md)
 - [What a desktop app in Blood is like](docs/blood.md), with measurements
 - [How the film and these pictures are made](film/README.md)
+
+Flame is under the [MIT license](LICENSE).

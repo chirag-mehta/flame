@@ -45,6 +45,10 @@ A good start:
 
 **A type can have methods.** `pub fn Paper.label(p: Paper, …)` is called as `on.label(…)`. Other files only see them if both the type and the method aren't `priv`.
 
+**Do the work before somebody waits for it.** Flame draws its first list while it is closed, so opening only has to show a window. That brought opening from 55 to 22 ms, which no faster drawing would have done.
+
+**Ask Spotlight for little.** A word of one or two letters matches tens of thousands of files and keeps Spotlight busy for seconds after Flame stopped listening. `narrows` in `src/index/spotlight.blood` decides which words are worth asking for.
+
 **Measure what you draw.** `flame bench ui` found a slowdown that no picture showed: `constant` looked each name up with `dlsym`, again and again. It remembers them now.
 
 **Hidden windows stay out of the way.** `flame play` and `flame screenshots` draw a real launcher that nobody sees. Its window refuses the keyboard, or it would catch what someone is typing elsewhere. It only shows the made-up data in `src/tools/demo.blood`.
@@ -60,7 +64,7 @@ A good start:
 
 ## Finding your way
 
-[docs/contributing.md](docs/contributing.md) has the folders and the commands. Start with `src/app/state.blood` and `src/app/hear.blood`. The README's pictures and the film come from `film/`.
+[docs/contributing.md](docs/contributing.md) has the folders and the commands, and [docs/speed.md](docs/speed.md) how Flame is timed. Start with `src/app/state.blood` and `src/app/hear.blood`. The README's pictures and the film come from `film/`, and the film from `film/script.md`.
 
 The look is solid near-black, bright text, a deep red chosen row and strong contrast. It is keyboard first, with little text.
 

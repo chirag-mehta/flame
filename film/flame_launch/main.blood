@@ -15,7 +15,7 @@ priv fn film_scene(fire: bloodshot.VideoPlate, keyboard: bloodshot.VideoPlate, w
     let clips: Vec<bloodshot.AudioClip> = []
     if with_sound {
         bloodshot.write_wav_i16(SOUND, soundtrack())?
-        clips.push(bloodshot.AudioClip.single(SOUND))
+        clips.push(bloodshot.AudioClip { fade_out_ns: bloodshot.ms(1400), ..bloodshot.AudioClip.single(SOUND) })
     }
     let album = Album {}
     album.add("home", "$MATERIAL/pages/home.png")

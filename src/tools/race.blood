@@ -2,7 +2,7 @@ namespace flame
 
 // flame race times Flame against another launcher from outside, with the same keys and the same clock for both.
 //
-//     flame race "Alfred 5" ctrl+alt+space 12
+//     flame race Alfred alt+space 20
 //
 // Each round opens one of them with its shortcut, sends it a word and closes it with Escape. It never presses Return. It
 // starts when you have been away for a while, and if you touch anything it stops and waits for you to leave again.

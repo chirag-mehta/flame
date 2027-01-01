@@ -1,0 +1,44 @@
+namespace bloodshot.flame_launch
+
+// Flame against Alfred, shorter is better. docs/speed.md says where each number comes from.
+
+struct Race { what: str, unit: str, flame: f32, alfred: f32 }
+
+priv fn races() -> Vec<Race> {
+    [
+        Race { what: "Opening", unit: "ms", flame: 22.1, alfred: 39.4 }
+        Race { what: "Each letter", unit: "ms", flame: 31.7, alfred: 67.1 }
+        Race { what: "On disk", unit: "MB", flame: 2.9, alfred: 18.0 }
+    ]
+}
+
+const SPEED_TALL: f32 = 368.0
+priv const BARS: f32 = 244.0 // Where they start,
+priv const LONGEST: f32 = 560.0 // and how long the slower one is.
+priv const EACH: f32 = 96.0
+
+fn speed(mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    stage.layer_begin(page, bloodshot.gpu.LayerTransform {})
+    let _ = bloodshot.draw_panel(mut page, "table", ui.Rect.new(30.0, 30.0, 900.0, SPEED_TALL - 60.0), bloodshot.PanelSpec { radius: 22.0, fill: COAL, border: EDGE, border_w: 1.0 })
+    let races = races()
+    for i in 0..races.len() {
+        let race = races[i]
+        let y = 44.0 + EACH * i.to_f32()
+        line("what$i", race.what, bloodshot.TypeStyle.new(24.0, ui.FACE_SEMIBOLD, CREAM).tracking(-0.01), 62.0, y + 26.0, mut stage, mut page)
+        speed_bar("f$i", "Flame", race.flame, race.alfred, race.unit, RED, CREAM, y + 9.0, mut stage, mut page)
+        speed_bar("a$i", "Alfred", race.alfred, race.alfred, race.unit, PLATE, ASH, y + 47.0, mut stage, mut page)
+    }
+    stage.layer_end(page)
+}
+
+// The name fits in the bar, or stands after it.
+priv fn speed_bar(key: str, name: str, takes: f32, most: f32, unit: str, fill: ui.Color, ink: ui.Color, y: f32, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    let wide = LONGEST * takes / most
+    let words = bloodshot.TypeStyle.new(17.0, ui.FACE_SEMIBOLD, ink)
+    let _ = bloodshot.draw_panel(mut page, "$key-bar", ui.Rect.new(BARS, y, wide, 34.0), bloodshot.PanelSpec { radius: 8.0, fill: fill })
+    let inside = wide > ends(name, words) + 28.0
+    line("$key-name", name, words, if inside { BARS + 14.0 } else { BARS + wide + 12.0 }, y + 6.5, mut stage, mut page)
+    let whole = takes >= 20.0 || takes == takes.floor()
+    let number = if whole { "${takes.round().to_i64()} $unit" } else { "${(takes * 10.0).round().to_i64() / 10}.${(takes * 10.0).round().to_i64() % 10} $unit" }
+    line("$key-takes", number, bloodshot.TypeStyle.new(19.0, ui.FACE_BOLD, ink), BARS + wide + 14.0 + (if inside { 0.0 } else { ends(name, words) + 12.0 }), y + 5.0, mut stage, mut page)
+}

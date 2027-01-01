@@ -19,6 +19,7 @@ pub struct Card {
 fn card_size(name: str) -> (f32, f32) {
     match name {
         "comparison" => (960.0, 690.0)
+        "speed" => (960.0, SPEED_TALL)
         "clipboard" => (960.0, 560.0)
         _ => (480.0, 330.0)
     }
@@ -48,6 +49,7 @@ impl bloodshot.Painter for Card {
             let still = bloodshot.gpu.LayerTransform {}
             match card.name {
                 "comparison" => { fire_wall(card.fire, moment, 0.5, whole, 1.0, mut stage, mut page); comparison(card.page, mut stage, mut page) }
+                "speed" => { fire_wall(card.fire, moment + bloodshot.ms(900), 0.5, whole, 1.0, mut stage, mut page); speed(mut stage, mut page) }
                 "clipboard" => {
                     fire_wall(card.fire, moment, 0.9, whole, 1.25, mut stage, mut page)
                     let scale: f32 = 0.96
