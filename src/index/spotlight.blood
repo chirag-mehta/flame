@@ -40,31 +40,37 @@ priv fn do_on(queue: Thing, code: u64, thing: Thing) needs { Mac } {
 
 priv fn start_search(mut l: Lookup, words: str) -> bool needs { Mac } {
     stop_search(mut l)
-    if words.is_empty() { return false }
     l.terms = words.split(" ")
+    if search_words(l.terms).is_empty() { return false }
     look_soon(mut l, true)
     true
 }
 
-// A moment later, so that only the last of a few quick keys starts a search.
+// A moment later, so that only the last of a few quick keys starts a search. Two letters match so many files that Spotlight
+// works on them for seconds, so for those you have to stop typing first.
 priv fn look_soon(mut l: Lookup, starts: bool) needs { Mac } {
     l.turn += 1
     l.starts = starts
     l.waiting = true
-    deliver_later(if starts { 25 } else { 55 }, .Index(.SearchDue(l.turn)))
+    deliver_later(if !starts { 55 } else if search_words(l.terms).any({ word => narrows(word) }) { 25 } else { 350 }, .Index(.SearchDue(l.turn)))
 }
 
-// Single letters match nearly everything, so they only count when there is nothing longer.
+// Two letters match nearly everything, but two Chinese characters are a word.
+priv fn narrows(word: str) -> bool { word.len() > 2 && wide_size(word) > 1 }
+
+// Two letters only count when there is nothing longer, and single ones never do.
 priv fn search_words(terms: Vec<str>) -> Vec<str> {
-    let long = [term.clone() for term in terms if wide_size(term) > 1]
-    let words = if long.is_empty() { terms.clone() } else { long }
+    let long = [term.clone() for term in terms if narrows(term)]
+    let words = if long.is_empty() { [term.clone() for term in terms if wide_size(term) > 1] } else { long }
     if words.len() > 8 { words.slice(0, 8) } else { words }
 }
 
-test "single letters only count when there is nothing longer" {
-    assert search_words(["a", "plan", "b", "日本"]) == ["plan", "日本"]
-    assert search_words(["a", "b"]) == ["a", "b"]
-    assert search_words(["aa", "bb", "cc", "dd", "ee", "ff", "gg", "hh", "ii"]).len() == 8
+test "short words only count when there is nothing longer" {
+    assert search_words(["2", "cups", "in", "日本"]) == ["cups", "日本"]
+    assert search_words(["my", "cv", "a"]) == ["my", "cv"]
+    assert search_words(["a", "b"]).is_empty()
+    assert search_words([""]).is_empty()
+    assert search_words(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]).len() == 8
 }
 
 priv fn look_now(mut l: Lookup) needs { Mac } {
@@ -155,6 +161,6 @@ priv fn take_search(mut l: Lookup, move found: SearchFound) -> bool needs { Mac 
         for path in found.files { if known.insert(path.clone()) { l.files.push(path.clone()) } }
     }
     for (path, kind) in found.kinds.entries() { l.kinds.insert(path.clone(), kind) }
-    if l.starts && (few || l.terms.len() > 1 || wide_size(l.terms[0]) >= 3) { look_soon(mut l, false) }
+    if l.starts && (few || search_words(l.terms).any({ word => narrows(word) })) { look_soon(mut l, false) }
     some || !l.waiting
 }

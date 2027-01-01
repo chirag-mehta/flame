@@ -27,9 +27,8 @@ press 36; sleep 2; picture keys
 press 36; sleep .35; picture keys-pressed; sleep 2; picture access
 expect "Spotlight let go of its keys" 'defaults read com.apple.symbolichotkeys AppleSymbolicHotKeys | grep -A1 "^ *64 " | grep -q "enabled = 0"'
 press 36; sleep 5; picture accessibility-settings
-sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "update access set auth_value = 2, auth_reason = 4 where client = 'local.chirag.Flame' and service = 'kTCCServiceAccessibility'; select client, service, auth_value from access where client like '%Flame%';"
+sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "update access set auth_value = 2, auth_reason = 4, auth_version = 1, csreq = null where client = 'local.chirag.Flame' and service = 'kTCCServiceAccessibility'; select client, service, auth_value from access where client like '%Flame%';"
 sudo killall tccd; sleep .5; notifyutil -p com.apple.tcc.access.changed; sleep 1.2; picture access-granted; sleep 2.5; picture try
-log show --last 12s --info --debug --predicate 'process == "tccd"' | grep -i "flame" | tail -30 | cut -c1-600
 expect "Flame noticed Accessibility" '"$HOME/.local/bin/flame" doctor | grep -q "^access *on"'
 press 49 "using command down"; sleep .25; picture pressed; sleep 1.5; picture things-to-try
 press 125; press 36; sleep 1; picture first-answer
