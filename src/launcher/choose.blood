@@ -33,6 +33,7 @@ priv fn open_row(mut s: State, row: Row) -> bool needs { Mac } {
             true
         }
         .Window => arrange_window(mut s.windows, row.placement ?? return false, true)
+        .Website => open_website(row.value)
         .Google => search_web(row.value)
         .Command => { run_command(row.value); true }
         .Sum | .Temperature | .Time | .Colour => copy_text(ns(row.value)) is .Some(_)

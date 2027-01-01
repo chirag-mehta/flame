@@ -62,7 +62,7 @@ priv fn hidden_settings(mut s: State) -> Option<Thing> needs { Mac } {
 priv fn search_pages(mut s: State, mut shoot: Shoot, window: Thing) needs { Mac, std.sys.Fs } {
     let pages: Vec<(str, str)> = [
         ("home", ""), ("search", "cal"), ("folders", "design"), ("files", "index"), ("typo", "calender"), ("sum", "(1200 + 340) * 15%"), ("temperature", "72f to c")
-        ("time", "9am tokyo to london"), ("colour", "#c61d33"), ("command", "> git status"), ("command-empty", ">"), ("google", "how to fold a paper crane")
+        ("time", "9am tokyo to london"), ("colour", "#c61d33"), ("command", "> git status"), ("command-empty", ">"), ("google", "how to fold a paper crane"), ("address", "example.org/orchid")
         ("windows", "snap"), ("window", "left half"), ("setting", "wifi"), ("preferences", "flame settings"), ("nothing", "~/nowhere/")
     ]
     for (name, words) in pages {

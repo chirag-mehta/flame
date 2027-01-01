@@ -1,6 +1,7 @@
 namespace flame
 
-// Turns what you typed into results. Apps, settings, folders and files come ranked. An answer goes first and Google last.
+// Turns what you typed into results. Apps, settings, folders and files come ranked. An address or an answer goes first, and
+// Google last.
 
 // A line that starts with > is for the terminal, so nothing else should turn up under it.
 priv fn typed_command(raw: str) -> str {
@@ -15,15 +16,23 @@ priv fn search(mut s: State) needs { Mac, std.sys.Fs } {
         return
     }
     let found = ranked_rows(mut s)
-    let rows = answers(s.query)
+    let rows: Vec<Row> = []
+    let address = web_address(s.raw)
+    if address is .Some(link) && !could_be_file(s.raw) { rows.push(website(s.raw, link)) }
+    rows.append_move(answers(s.query))
     rows.append_move(window_matches(s.query))
     if s.query.len() >= 4 && ("flame settings".starts_with(s.query) || s.query == "flame preferences") {
         rows.push(Row { kind: .FlameSettings, title: "Flame Settings", value: "preferences" })
     }
     rows.append_move(found)
-    if google(s.query, rows.len(), s.waiting) { rows.push(Row { kind: .Google, title: "Search Google for “${s.raw}”", value: s.raw.clone() }) }
+    if google(s.query, rows.len(), s.waiting) {
+        if address is .Some(link) { rows.push(website(s.raw, link)) }
+        rows.push(Row { kind: .Google, title: "Search Google for “${s.raw}”", value: s.raw.clone() })
+    }
     s.rows = rows
 }
+
+priv fn website(typed: str, address: str) -> Row { Row { kind: .Website, title: "Open $typed", value: address.clone() } }
 
 // The best of the catalog. A file that has gone since Flame read its folder leaves its place to the next one.
 priv fn ranked_rows(mut s: State) -> Vec<Row> needs { Mac } {

@@ -103,10 +103,6 @@ priv fn save_snippet(mut s: State, original: Snippet, key: str, text: Option<str
     draw_settings(mut s)
 }
 
-priv fn open_address(address: str) -> bool needs { Mac } {
-    if Mac.web_link(Mac.links(), ns(address)) is .Some(link) { Mac.open_link(shared_workspace(), link) } else { false }
-}
-
 priv fn open_keyboard_settings(w: SettingsWindow) needs { Mac } {
     if !open_address("x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Spotlight") { tell(w, "Open Keyboard → Keyboard Shortcuts → Spotlight.", true) }
 }

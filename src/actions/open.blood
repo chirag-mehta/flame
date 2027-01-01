@@ -39,10 +39,17 @@ test "a web search keeps every character" {
     assert web_words("c++ & ü?") == "c%2B%2B%20%26%20%C3%BC%3F"
 }
 
-priv fn search_web(words: str) -> bool needs { Mac } {
-    let link = Mac.web_link(Mac.links(), ns("https://www.google.com/search?q=${web_words(words)}")) ?? return false
-    set_app_behind(.None)
-    Mac.open_link(shared_workspace(), link)
+priv fn search_web(words: str) -> bool needs { Mac } { open_website("https://www.google.com/search?q=${web_words(words)}") }
+
+priv fn open_website(address: str) -> bool needs { Mac } {
+    let opened = open_address(address)
+    if opened { set_app_behind(.None) }
+    opened
+}
+
+// On the web, or a page of System Settings.
+priv fn open_address(address: str) -> bool needs { Mac } {
+    if Mac.web_link(Mac.links(), ns(address)) is .Some(link) { Mac.open_link(shared_workspace(), link) } else { false }
 }
 
 priv fn running_app(path: str) -> Option<Thing> needs { Mac } {

@@ -85,7 +85,7 @@ priv fn whereabouts(s: State) -> str {
     let row = s.rows[s.cursor]
     match row.kind {
         .Application | .File | .Folder => home_path(row.value, s.home)
-        .Google => "Opens in your browser"
+        .Website | .Google => "Opens in your browser"
         .Setting => "Opens in System Settings"
         _ => ""
     }

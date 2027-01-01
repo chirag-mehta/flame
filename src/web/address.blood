@@ -1,0 +1,85 @@
+namespace flame
+
+// Tells a web address from a search, so that Return can open it instead of looking for it.
+
+// What to open for what you typed, or nothing if it doesn't read as an address. It needs no https:// and no www.
+priv fn web_address(typed: str) -> Option<str> {
+    for i in 0..typed.len() { if typed.byte(i) <= 32 { return .None } }
+    let lower = typed.lower()
+    for scheme in ["https://", "http://"] {
+        if lower.starts_with(scheme) { return if typed.len() > scheme.len() { .Some(typed.clone()) } else { .None } }
+    }
+    let host = host_of(lower)
+    let colon = host.find(":") ?? host.len()
+    let port = host[colon..].strip_prefix(":") ?? "1"
+    if !all_digits(port) || port.len() > 5 { return .None }
+    let name = host[0..colon]
+    if is_ip_address(name) || (name == "localhost" && typed.len() > name.len()) { return .Some("http://$typed") }
+    if is_domain(name) { .Some("https://$typed") } else { .None }
+}
+
+// Up to the first / or ? or #.
+priv fn host_of(address: str) -> str {
+    let end: u64 = 0
+    while end < address.len() && address.byte(end) != 47 && address.byte(end) != 63 && address.byte(end) != 35 { end += 1 }
+    address[0..end].clone()
+}
+
+priv fn is_domain(name: str) -> bool {
+    let labels = name.split(".")
+    for label in labels { if !is_label(label) { return false } }
+    labels.len() > 1 && is_domain_ending(labels[labels.len() - 1])
+}
+
+// Letters of any alphabet will do.
+priv fn is_label(label: str) -> bool {
+    if label.is_empty() || label.len() > 63 || label.starts_with("-") || label.ends_with("-") { return false }
+    for i in 0..label.len() {
+        let b = label.byte(i)
+        if !letter(b) && !digit(b) && b != 45 && b < 128 { return false }
+    }
+    true
+}
+
+priv fn is_domain_ending(word: str) -> bool {
+    for line in DOMAIN_ENDINGS.split("\n") { for ending in line.split(" ") { if ending == word { return true } } }
+    false
+}
+
+priv fn is_ip_address(name: str) -> bool {
+    let parts = name.split(".")
+    for part in parts { if !all_digits(part) || part.len() > 3 || (std.num.parse_u64(part) ?? 999) > 255 { return false } }
+    parts.len() == 4
+}
+
+// Files end like this too, so notes.md is a file first. Only if there is none does Flame offer it as an address.
+priv const ALSO_FILES: [str; 11] = ["cc", "java", "md", "mov", "pl", "ps", "py", "rs", "sh", "so", "zip"]
+
+priv fn could_be_file(typed: str) -> bool {
+    let lower = typed.lower()
+    let labels = lower.split(".")
+    if labels.len() != 2 || lower.contains("/") { return false }
+    for ending in ALSO_FILES { if ending == labels[1] { return true } }
+    false
+}
+
+test "an address needs nothing in front of it" {
+    let addresses: Vec<(str, str)> = [
+        ("example.com", "https://example.com"), ("www.bbc.co.uk", "https://www.bbc.co.uk"), ("linear.app", "https://linear.app")
+        ("News.ycombinator.com/item?id=1", "https://News.ycombinator.com/item?id=1"), ("example.org:8080/a", "https://example.org:8080/a")
+        ("münchen.de", "https://münchen.de"), ("localhost:3000", "http://localhost:3000"), ("192.168.1.1/admin", "http://192.168.1.1/admin")
+        ("https://example.org/A?b=c#d", "https://example.org/A?b=c#d"), ("HTTP://intranet", "HTTP://intranet"), ("t.co?a", "https://t.co?a")
+    ]
+    for (typed, address) in addresses { assert web_address(typed) == .Some(address.clone()) }
+}
+
+test "what is not an address stays a search" {
+    for typed in ["", "youtube", "node.js", "index.html", "3.14", "10.5.2", "300.1.1.1", "sam@example.org", "what is example.com", "localhost", "e.g.", ".com", "example..com", "example.com.", "-a.com", "a.com:port", "https://", "~/notes.app/", "/etc/a.com", "1.2.3.4.5"] {
+        assert web_address(typed) is .None
+    }
+}
+
+test "a name that is more likely a file is one" {
+    for typed in ["notes.md", "build.sh", "Main.java", "archive.zip"] { assert could_be_file(typed) && web_address(typed) is .Some(_) }
+    for typed in ["claude.ai", "notes.md/", "www.notes.md", "https://notes.md", "example.com"] { assert !could_be_file(typed) }
+}

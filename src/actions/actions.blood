@@ -29,6 +29,7 @@ pub fn Kind.actions(kind: Kind, running: Running = .No) -> Vec<Vec<Action>> {
         .Emoji => [[.Use, .Copy]]
         .Sum | .Temperature | .Time | .Colour => [[.Copy]]
         .Command => [[.Run, .Copy]]
+        .Website => [[.Open, .Copy]]
         .Window | .Setting | .FlameSettings | .Google => [[.Open]]
     }
 }
@@ -48,7 +49,7 @@ pub fn Action.name(action: Action, kind: Kind) -> str {
         .Reveal => "Reveal in Finder"
         .CopyPath => "Copy Path"
         .CopyFile => "Copy File"
-        .Copy => if kind.is_answer() { "Copy" } else { "Copy Only" }
+        .Copy => if kind == .Website { "Copy Address" } else if kind.is_answer() { "Copy" } else { "Copy Only" }
         .PlainText => "Use Plain Text"
         .Forget => "Remove from History"
         .EditSnippet => "Edit Snippet…"

@@ -54,7 +54,7 @@ priv fn draw_icon(on: Paper, row: Row, y: u64, hot: bool, home: str) needs { Mac
         .Application | .File => (on.file_icon(row.value), FILL, plain)
         .Folder => (on.glyph("folder.fill", 22), AS_IS, Option.Some(if hot { white() } else { manila() }))
         .Window => (on.glyph("rectangle.split.2x1", 22), FILL, tone)
-        .Google => (on.glyph("globe", 21), AS_IS, tone)
+        .Website | .Google => (on.glyph("globe", 21), AS_IS, tone)
         .Setting => (on.file_icon("/System/Applications/System Settings.app"), FILL, plain)
         .FlameSettings => (Option.Some(on.logo), FILL, plain)
         _ => return
