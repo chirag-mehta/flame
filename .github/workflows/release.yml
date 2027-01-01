@@ -1,0 +1,29 @@
+# After a release, does what the README says on a Mac that has never seen Flame.
+name: release
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-26]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 10
+    steps:
+      - name: The one line
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/chirag-mehta/flame/main/install.sh | bash
+          ~/.local/bin/flame doctor
+      - name: The same line again, to update
+        run: curl -fsSL https://raw.githubusercontent.com/chirag-mehta/flame/main/install.sh | bash | tee again && grep -q "up to date" again
+      - name: The disk image
+        run: |
+          curl -fsSLO https://github.com/chirag-mehta/flame/releases/latest/download/Flame.dmg
+          curl -fsSL https://github.com/chirag-mehta/flame/releases/latest/download/SHA256SUMS.txt | grep Flame.dmg | shasum -a 256 --check
+          hdiutil attach -quiet -nobrowse Flame.dmg
+          codesign --verify --strict /Volumes/Flame/Flame.app
