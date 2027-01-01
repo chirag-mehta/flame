@@ -1,0 +1,132 @@
+namespace bloodshot.flame_launch
+
+// A bookmark, a command, and windows that go where you send them.
+
+const PLAYER: ui.Rect = ui.Rect { x: 264.0, y: 166.0, w: 432.0, h: 243.0 }
+
+fn Film.draw_bookmark(film: Film, now: u64, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    if now < beats(OPENS) || now >= beats(WINDOWS) { return }
+    let at = film.bar(now).rect
+    let here = rises(now, beats(OPENS + 0.25), 140) * (1.0 - bloodshot.ramp(now, beats(OPENS + 1.2), beats(0.2)))
+    in_row("youtube", "YouTube", HOME_ROW, 40.0, here, mut stage, mut page)
+    let opens = sprung(now, OPENS + 1.4, 0.34, 0.7) * (1.0 - bloodshot.ramp(now, beats(OPENS + 2.65), beats(0.2)))
+    if opens > 0.01 {
+        let x = at.x + at.w / 2.0
+        let y = at.y + at.h / 2.0
+        let s = 40.0 * opens
+        stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: std.f32.min(1.0, opens) })
+        stage.fill_polygon([ui.canvas.Pt { x: x - 0.8 * s, y: y - s }, ui.canvas.Pt { x: x + s, y }, ui.canvas.Pt { x: x - 0.8 * s, y: y + s }], CREAM, 1.0)
+        stage.layer_end(page)
+    }
+    let runs = rises(now, beats(OPENS + 3.4), 140) * (1.0 - bloodshot.ramp(now, beats(OPENS + 4.65), beats(0.2)))
+    in_row("command", "git status", HOME_ROW, 40.0, runs, mut stage, mut page)
+}
+
+// Windows. The front one has the red bar.
+
+priv struct Stop { at: f64, rect: ui.Rect }
+
+const LEFT: ui.Rect = ui.Rect { x: 10.0, y: 10.0, w: 465.0, h: 520.0 }
+const TOP_RIGHT: ui.Rect = ui.Rect { x: 485.0, y: 10.0, w: 465.0, h: 255.0 }
+const BOTTOM_RIGHT: ui.Rect = ui.Rect { x: 485.0, y: 275.0, w: 465.0, h: 255.0 }
+const ALL: ui.Rect = ui.Rect { x: 10.0, y: 10.0, w: 940.0, h: 520.0 }
+const SENDS: [f64; 4] = [80.0, 81.5, 83.0, 84.5]
+const FRONTS: [(f64, u64); 3] = [(76.75, 0), (80.75, 1), (82.25, 2)]
+
+priv fn window_rect(which: u64, now: u64) -> ui.Rect {
+    let (from, to) = [(ui.Rect.new(214.0, 120.0, 500.0, 300.0), LEFT), (ui.Rect.new(430.0, 72.0, 400.0, 270.0), TOP_RIGHT), (ui.Rect.new(140.0, 236.0, 420.0, 240.0), BOTTOM_RIGHT)][which]
+    let r = lerp(from, to, sprung(now, SENDS[which], 0.3, 0.8))
+    if which == 2 { lerp(r, ALL, sprung(now, SENDS[3], 0.34, 0.84)) } else { r }
+}
+
+priv fn title_of(window: ui.Rect) -> ui.Rect { ui.Rect.new(window.x + 7.0, window.y + 7.0, window.w - 14.0, 28.0) }
+
+fn Film.front_title(film: Film, now: u64) -> ui.Rect {
+    let _ = film
+    let r = title_of(window_rect(0, now))
+    for (at, which) in FRONTS { if which != 0 { r = lerp(r, title_of(window_rect(which, now)), sprung(now, at, 0.22, 0.95)) } }
+    r
+}
+
+priv fn window_in_front(now: u64) -> u64 {
+    let front: u64 = 0
+    for (at, which) in FRONTS { if now >= beats(at) { front = which } }
+    front
+}
+
+fn Film.draw_windows(film: Film, now: u64, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    let _ = film
+    if now < beats(OPENS + 4.75) || now >= beats(FLURRY + 0.25) { return }
+    let front = window_in_front(now)
+    let leaves = bloodshot.ease_at(.CubicIn, bloodshot.ramp(now, beats(FLURRY - 0.4), beats(0.4)))
+    for step in 0..3 {
+        // The front one last.
+        let which = (front + 1 + step) % 3
+        let from = [OPENS + 4.75, WINDOWS, WINDOWS + 0.5][which]
+        let opens = sprung(now, from, 0.34, 0.82)
+        if opens <= 0.001 { continue }
+        let r = window_rect(which, now)
+        let size = between(0.9, 1.0, opens) * (1.0 - 0.08 * leaves)
+        stage.layer_begin(page, bloodshot.gpu.LayerTransform { anchor_x: r.x + r.w / 2.0, anchor_y: r.y + 20.0, sx: size, sy: size, opacity: std.f32.min(1.0, opens * 1.6) * (1.0 - leaves) })
+        let _ = bloodshot.draw_panel(mut page, "window$which", r, bloodshot.PanelSpec { radius: 14.0, fill: COAL, border: EDGE, border_w: 1.0, shadow_alpha: 0.6 })
+        let t = title_of(r)
+        let _ = bloodshot.draw_panel(mut page, "title$which", t, bloodshot.PanelSpec { radius: 8.0, fill: PLATE })
+        if which == 0 { terminal(now, r, mut stage, mut page) } else if which == 1 { letter(r, mut page) } else { chart(now, r, mut page) }
+        stage.layer_end(page)
+    }
+}
+
+priv fn terminal(now: u64, r: ui.Rect, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    let style = bloodshot.TypeStyle.new(19.0, ui.FACE_MONO, CREAM)
+    let lines: [(str, ui.Color); 4] = [("$ git status", CREAM), ("On branch main", ASH), ("nothing to commit,", ASH), ("working tree clean", EMBER)]
+    for i in 0..4 {
+        if now < beats(OPENS + 5.0 + 0.18 * i.to_f64()) { break }
+        let (words, ink) = lines[i]
+        line("term$i", words, style.inked(ink), r.x + 26.0, r.y + 56.0 + 31.0 * i.to_f32(), mut stage, mut page)
+    }
+}
+
+priv fn letter(r: ui.Rect, mut page: ui.View<bloodshot.PreviewMsg>) {
+    for i in 0..6 {
+        let share: f32 = [0.5f32, 0.92, 0.84, 0.95, 0.88, 0.4][i]
+        let tall: f32 = if i == 0 { 15.0 } else { 8.0 }
+        let _ = bloodshot.draw_panel(mut page, "letter$i", ui.Rect.new(r.x + 28.0, r.y + 62.0 + 25.0 * i.to_f32() + (if i == 0 { -6.0 } else { 4.0 }), (r.w - 56.0) * share, tall), bloodshot.PanelSpec { radius: tall / 2.0, fill: if i == 0 { ASH } else { EDGE } })
+    }
+}
+
+priv fn chart(now: u64, r: ui.Rect, mut page: ui.View<bloodshot.PreviewMsg>) {
+    let wide = (r.w - 56.0) / 9.0
+    for i in 0..9 {
+        let high = (r.h - 84.0) * [0.3f32, 0.42, 0.36, 0.55, 0.5, 0.68, 0.62, 0.8, 0.95][i] * sprung(now, WINDOWS + 0.6 + 0.06 * i.to_f64(), 0.4, 0.8)
+        let _ = bloodshot.draw_panel(mut page, "column$i", ui.Rect.new(r.x + 28.0 + wide * i.to_f32(), r.y + r.h - 24.0 - high, wide - 10.0, high), bloodshot.PanelSpec { radius: 5.0, fill: if i == 8 { EMBER } else { EDGE } })
+    }
+}
+
+fn Film.draw_window_keys(film: Film, now: u64, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    let _ = film
+    let signs: [str; 4] = ["←", "I", "K", "↵"]
+    // Over whatever is behind them.
+    let there = stays(now, beats(SENDS[0] - 0.7), beats(SENDS[3] + 1.0))
+    if there > 0.001 && now > beats(SENDS[0] - 0.7) {
+        stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: there })
+        let _ = bloodshot.draw_panel(mut page, "tray", ui.Rect.new(WIDE / 2.0 - 130.0, KEYS_Y - 16.0, 260.0, 98.0), bloodshot.PanelSpec { radius: 26.0, fill: NIGHT, border: EDGE, border_w: 1.0, shadow_alpha: 0.7 })
+        stage.layer_end(page)
+    }
+    for i in 0..4 { keys(now, ["⌃", "⌥", signs[i].clone()], SENDS[i] - 0.7, SENDS[i], SENDS[i] + (if i == 3 { 1.0 } else { 0.75 }), mut stage, mut page) }
+}
+
+// Questions and answers, faster than you can read them.
+fn Film.draw_flurry(film: Film, now: u64, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    if now < beats(FLURRY) || now >= beats(ALONE) { return }
+    let i = std.num.min((std.num.max(whole_frame(now), beats(FLURRY)) - beats(FLURRY)) / beats(0.5), FLURRIED.len - 1)
+    let (asks, gets) = FLURRIED[i]
+    let since = now - std.num.min(now, beats(FLURRY + 0.5 * i.to_f64()))
+    let lands = bloodshot.ease_at(.ExpoOut, bloodshot.ramp(since, 0, bloodshot.ms(170)))
+    stage.layer_begin(page, bloodshot.gpu.LayerTransform { ty: 16.0 * (1.0 - lands) })
+    line("asks$i", asks, line_style(), LINE_X, LINE_Y, mut stage, mut page)
+    stage.layer_end(page)
+    let at = film.bar(now).rect
+    stage.layer_begin(page, bloodshot.gpu.LayerTransform { ty: -16.0 * (1.0 - lands) })
+    line("gets$i", gets, answer_style(), at.x + 40.0, at.y + at.h / 2.0 - 21.0, mut stage, mut page)
+    stage.layer_end(page)
+}

@@ -9,13 +9,14 @@ namespace flame
 //
 //     opening   from the shortcut until macOS lists the window as on screen
 //     a letter  from the key until the app has done its last work for it
-//     work      the processor time of opening, the word and closing
+//     work      the processor time of opening, the word, closing and getting ready for the next time
 
 priv const WORD: str = "safari"
 priv const AWAY_FOR: f64 = 20.0
 priv const QUIET_MS: f64 = 45.0 // An app that has done nothing for this long is done.
 priv const MOST_MS: f64 = 700.0 // Whatever takes longer went wrong.
 priv const WARMUPS: u64 = 1
+priv const SETTLES: u32 = 800000 // Flame gets ready for the next time after it closes, and that is work too.
 
 priv struct Racer {
     name: str
@@ -125,7 +126,7 @@ priv fn take_turn(mut racer: Racer, counts: bool) -> bool needs { Mac } {
         if time_to_quiet(racer.pid, start) is .Some(ms) { times.push(ms) }
     }
     let closed = put_away(racer)
-    let _ = Mac.nap(250000)
+    let _ = Mac.nap(SETTLES)
     if !closed || touches() != touched || front_pid() != front || times.len() < WORD.len() { return false }
     if counts {
         racer.opening.push(opened)

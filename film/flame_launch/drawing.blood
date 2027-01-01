@@ -15,7 +15,8 @@ const PLATE: ui.Color = ui.Color.srgb(44u8, 37u8, 35u8, 1.0)
 const EDGE: ui.Color = ui.Color.srgb(84u8, 70u8, 66u8, 1.0)
 const RED: ui.Color = ui.Color.srgb(198u8, 29u8, 51u8, 1.0)
 const CARET: ui.Color = ui.Color.srgb(255u8, 77u8, 88u8, 1.0)
-
+const EMBER: ui.Color = ui.Color.srgb(255u8, 142u8, 130u8, 1.0)
+const CINDER: ui.Color = ui.Color.srgb(140u8, 128u8, 121u8, 1.0)
 
 /// Pictures by name, and the slots Bloodshot keeps them in.
 struct Album { images: Vec<bloodshot.ImageSpec> = [], names: Vec<str> = [] }

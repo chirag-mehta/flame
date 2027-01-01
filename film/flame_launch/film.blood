@@ -1,100 +1,53 @@
 namespace bloodshot.flame_launch
 
 pub struct Film {
-    story: Story
     fire: bloodshot.VideoPlate
-    names: Vec<str>
+    keyboard: bloodshot.VideoPlate
+    names: Vec<str> // Of the pictures.
+    name: bloodshot.DisplayLine
+    typings: Vec<Typing>
 }
 
-const TOP: f32 = 98.0 // Of the launcher. Words go above it.
+// Where the camera looks in each scene, and how close it is at the start and the end. It is always drifting a little.
+priv struct Look { at: f64, x: f32, y: f32, near: f32, nearer: f32 }
 
-// A path gets smaller letters than a search, as in src/launcher/draw.blood.
-fn field_size(typed: str) -> f32 { if typed.starts_with("~") { 20.0 } else { 26.0 } }
-
-// 0 is far and 1 is near.
-priv fn nearness(views: Vec<View>, now: u64) -> f32 {
-    let from: f32 = 0.0
-    for view in views {
-        if view.at > now { break }
-        let to: f32 = if view.near { 1.0 } else { 0.0 }
-        from = between(from, to, bloodshot.ease_at(.CubicInOut, bloodshot.ramp(now, view.at, bloodshot.ms(700))))
-    }
-    from
+priv fn looks() -> Vec<Look> {
+    [
+        Look { at: 0.5, x: 480.0, y: 270.0, near: 1.0, nearer: 1.04 }
+        Look { at: KEYBOARD, x: 480.0, y: 270.0, near: 1.0, nearer: 1.0 }
+        Look { at: SEARCH - 0.5, x: 480.0, y: 270.0, near: 1.03, nearer: 1.09 }
+        Look { at: SEARCH + 5.0, x: 450.0, y: 280.0, near: 1.06, nearer: 1.1 }
+        Look { at: SUM, x: 480.0, y: 198.0, near: 1.14, nearer: 1.2 }
+        Look { at: WARMTH, x: 480.0, y: 270.0, near: 1.0, nearer: 1.03 }
+        Look { at: HOURS, x: 480.0, y: 270.0, near: 1.0, nearer: 1.04 }
+        Look { at: COPIES, x: 480.0, y: 302.0, near: 1.08, nearer: 1.14 }
+        Look { at: WRITES - 0.5, x: 496.0, y: 258.0, near: 0.98, nearer: 1.0 }
+        Look { at: OPENS, x: 480.0, y: 232.0, near: 1.14, nearer: 1.2 }
+        Look { at: OPENS + 4.5, x: 480.0, y: 270.0, near: 1.0, nearer: 1.0 }
+        Look { at: FLURRY - 0.4, x: 480.0, y: 162.0, near: 1.2, nearer: 1.27 }
+        Look { at: ALONE - 0.1, x: 480.0, y: 270.0, near: 1.0, nearer: 1.05 }
+        Look { at: AGAIN, x: 480.0, y: 270.0, near: 1.0, nearer: 1.0 }
+    ]
 }
 
-priv fn Film.draw_launcher(film: Film, now: u64, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
-    let current: Option<u64> = .None
-    for i in 0..film.story.shots.len() { if film.story.shots[i].at <= now { current = .Some(i) } }
-    let shot = film.story.shots[current ?? return].clone()
-    let leaves = bloodshot.ease_at(.CubicIn, bloodshot.ramp(now, beats(WRITES) - bloodshot.ms(220), bloodshot.ms(220)))
-    if leaves >= 1.0 { return }
-    let scale = between(0.84, 1.08, nearness(film.story.views, now))
-    let at = ui.Rect.new(WIDE / 2.0 - LAUNCHER_WIDE * scale / 2.0, TOP, LAUNCHER_WIDE * scale, LAUNCHER_TALL * scale)
-    let lands = bloodshot.type_spring(bloodshot.secs(now - beats(OPENS)), 0.34, 0.78)
-    let size = between(0.9, 1.0, lands) * between(1.0, 0.94, leaves)
-    let pose = bloodshot.gpu.LayerTransform {
-        anchor_x: WIDE / 2.0, anchor_y: TOP + 160.0, sx: size, sy: size, opacity: bloodshot.ramp(now, beats(OPENS), bloodshot.ms(90)) * (1.0 - leaves)
+// It is knocked when something lands.
+fn camera(mut seq: bloodshot.Seq) -> bloodshot.CameraRig {
+    let rig = bloodshot.CameraRig.build(mut seq.tl, WIDE, TALL)
+    let looks = looks()
+    for i in 0..looks.len() {
+        let look = looks[i]
+        let moves = bloodshot.EaseSpan { at_ns: beats(look.at), duration_ns: beats(1.1), ease: .QuintOut }
+        for (track, to) in [(rig.x, look.x), (rig.y, look.y), (rig.zoom, look.near)] { (bloodshot.Prop { id: track }).ease_at(mut seq, to, moves) }
+        let until = if i + 1 < looks.len() { looks[i + 1].at } else { OVER }
+        if look.nearer == look.near { continue }
+        (bloodshot.Prop { id: rig.zoom }).ease_at(mut seq, look.nearer, bloodshot.EaseSpan { at_ns: beats(look.at + 1.1), duration_ns: beats(until - look.at - 1.15), ease: .Linear })
     }
-    let steady = (now - shot.at) % bloodshot.ms(1060) < bloodshot.ms(560) // It blinks when nobody types.
-    let caret: Option<Caret> = if shot.typed == "" || !steady { .None } else {
-        .Some(Caret { x: 70.0 + shot.ends, tall: 1.15 * field_size(shot.typed) })
+    let shake = bloodshot.Prop { id: rig.shake_trauma }
+    for (at, hard) in [(NAMED, 3.4f32), (SUM + BREAKS, 2.2), (SENDS[0], 3.0), (SENDS[1], 2.4), (SENDS[2], 2.4), (SENDS[3], 3.8), (ENDS, 3.4)] {
+        shake.set_at(mut seq, beats(at), hard)
+        shake.ease_at(mut seq, 0.0, bloodshot.EaseSpan { at_ns: beats(at) + 1000000, duration_ns: bloodshot.ms(320), ease: .CubicOut })
     }
-    launcher(slot(film.names, shot.picture), caret, at, pose, frame(), mut stage, mut page)
-}
-
-// A line in some other app, with Flame's menu under it.
-priv fn Film.draw_writing(film: Film, now: u64, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
-    let shown = stays(now, beats(WRITES), beats(TILES))
-    if shown <= 0.001 || now < beats(WRITES) { return }
-    let starts = beats(WRITES + 0.25)
-    let wanted = starts + LETTER * WRITTEN.len()
-    let chosen = wanted + LETTER * WANTED.len() + bloodshot.ms(620)
-    let style = bloodshot.TypeStyle.new(34.0, ui.FACE_REGULAR, CREAM)
-    let words = "${typed_by(now, starts, WRITTEN)}${if now < chosen { typed_by(now, wanted, WANTED) } else { "🎉" }}"
-    let box = ui.Rect.new(210.0, 168.0, 540.0, 92.0)
-    let pose = bloodshot.gpu.LayerTransform { opacity: shown, ty: 14.0 * (1.0 - shown) }
-    stage.layer_begin(page, pose)
-    let _ = bloodshot.draw_panel(mut page, "box", box, bloodshot.PanelSpec { radius: 20.0, fill: COAL, border: EDGE, border_w: 1.0 })
-    if words != "" { line("writing", words, style, box.x + 30.0, box.y + 25.0, mut stage, mut page) }
-    let after = if now < chosen { ends(words, style) } else { ends(WRITTEN, style) + 40.0 }
-    let _ = bloodshot.draw_panel(mut page, "writing-caret", ui.Rect.new(box.x + 31.0 + after, box.y + 26.0, 2.5, 40.0), bloodshot.PanelSpec { fill: CARET })
-    stage.layer_end(page)
-    if now >= wanted + LETTER * (WANTED.len() - 1) && now < chosen {
-        picture(slot(film.names, "menu"), ui.Rect.new(box.x + 30.0 + ends(WRITTEN, style) - 14.0, box.y + 84.0, 320.0, 52.0), pose, mut stage, page)
-    }
-}
-
-// Two windows on a screen, each sent to its half with the keyboard.
-priv fn draw_tiling(now: u64, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
-    let shown = stays(now, beats(TILES), beats(ENDS) - bloodshot.ms(120))
-    if shown <= 0.001 || now < beats(TILES) { return }
-    let left = beats(TILES + 1.5)
-    let right = beats(TILES + 3.5)
-    let screen = ui.Rect.new(236.0, 104.0, 488.0, 300.0)
-    stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: shown, ty: 14.0 * (1.0 - shown) })
-    let _ = bloodshot.draw_panel(mut page, "screen", screen, bloodshot.PanelSpec { radius: 18.0, fill: ui.Color.srgb(58u8, 20u8, 26u8, 1.0), border: EDGE, border_w: 1.5 })
-    sent(now, right, ui.Rect.new(404.0, 170.0, 250.0, 170.0), ui.Rect.new(484.0, 112.0, 232.0, 284.0), "b", mut page)
-    sent(now, left, ui.Rect.new(288.0, 136.0, 250.0, 170.0), ui.Rect.new(244.0, 112.0, 232.0, 284.0), "a", mut page)
-    stage.layer_end(page)
-    chord(["⌃", "⌥", "←"], 432.0, stays(now, left - beats(1.0), right - beats(0.9)), pressed(now, left), mut stage, mut page)
-    chord(["⌃", "⌥", "→"], 432.0, stays(now, right - beats(0.85), beats(ENDS) - bloodshot.ms(120)), pressed(now, right), mut stage, mut page)
-}
-
-priv fn pressed(now: u64, at: u64) -> f32 { bloodshot.ramp(now, at - bloodshot.ms(50), bloodshot.ms(50)) * (1.0 - bloodshot.ramp(now, at + bloodshot.ms(260), bloodshot.ms(160))) }
-
-priv fn sent(now: u64, at: u64, from: ui.Rect, to: ui.Rect, key: str, mut page: ui.View<bloodshot.PreviewMsg>) {
-    let u = if now < at { 0.0 } else { bloodshot.type_spring(bloodshot.secs(now - at), 0.36, 0.86) }
-    let r = ui.Rect.new(between(from.x, to.x, u), between(from.y, to.y, u), between(from.w, to.w, u), between(from.h, to.h, u))
-    let _ = bloodshot.draw_panel(mut page, "window-$key", r, bloodshot.PanelSpec { radius: 10.0, fill: COAL, border: EDGE, border_w: 1.0, shadow_alpha: 0.5 })
-    for i in 0..3 {
-        let dot = ui.Rect.new(r.x + 13.0 + 13.0 * i.to_f32(), r.y + 12.0, 7.0, 7.0)
-        let _ = bloodshot.draw_panel(mut page, "dot-$key$i", dot, bloodshot.PanelSpec { radius: 3.5, fill: EDGE })
-    }
-    for i in 0..5 {
-        let share: f32 = [0.52f32, 0.86, 0.78, 0.84, 0.4][i]
-        let text = ui.Rect.new(r.x + 18.0, r.y + 40.0 + 19.0 * i.to_f32(), (r.w - 36.0) * share, 7.0)
-        let _ = bloodshot.draw_panel(mut page, "text-$key$i", text, bloodshot.PanelSpec { radius: 3.5, fill: if i == 0 { RED } else { PLATE } })
-    }
+    rig
 }
 
 impl bloodshot.Painter for Film {
@@ -102,37 +55,31 @@ impl bloodshot.Painter for Film {
         let now = sample.t_ns
         let back = page.style(ui.Style { bg: .Some(NIGHT) })
         page.stack("film", ui.Box { style: back, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut page =>
-            // It burns lower while there is something to read, and dies with the last words.
-            let calm = between(1.0, 0.62, bloodshot.smoother(bloodshot.ramp(now, beats(OPENS), beats(1.0))))
-            let strength = between(calm, 1.0, bloodshot.smoother(bloodshot.ramp(now, beats(ENDS - 1.0), beats(1.5))))
-            let dies = 1.0 - bloodshot.smoother(bloodshot.ramp(now, beats(OVER - 1.75), beats(1.5)))
-            fire_wall(film.fire, now, strength * dies, frame(), 1.0, mut stage, mut page)
-
-            let mark = slot(film.names, "mark")
-            let named = stays(now, beats(TITLE), beats(CHORD))
-            let pops = if now < beats(TITLE) { 0.0 } else { bloodshot.type_spring(bloodshot.secs(now - beats(TITLE)), 0.5, 0.7) }
-            picture(mark, ui.Rect.new(426.0, 70.0, 108.0, 108.0), bloodshot.gpu.LayerTransform { anchor_x: 480.0, anchor_y: 124.0, sx: between(0.7, 1.0, pops), sy: between(0.7, 1.0, pops), opacity: named }, mut stage, page)
-            title("name", "Flame", big(), 178.0, stays(now, beats(TITLE + 0.5), beats(CHORD)), mut stage, mut page)
-            title("what", "A keyboard launcher for your Mac", small(CREAM), 284.0, stays(now, beats(TITLE + 1.5), beats(CHORD)), mut stage, mut page)
-            chord(["⌘", "Space"], 210.0, stays(now, beats(CHORD), beats(OPENS) + bloodshot.ms(160)), pressed(now, beats(OPENS)), mut stage, mut page)
-
-            film.draw_launcher(now, mut stage, mut page)
+            if lens(now) is .Some(pose) { stage.set_lens(pose) }
+            // Behind the bar
+            film.draw_fire(now, mut stage, mut page)
+            film.draw_sky(now, mut stage, mut page)
+            film.draw_thermometer(now, mut stage, mut page)
+            let in_window = now >= beats(WINDOW + 0.2) && now < beats(SEARCH - 1.0)
+            if in_window { film.draw_bar(now, mut stage, mut page) }
+            film.draw_window(now, mut stage, page)
+            film.draw_copies(now, false, mut stage, mut page)
+            film.draw_windows(now, mut stage, mut page)
+            if !in_window { film.draw_bar(now, mut stage, mut page) }
+            // and in front of it.
+            film.draw_opening(now, mut stage, mut page)
+            film.draw_name(now, mut stage, mut page)
+            film.draw_search(now, mut stage, mut page)
+            film.draw_sum(now, mut stage, mut page)
+            film.draw_warmth(now, mut stage, mut page)
+            film.draw_hours(now, mut stage, mut page)
+            film.draw_copies(now, true, mut stage, mut page)
+            film.draw_copies_title(now, mut stage, mut page)
             film.draw_writing(now, mut stage, mut page)
-            draw_tiling(now, mut stage, mut page)
-            for i in 0..film.story.captions.len() {
-                let caption = film.story.captions[i]
-                if now < caption.from || now >= caption.to { continue }
-                title("caption$i", caption.words, bloodshot.TypeStyle.new(32.0, ui.FACE_SEMIBOLD, CREAM).tracking(-0.012), 30.0, stays(now, caption.from, caption.to), mut stage, mut page)
-            }
-
-            let last = beats(OVER - 0.5)
-            picture(mark, ui.Rect.new(426.0, 70.0, 108.0, 108.0), bloodshot.gpu.LayerTransform { opacity: stays(now, beats(ENDS), last) }, mut stage, page)
-            title("end", "Flame", big(), 178.0, stays(now, beats(ENDS + 0.25), last), mut stage, mut page)
-            title("made", "Written entirely in Blood", small(CREAM), 284.0, stays(now, beats(ENDS + 1.25), last), mut stage, mut page)
-            title("where", "github.com/chirag-mehta/flame", small(ASH), 322.0, stays(now, beats(ENDS + 2.25), last), mut stage, mut page)
+            film.draw_bookmark(now, mut stage, mut page)
+            film.draw_window_keys(now, mut stage, mut page)
+            film.draw_flurry(now, mut stage, mut page)
+            film.draw_typing(now, mut stage, mut page)
         }
     }
 }
-
-priv fn big() -> bloodshot.TypeStyle { bloodshot.TypeStyle.new(84.0, ui.FACE_BOLD, CREAM).tracking(-0.03) }
-priv fn small(ink: ui.Color) -> bloodshot.TypeStyle { bloodshot.TypeStyle.new(26.0, ui.FACE_MEDIUM, ink) }

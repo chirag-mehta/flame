@@ -4,35 +4,26 @@ namespace bloodshot.flame_launch
 const MATERIAL: str = "target/flame"
 const SOUND: str = "target/flame/sound.wav"
 
-priv fn album(story: Story) -> Album {
-    let album = Album {}
-    for shot in story.shots { album.add(shot.picture, "$MATERIAL/film/${shot.picture}.png") }
-    album.add("mark", "$MATERIAL/mark.png")
-    album.add("menu", "$MATERIAL/pages/emoji-menu-one.png")
-    album
-}
-
-priv fn film_scene(fire: bloodshot.VideoPlate, with_sound: bool) -> bloodshot.Scene<Film> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
-    let story = whole_story()
-    for i in 0..story.shots.len() {
-        let typed = story.shots[i].typed.clone()
-        story.shots[i].ends = bloodshot.exact_advance(typed, field_size(typed), ui.FACE_MEDIUM)
-    }
+priv fn film_scene(fire: bloodshot.VideoPlate, keyboard: bloodshot.VideoPlate, with_sound: bool) -> bloodshot.Scene<Film> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
     let seq = bloodshot.Seq.new()
-    for (name, beat) in [("Title", TITLE), ("Open", OPENS), ("Write", WRITES), ("Tile", TILES), ("End", ENDS)] {
+    let rig = camera(mut seq)
+    for (name, beat) in [("Promise", 0.0f64), ("Keyboard", KEYBOARD), ("Name", NAMED), ("Window", WINDOW), ("Search", SEARCH), ("Sum", SUM), ("Warmth", WARMTH), ("Hours", HOURS), ("Copies", COPIES), ("Writing", WRITES), ("Opens", OPENS), ("Windows", WINDOWS), ("Flurry", FLURRY), ("Alone", ALONE), ("Again", AGAIN), ("End", ENDS)] {
         seq.seek(beats(beat))
         let _ = seq.beat(name)
     }
     seq.seek(beats(OVER))
     let clips: Vec<bloodshot.AudioClip> = []
     if with_sound {
-        bloodshot.write_wav_i16(SOUND, soundtrack(story))?
+        bloodshot.write_wav_i16(SOUND, soundtrack())?
         clips.push(bloodshot.AudioClip.single(SOUND))
     }
-    let Album { images, names } = album(story)
+    let album = Album {}
+    album.add("home", "$MATERIAL/pages/home.png")
+    let Album { images, names } = album
+    let name = bloodshot.DisplayLine.shape("Flame", bloodshot.DisplayFace { slot: ui.FACE_BOLD, size_pt: 210.0, tracking_em: -0.045 })?
     bloodshot.Scene<Film> {
-        title: "Flame", duration_ns: beats(OVER), tl: seq.compile_timeline()?, spec: bloodshot.CanvasSpec.hd1080p60()
-        cuts: story.shots.map({ shot => shot.at }), rig: Film { story, fire, names }, images, audio: clips
+        title: "Flame", duration_ns: beats(OVER), tl: seq.compile_timeline()?, spec: bloodshot.CanvasSpec.hd1080p60(), camera: .Some(rig)
+        cuts: [beats(5.0), beats(NAMED), beats(ENDS)], rig: Film { fire, keyboard, names, name, typings: typings() }, images, audio: clips
     }
 }
 
@@ -57,7 +48,9 @@ pub fn main() -> u8 {
             let fire = bloodshot.VideoSource.open("$MATERIAL/fire.mp4")?
             defer { fire.close() }
             if card != "" { return bloodshot.run_scene_cli(card_scene(card, fire.plate())?, options) }
-            bloodshot.run_scene_cli(film_scene(fire.plate(), options.uses_audio())?, options)
+            let keyboard = bloodshot.VideoSource.open("$MATERIAL/keys.mp4")?
+            defer { keyboard.close() }
+            bloodshot.run_scene_cli(film_scene(fire.plate(), keyboard.plate(), options.uses_audio())?, options)
         } catch {
             problem => { std.sys.Stdio.eprintln("Flame: ${problem.detail}"); 1u8 }
         }

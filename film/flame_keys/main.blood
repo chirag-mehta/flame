@@ -56,9 +56,9 @@ pub fn keyboard(mut shapes: bloodshot.Geometry3D) -> Keyboard needs { bloodshot.
         let x: f32 = if row == 0 { 0.5 } else { 0.0 }
         for words in ROWS[row].split(" ") {
             let (sign, wide) = read_key(words)
-            let size: f32 = if sign.len > 3 { 88.0 } else { 150.0 }
-            let ink = bloodshot.rasterize_text(512u32, 256u32, sign, bloodshot.TextRasterOptions {
-                size_px: size, face: ui.FACE_MEDIUM, align: .Center, x_px: 256.0, y_px: 128.0 - 0.6 * size
+            let size: f32 = if sign.len > 3 { 190.0 } else { 300.0 }
+            let ink = bloodshot.rasterize_text(1024u32, 512u32, sign, bloodshot.TextRasterOptions {
+                size_px: size, face: ui.FACE_MEDIUM, align: .Center, x_px: 512.0, y_px: 256.0 - 0.6 * size
                 background: bloodshot.Rgba2D { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
             })?
             made.signs.push(ink.upload_linear(mut shapes)?.clamp())
@@ -78,7 +78,7 @@ const SPACE: f32 = 6.75
 priv fn pressed(now: u64, down: u64) -> f32 {
     if now < down { return 0.0 }
     let released = down + bloodshot.ms(300)
-    if now < released { return 1.0 - bloodshot.ease_at(.CubicOut, 1.0 - bloodshot.ramp(now, down, bloodshot.ms(70))) * 0.0 - (1.0 - bloodshot.ramp(now, down, bloodshot.ms(70))) }
+    if now < released { return bloodshot.ramp(now, down, bloodshot.ms(60)) }
     1.0 - bloodshot.type_spring(bloodshot.secs(now - released), 0.22, 0.62)
 }
 
@@ -102,7 +102,7 @@ priv fn camera(now: u64) -> bloodshot.Camera3D {
     let aim = at(between(5.0, 5.35, drift), 0.0 - 0.03 * knock, between(-0.15, -0.3, drift))
     let forward = aim.sub(eye).unit()
     let sharp = at(5.0, TALL, 0.1).sub(eye).dot(forward)
-    bloodshot.Camera3D.photograph(eye, aim, sharp, 0.24, 0.47, 3.4)
+    bloodshot.Camera3D.photograph(eye, aim, sharp, 0.24, 0.52, 7.0)
 }
 
 impl bloodshot.Painter for Keyboard {
@@ -115,8 +115,8 @@ impl bloodshot.Painter for Keyboard {
             })
             let lit = bloodshot.smoother(bloodshot.ramp(now, bloodshot.ms(0), bloodshot.ms(1500)))
             let flat = bloodshot.Transform3D { x: at(1.0, 0.0, 0.0), y: at(0.0, 0.0, -1.0), z: at(0.0, 1.0, 0.0) }
-            stage.scene3d.instance(keys.panel, bloodshot.Transform3D { x: at(60.0, 0.0, 0.0), y: at(0.0, 0.0, -60.0), z: at(0.0, 1.0, 0.0), origin: at(6.0, -0.2, 0.0) }
-                bloodshot.Material3D { albedo: at(0.03, 0.026, 0.026), roughness: 0.42, metallic: 0.3 })
+            stage.scene3d.instance(keys.panel, bloodshot.Transform3D { x: at(60.0, 0.0, 0.0), y: at(0.0, 0.0, -60.0), z: at(0.0, 1.0, 0.0), origin: at(6.0, -0.27, 0.0) }
+                bloodshot.Material3D { albedo: at(0.11, 0.1, 0.1), roughness: 0.5 })
             for cap in keys.caps {
                 let ours = cap.row == 0.0 && (cap.x == COMMAND || cap.x == SPACE)
                 let down = if !ours { 0.0 } else { pressed(now, if cap.x == COMMAND { COMMAND_DOWN } else { SPACE_DOWN }) }
@@ -124,22 +124,22 @@ impl bloodshot.Painter for Keyboard {
                 let top = TALL - TRAVEL * down
                 let z = -cap.row
                 stage.scene3d.instance(keys.shapes[cap.shape], bloodshot.Transform3D { origin: at(cap.x, top - TALL / 2.0, z), ..flat }, bloodshot.Material3D {
-                    albedo: at(0.022, 0.019, 0.019), roughness: 0.46, clearcoat: 0.25, coat_roughness: 0.28
+                    albedo: at(0.022, 0.019, 0.019), roughness: 0.5, clearcoat: 0.16, coat_roughness: 0.24
                 })
-                let bright = between(if ours { 0.5 } else { 0.16 }, 2.4, ui.clamp01(hot)) * lit
+                let bright = between(if ours { 0.9 } else { 0.2 }, 2.6, ui.clamp01(hot)) * lit
                 let ink = if hot > 0.0 { at(bright, bright * between(0.9, 0.34, ui.clamp01(hot * 1.4)), bright * between(0.86, 0.3, ui.clamp01(hot * 1.4))) } else { at(bright, bright * 0.93, bright * 0.88) }
                 stage.scene3d.instance(keys.panel, bloodshot.Transform3D { x: at(1.0, 0.0, 0.0), y: at(0.0, 0.0, -0.5), z: at(0.0, 1.0, 0.0), origin: at(cap.x, top + 0.002, z) }
                     bloodshot.Material3D { albedo: at(0.0, 0.0, 0.0), emission: ink, alpha_map: keys.signs[cap.sign] })
                 if hot > 0.001 {
-                    let size = at((cap.wide - 0.16) / 1.0, 0.0, 0.0)
-                    stage.scene3d.softbox(keys.panel, at(cap.x, -0.12, z), size, at(0.0, 0.0, 0.84), at(13.0 * hot, 0.85 * hot, 0.75 * hot))
+                    let power = (cap.wide - 0.1) * hot
+                    stage.scene3d.area_light(keys.panel, at(cap.x, -0.1, z), at(cap.x, -1.0, z), at(0.0, 0.0, 1.0), cap.wide - 0.2, 0.7, at(30.0 * power, 1.0 * power, 1.5 * power))
                 }
             }
             let up = at(0.0, 1.0, 0.0)
             let sweep = between(-3.0, 9.0, bloodshot.smoother(bloodshot.ramp(now, 0, bloodshot.ms(LASTS_MS))))
-            stage.scene3d.area_light(keys.panel, at(sweep, 3.6, -6.5), at(5.0, 0.0, -0.5), up, 5.0, 0.9, at(70.0 * lit, 62.0 * lit, 58.0 * lit))
+            stage.scene3d.area_light(keys.panel, at(sweep, 2.6, -7.5), at(5.0, 0.0, -0.5), up, 7.0, 0.8, at(62.0 * lit, 53.0 * lit, 49.0 * lit))
             stage.scene3d.area_light(keys.panel, at(-3.0, 2.2, 1.0), at(4.5, 0.0, 0.0), up, 0.7, 2.6, at(16.0 * lit, 9.0 * lit, 8.0 * lit))
-            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { log_contrast: 1.08, bloom_threshold: 1.1, bloom_intensity: 0.09, bloom_radius_px: 30.0, vignette: 0.28 })
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { log_contrast: 1.22, bloom_threshold: 0.9, bloom_intensity: 0.07, bloom_radius_px: 30.0, vignette: 0.28 })
         }
     }
 }

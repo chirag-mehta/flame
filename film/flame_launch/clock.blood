@@ -1,0 +1,73 @@
+namespace bloodshot.flame_launch
+
+// When everything happens. script.md tells the same story in words.
+
+const BEAT: u64 = 500000000
+
+// Words and numbers change between frames, never while one is exposed.
+fn whole_frame(now: u64) -> u64 { let frame = 1000000000 / 60; (now + frame / 2) / frame * frame + 1000 }
+
+fn beats(count: f64) -> u64 { (count * BEAT.to_f64()).to_u64() }
+
+const KEYBOARD: f64 = 10.0
+const PRESSED: f64 = 14.0
+const NAMED: f64 = 16.0
+const WINDOW: f64 = 20.0
+const SEARCH: f64 = 26.0
+const SUM: f64 = 36.0
+const WARMTH: f64 = 43.0
+const HOURS: f64 = 49.0
+const COPIES: f64 = 57.0
+const WRITES: f64 = 64.0
+const OPENS: f64 = 72.0
+const WINDOWS: f64 = 78.0
+const FLURRY: f64 = 86.0
+const ALONE: f64 = 90.0
+const AGAIN: f64 = 96.0 // The keyboard, for the second time.
+const ENDS: f64 = 99.0
+const OVER: f64 = 109.0
+
+// Something typed into the line at the top: from when, how long a letter takes, and when it goes.
+struct Typing { at: f64, words: str, letter: f64, until: f64 }
+
+fn typings() -> Vec<Typing> {
+    [
+        Typing { at: SEARCH + 2.0, words: "cal", letter: 1.0, until: SUM }
+        Typing { at: SUM, words: "20% off 150", letter: 0.25, until: WARMTH }
+        Typing { at: WARMTH, words: "72f to c", letter: 0.25, until: HOURS }
+        Typing { at: HOURS, words: "9am tokyo to london", letter: 0.125, until: COPIES }
+        Typing { at: OPENS, words: "youtube", letter: 0.125, until: OPENS + 3.0 }
+        Typing { at: OPENS + 3.0, words: "> git status", letter: 0.125, until: WINDOWS - 0.75 }
+    ]
+}
+
+// How much of it is there.
+fn typed_by(now: u64, at: f64, letter: f64, words: str) -> u64 {
+    let now = whole_frame(now)
+    if now < beats(at) { return 0 }
+    std.num.min((now - beats(at)) / beats(letter) + 1, words.len)
+}
+
+fn first(words: str, letters: u64) -> str { words[0..std.num.min(letters, words.len)].clone() }
+
+// The opening line gets slower with every letter, and never arrives with the pace it left with.
+const SLOWLY: str = "Getting there is slow."
+fn slowly_at(letter: u64) -> f64 {
+    let easy = 5.5 + letter.to_f64() * 0.07
+    if letter < 17 { return easy }
+    [6.9f64, 7.35, 7.95, 8.7, 9.1][std.num.min(letter - 17, 4)]
+}
+
+fn slowly_by(now: u64) -> u64 {
+    for i in 0..SLOWLY.len { if beats(slowly_at(i)) > whole_frame(now) { return i } }
+    SLOWLY.len
+}
+
+const PROMISE: str = "You know what you want."
+const LAST_LINE: str = "Everything is one shortcut away."
+
+// One answer after another.
+const FLURRIED: [(str, str); 8] = [
+    ("wifi", "Wi-Fi"), ("18% of 64", "11.52"), ("#c61d33", "rgb(198, 29, 51)"), ("3pm new york in paris", "9:00 PM in Paris")
+    ("github.com", "Open github.com"), ("left half", "Left Half"), ("sqrt 144", "12"), (":fire", "🔥")
+]

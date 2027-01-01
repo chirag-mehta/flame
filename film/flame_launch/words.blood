@@ -1,0 +1,57 @@
+namespace bloodshot.flame_launch
+
+// Words: the line you type into, big ones, and the keys you press.
+
+fn line_style() -> bloodshot.TypeStyle { bloodshot.TypeStyle.new(46.0, ui.FACE_MEDIUM, CREAM).tracking(-0.02) }
+fn answer_style() -> bloodshot.TypeStyle { bloodshot.TypeStyle.new(34.0, ui.FACE_SEMIBOLD, CREAM).tracking(-0.012) }
+fn story_style() -> bloodshot.TypeStyle { bloodshot.TypeStyle.new(54.0, ui.FACE_SEMIBOLD, CREAM).tracking(-0.028) }
+
+// Each letter rises a little as it lands.
+fn Film.draw_typing(film: Film, now: u64, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    let _ = film
+    for i in 0..film.typings.len() {
+        let t = film.typings[i].clone()
+        if now < beats(t.at) || now >= beats(t.until) { continue }
+        let count = typed_by(now, t.at, t.letter, t.words)
+        let gone = bloodshot.ramp(now, beats(t.until) - bloodshot.ms(90), bloodshot.ms(90))
+        let words = first(t.words, count)
+        stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: 1.0 - gone })
+        line("line$i", words, line_style(), LINE_X, LINE_Y, mut stage, mut page)
+        // Its own caret, while the bar is busy below.
+        let blink = count == t.words.len && (whole_frame(now) / bloodshot.ms(266)) % 2 == 1
+        if !blink {
+            let after = LINE_X + ends(words, line_style()) + 4.0
+            let _ = bloodshot.draw_panel(mut page, "caret$i", ui.Rect.new(after, LINE_Y + 5.0, 3.0, 46.0), bloodshot.PanelSpec { radius: 1.5, fill: CARET })
+        }
+        stage.layer_end(page)
+    }
+}
+
+// In the bar, where a row has its name.
+fn in_row(key: str, words: str, at: ui.Rect, x: f32, shown: f32, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    if shown <= 0.001 { return }
+    stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: shown, ty: 8.0 * (1.0 - shown) })
+    line(key, words, answer_style(), at.x + x, at.y + at.h / 2.0 - 21.0, mut stage, mut page)
+    stage.layer_end(page)
+}
+
+// Small keys at the foot of the frame. They go down when they are pressed.
+fn keys(now: u64, labels: Vec<str>, from: f64, at: f64, to: f64, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    if now < beats(from) || now >= beats(to) { return }
+    let shown = stays(now, beats(from), beats(to))
+    let down = bloodshot.ramp(now, beats(at) - bloodshot.ms(40), bloodshot.ms(40)) * (1.0 - bloodshot.ease_at(.CubicOut, bloodshot.ramp(now, beats(at) + bloodshot.ms(150), bloodshot.ms(260))))
+    chord(labels, KEYS_Y, shown, down, mut stage, mut page)
+}
+
+const KEYS_Y: f32 = 446.0
+
+// Big letters that arrive one after another, from below.
+fn risen(word: bloodshot.DisplayLine, spot: bloodshot.DisplaySpot, now: u64, at: f64, each_ms: u64, mut stage: bloodshot.Stage) {
+    if now < beats(at) { return }
+    let since = now - beats(at)
+    word.draw_with(mut stage, spot) { i, _n =>
+        let late = bloodshot.ms(each_ms) * i
+        let u = if since < late { 0.0 } else { bloodshot.type_spring(bloodshot.secs(since - late), 0.42, 0.82) }
+        bloodshot.GlyphPose { dy: 46.0 * (1.0 - u), alpha: std.f32.min(1.0, std.f32.max(0.0, u * 1.6)) }
+    }
+}

@@ -1,39 +1,121 @@
 namespace bloodshot.flame_launch
 
-// Quiet music on the film's beat, and a sound for every key.
+// What you hear. The keys are the percussion, and everything that lands has a weight. Music only plays between the two times
+// the keyboard is pressed, so that the film starts and ends on fingers and silence.
 
-const LOWEST: i32 = 2
+const MUSIC: f64 = NAMED
+const BAR: f64 = 4.0
 
-fn soundtrack(story: Story) -> audio.Buffer {
+fn soundtrack() -> audio.Buffer {
     let long = beats(OVER)
     let mix = bloodshot.MixGraph.new(long, 48000u32)
-    mix.add_music(music(long), 0, 0, long, -4.0)
-    for i in 0..story.keys.len() {
-        // No two keys sound quite the same, and they sit a little to either side.
-        let side: f32 = [-0.18f32, 0.1, -0.05, 0.2, 0.0][i % 5]
-        mix.foley.key_tick(story.keys[i], side, 0.55)
+    mix.add_music(music(long), 0, 0, long, -3.0)
+    for t in typings() { press_all(mut mix, t.at, t.letter, t.words.len, 0.7) }
+    press_all(mut mix, 1.0, PROMISE_PACE, PROMISE.len, 1.1)
+    for i in 0..SLOWLY.len { mix.foley.key_tick(beats(slowly_at(i)), off_centre(i), 1.1) }
+    press_all(mut mix, ALONE + 1.25, 0.075, LAST_LINE.len, 1.1)
+    press_all(mut mix, WRITES + 1.0, 0.125, 5, 0.5)
+    press_all(mut mix, GROWS + 1.0, 0.125, 7, 0.5)
+
+    for down in [PRESSED, AGAIN + 2.0] {
+        mix.foley.key_press(beats(down), -0.12, .Hero)
+        mix.foley.key_press(beats(down) + bloodshot.ms(100), 0.12, .Hero)
+        mix.foley.add_cinema_impact(bloodshot.secs(beats(down) + bloodshot.ms(100)).to_f64(), 0.8, -10.0)
     }
-    for i in 0..WRITTEN.len() + WANTED.len() { mix.foley.key_tick(beats(WRITES + 0.25) + LETTER * i, 0.0, 0.45) }
-    for at in [beats(OPENS), beats(TILES + 1.5), beats(TILES + 3.5)] { mix.foley.modal_pop(at, 0.5) }
+    mix.foley.stamp_thunk(beats(WINDOW - 0.2), 0.0, 0.5)
+    for i in 0..3 { mix.foley.stamp_thunk(beats(SEARCH + 2.0 + i.to_f64()), [0.15f32, -0.2, 0.0][i], 0.42) }
+    mix.foley.modal_pop(beats(SEARCH + 5.3), 0.45)
+    // A snap, and the piece turning over as it falls.
+    mix.foley.key_press(beats(SUM + BREAKS), 0.2, .Hero)
+    mix.foley.stamp_thunk(beats(SUM + BREAKS), 0.25, 0.55)
+    mix.foley.whoosh(beats(SUM + BREAKS) + bloodshot.ms(120), 520.0, 900.0, 220.0, 0.3, 0.6, .Shimmer)
+    mix.foley.sweep(beats(WARMTH + READS), 420.0, 240.0, 620.0, 5.0, -0.1, 0.1, 0.16)
+    mix.foley.sweep(beats(HOURS + TURNS), 1150.0, 900.0, 160.0, 3.0, 0.35, -0.2, 0.12)
+    mix.foley.modal_pop(beats(HOURS + TURNED - 0.1), 0.3)
+    mix.foley.page_flip(beats(COPIES + 0.1), 0.0, 0.5)
+    for i in 0..PICKED { let at = beats(COPIES + 2.0 + i.to_f64()); mix.foley.key_tick(at, 0.0, 0.5); mix.foley.page_flip(at, off_centre(i), 0.45) }
+    mix.foley.key_press(beats(PASTED), 0.0, .Accent)
+    mix.foley.wipe_zip(beats(GROWS), 260.0, 0.1, 0.34)
+    mix.foley.modal_pop(beats(POPS), 0.6)
+    for i in 0..5 { mix.foley.cascade_tick(beats(POPS) + bloodshot.ms(50) * (i + 1), i, off_centre(i), .Shimmer) }
+    mix.foley.key_press(beats(OPENS + 1.25), 0.0, .Accent)
+    mix.foley.modal_pop(beats(OPENS + 1.4), 0.5)
+    mix.foley.key_press(beats(OPENS + 4.75), 0.0, .Accent)
+    for i in 0..4 {
+        let pan: f32 = [-0.5f32, 0.45, 0.45, 0.0][i]
+        mix.foley.whoosh(beats(SENDS[i]) - bloodshot.ms(20), 190.0, 420.0, 1500.0, 0.0, pan, .Accent)
+        mix.foley.key_press(beats(SENDS[i]), 0.0, .Accent)
+        mix.foley.stamp_thunk(beats(SENDS[i]) + bloodshot.ms(95), pan, if i == 3 { 0.9 } else { 0.7 })
+    }
+    for i in 0..FLURRIED.len { mix.foley.tab_switch(beats(FLURRY + 0.5 * i.to_f64()), off_centre(i), 0.5) }
+    mix.foley.add_bronze_gong(beats(ENDS), 0.16)
     mix.bounce_report().buffer
 }
 
-// D minor, B flat, F, C: one chord in each bar of four beats.
+// No two keys are quite in the same place.
+priv fn off_centre(i: u64) -> f32 { [-0.18f32, 0.1, -0.05, 0.2, 0.0][i % 5] }
+
+priv fn press_all(mut mix: bloodshot.MixGraph, at: f64, letter: f64, count: u64, gain: f64) {
+    for i in 0..count { mix.foley.key_tick(beats(at + letter * i.to_f64()), off_centre(i), gain * [1.0f64, 0.82, 0.93, 0.78][i % 4]) }
+}
+
+// The bar of the score that begins on this beat of the film. They count from one.
+priv fn bar(beat: f64) -> u32 { (beat / BAR).to_u32() + 1u32 }
+
+// D minor, then B flat and C: it never quite comes home until the last chord.
 priv fn music(long: u64) -> audio.Buffer {
     let key = audio.Key.d_minor()
-    let score = audio.Score.new(audio.Groove.straight(60000000000.0 / BEAT.to_f64()), key, long)
-    let bars = (long / (4 * BEAT)).to_u32()
-    let roots: [i32; 4] = [1, 6, 3, 7]
-    for bar in 0..bars {
-        let root = roots[(bar % 4u32).to_u64()]
-        let at = bar.to_u64() * 4 * BEAT
-        let chord = audio.Chord.open_studio(key, root, LOWEST + 1)
-        score.glass_chord_ns(audio.Rack.glass_fm_pluck().warm(0.8).bright(0.2), at, chord, 0.34, 240.0, 5.0, 6.0, 30.0)
-        let playing = bar >= 2u32 && bar + 2u32 < bars
-        if playing { score.bass_note_ns(audio.Rack.warm_analog_sub(), at, 3 * BEAT, key.degree_midi(root, LOWEST).to_f32(), 0.34, 0.0) }
+    let score = audio.Score.new(audio.Groove.straight(120.0), key, long)
+    score.space(2.6, 18.0, 0.45, 0.8)
+    score.sidechain_pump_db(5.0)
+    let sub = audio.Rack.warm_analog_sub()
+    let glass = audio.Rack.glass_fm_pluck().warm(0.4).bright(0.6)
+    let kit = audio.Rack.braun_kit().punch(0.75)
+
+    // Something is coming,
+    for (ends_at, lasts) in [(PRESSED + 0.2, 3.6f64), (AGAIN + 2.2, 2.0)] {
+        score.riser_ns(audio.Rack.tension_riser(), beats(ends_at - lasts), beats(ends_at), -17.0)
+        score.swell(audio.SwellCue { end_ns: beats(ends_at), len_ns: beats(lasts), midi: 38.0, gain_db: -11.0 })
     }
-    score.drums(audio.Rack.braun_kit(), .Kick, 3u32, bars - 2u32, "x.......x.......", "6.......5.......")
-    score.pluck(audio.Rack.glass_fm_pluck().bright(0.35), 3u32, bars - 2u32, "1...5...3...5...", "4...3...4...3...", LOWEST + 2)
-    score.tail_fade(long - 3 * BEAT)
+    // and it lands.
+    for at in [PRESSED + 0.2, NAMED, AGAIN + 2.2, ENDS] { score.boom(audio.BoomSpec { at_ns: beats(at), midi: 26.0, vel: 0.6, decay_ms: 1200.0, grit: 0.35 }) }
+    score.braam(audio.BraamSpec { at_ns: beats(NAMED), dur_ns: beats(3.0), midi: 38.0, vel: 0.24, grit: 0.45, dissonant_st: 0.0 })
+    score.swell(audio.SwellCue { end_ns: beats(SEARCH + 2.0), len_ns: beats(1.6), midi: 50.0, gain_db: -13.0 })
+    score.swell(audio.SwellCue { end_ns: beats(SENDS[0]), len_ns: beats(1.8), midi: 50.0, gain_db: -12.0 })
+
+    // Four bars each: D, D, B flat, C.
+    let roots: [i32; 4] = [1, 1, 6, 7]
+    for b in bar(MUSIC)..bar(ALONE - 2.0) + 1u32 {
+        let root = roots[((b - bar(MUSIC)) % 4u32).to_u64()]
+        let at = beats((b - 1u32).to_f64() * BAR)
+        let night = at >= beats(48.0) && at < beats(56.0)
+        score.glass_chord_ns(glass, at, audio.Chord.open_studio(key, root, 3), if night { 0.5 } else { 0.34 }, 30.0, if night { 7.0 } else { 3.0 }, 9.0, 24.0)
+        if !night { score.bass_note_ns(sub, at, beats(1.6), key.degree_midi(root, 1).to_f32(), 0.62, 0.0); score.bass_note_ns(sub, at + beats(2.5), beats(1.1), key.degree_midi(root, 1).to_f32(), 0.5, 0.0) }
+    }
+    // The line on top is made of sixteenths, like typing.
+    let riffs: [(f64, f64, str, str, i32); 5] = [
+        (24.0, 48.0, "1..5..3.1..5..7.", "9..7..6.8..7..6.", 4), (48.0, 56.0, "1.......5.......", "5.......4.......", 4)
+        (56.0, 76.0, "1..5..3.1..5..7.", "9..7..6.8..7..6.", 4), (76.0, 84.0, "1.15.13.1.15.17.", "9.67.66.8.67.67.", 4), (84.0, 88.0, "1115513317755331", "7455456674554566", 5)
+    ]
+    for (from, to, notes, vels, octave) in riffs { score.pluck(glass, bar(from), bar(to - 1.0), notes, vels, octave) }
+
+    let beaten: [(audio.PadRole, f64, f64, str, str); 10] = [
+        (audio.PadRole.Kick, 16.0, 24.0, "x...............", "9..............."), (audio.PadRole.Kick, 24.0, 48.0, "x...x...x...x...", "9...8...9...8...")
+        (audio.PadRole.Kick, 56.0, 88.0, "x...x...x...x...", "9...8...9...8..."), (audio.PadRole.Clap, 28.0, 48.0, "....x.......x...", "....6.......6...")
+        (audio.PadRole.Clap, 60.0, 88.0, "....x.......x...", "....6.......6..."), (audio.PadRole.ClosedHat, 20.0, 48.0, "..x...x...x...x.", "..8...7...8...7.")
+        (audio.PadRole.ClosedHat, 48.0, 56.0, "x.......x.......", "2.......2......."), (audio.PadRole.ClosedHat, 56.0, 76.0, "..x...x...x...x.", "..8...7...8...7.")
+        (audio.PadRole.ClosedHat, 76.0, 88.0, "x.x.x.x.x.x.x.xx", "6.8.6.8.6.8.6.87"), (audio.PadRole.Rim, 84.0, 88.0, "x..x..x.x..x.xxx", "4..4..5.4..5.567")
+    ]
+    for (role, from, to, steps, vels) in beaten { score.drums(kit, role, bar(from), bar(to - 1.0), steps, vels) }
+    // Two more beats of everything, then the caret is alone.
+    for i in 0..2 { score.drum_hit(audio.DrumSpec { rack: kit, at_ns: beats(88.0 + i.to_f64()), role: .Kick, vel: 0.9 }) }
+    for i in 0..8 { score.drum_hit(audio.DrumSpec { rack: kit, at_ns: beats(88.0 + 0.25 * i.to_f64()), role: .Rim, vel: 0.4 + 0.07 * i.to_f32() }) }
+    score.boom(audio.BoomSpec { at_ns: beats(ALONE), midi: 26.0, vel: 0.7, decay_ms: 500.0, grit: 0.2, room: 0.3 })
+
+    // Home.
+    score.glass_chord_ns(glass, beats(ENDS), audio.Chord.open_studio(key, 1, 3), 0.6, 8.0, 9.0, 9.0, 40.0)
+    score.glass_chord_ns(glass, beats(ENDS + 2.0), audio.Chord.open_studio(key, 1, 4), 0.36, 8.0, 9.0, 9.0, 60.0)
+    score.bass_note_ns(sub, beats(ENDS), beats(6.0), key.degree_midi(1, 1).to_f32(), 0.5, 0.0)
+    score.tail_fade(beats(OVER - 3.0))
     score.bounce_raw(audio.KitBank.empty())
 }

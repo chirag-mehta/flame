@@ -1,0 +1,92 @@
+namespace bloodshot.flame_launch
+
+// The red bar. It has a place for every moment, and springs from each to the next, so it is one thing from start to end.
+
+// The line you type into and the row under it, as in the launcher but without its window.
+const LINE_X: f32 = 150.0
+const LINE_Y: f32 = 78.0
+const HOME_ROW: ui.Rect = ui.Rect { x: 110.0, y: 166.0, w: 740.0, h: 78.0 }
+
+@derive(Copy)
+struct Shape { rect: ui.Rect, radius: f32 }
+
+priv struct Place { at: f64, shape: Shape, response: f32, damping: f32 }
+
+fn lerp(a: ui.Rect, b: ui.Rect, u: f32) -> ui.Rect {
+    ui.Rect.new(between(a.x, b.x, u), between(a.y, b.y, u), between(a.w, b.w, u), between(a.h, b.h, u))
+}
+
+fn sprung(now: u64, at: f64, response: f32, damping: f32) -> f32 {
+    if now <= beats(at) { 0.0 } else { bloodshot.type_spring(bloodshot.secs(now - beats(at)), response, damping) }
+}
+
+fn row() -> Shape { Shape { rect: HOME_ROW, radius: 14.0 } }
+
+priv fn go(at: f64, rect: ui.Rect, radius: f32, response: f32, damping: f32) -> Place { Place { at, shape: Shape { rect, radius }, response, damping } }
+
+priv fn places(film: Film, now: u64) -> Vec<Place> {
+    let out: Vec<Place> = []
+    out.push(go(0.0, film.promise_caret(now), 1.5, 0.05, 1.0))
+    out.push(go(KEYBOARD, ui.Rect.new(300.0, 352.0, 0.0, 5.0), 2.5, 0.05, 1.0))
+    out.push(go(NAMED + 0.5, ui.Rect.new(300.0, 352.0, 360.0, 5.0), 2.5, 0.5, 1.0)) // Under the name.
+    out.push(go(WINDOW - 0.25, film.window_row(), 0.0, 0.36, 0.82))
+    out.push(go(SEARCH - 1.0, HOME_ROW, 14.0, 0.5, 0.86))
+    for (at, rect) in film.search_stops() { out.push(go(at, rect, 7.0, 0.2, 0.86)) }
+    out.push(go(SEARCH + 5.25, HOME_ROW, 14.0, 0.42, 0.8))
+    out.push(go(SUM + BREAKS, ui.Rect { w: HOME_ROW.w * 0.8, ..HOME_ROW }, 14.0, 0.02, 1.0))
+    out.push(go(WARMTH + 0.25, film.mercury(now), 24.0, 0.46, 0.8))
+    out.push(go(HOURS + 0.25, ui.Rect.new(-20.0, HORIZON, WIDE + 40.0, 3.0), 0.0, 0.5, 0.92))
+    out.push(go(COPIES, CARD, 20.0, 0.42, 0.8))
+    out.push(go(WRITES - 0.5, film.writing_caret(now), 1.5, 0.3, 0.9))
+    out.push(go(WRITES + 1.0, film.writing_caret(now), 1.5, 0.03, 1.0))
+    out.push(go(OPENS - 0.25, HOME_ROW, 14.0, 0.4, 0.84))
+    out.push(go(OPENS + 1.25, PLAYER, 26.0, 0.34, 0.78))
+    out.push(go(OPENS + 2.75, HOME_ROW, 14.0, 0.34, 0.86))
+    out.push(go(OPENS + 4.75, film.front_title(now), 12.0, 0.3, 0.86))
+    out.push(go(WINDOWS, film.front_title(now), 12.0, 0.02, 1.0))
+    out.push(go(FLURRY - 0.25, HOME_ROW, 14.0, 0.3, 0.84))
+    out.push(go(ALONE, film.alone_caret(now), 1.5, 0.3, 0.95))
+    out.push(go(ALONE + 1.0, film.alone_caret(now), 1.5, 0.03, 1.0))
+    out.push(go(AGAIN, ui.Rect.new(480.0, 366.0, 0.0, 4.0), 2.0, 0.05, 1.0))
+    out.push(go(ENDS + 0.75, ui.Rect.new(300.0, 254.0, 360.0, 5.0), 2.5, 0.5, 1.0))
+    out
+}
+
+fn Film.bar(film: Film, now: u64) -> Shape {
+    let places = film.places_now(now)
+    let shape = places[0].shape
+    for i in 1..places.len() {
+        if beats(places[i].at) >= now { break }
+        let u = sprung(now, places[i].at, places[i].response, places[i].damping)
+        shape = Shape { rect: lerp(shape.rect, places[i].shape.rect, u), radius: between(shape.radius, places[i].shape.radius, std.f32.min(u, 1.0)) }
+    }
+    shape
+}
+
+priv fn Film.places_now(film: Film, now: u64) -> Vec<Place> { places(film, now) }
+
+// It blinks when it is a caret and nobody types.
+priv fn Film.lit(film: Film, now: u64) -> f32 {
+    let _ = film
+    let dark = now >= beats(KEYBOARD) && now < beats(NAMED + 0.5) || now >= beats(AGAIN) && now < beats(ENDS + 0.75)
+    if dark { return 0.0 }
+    let waits = now < beats(0.9) || now > beats(3.6) && now < beats(5.4) || now > beats(9.2) && now < beats(KEYBOARD) || now > beats(ALONE + 3.9) && now < beats(AGAIN)
+    if waits && (whole_frame(now) / bloodshot.ms(250)) % 2 == 1 { return 0.0 }
+    1.0 - bloodshot.smoother(bloodshot.ramp(now, beats(OVER - 1.5), beats(1.0)))
+}
+
+fn Film.draw_bar(film: Film, now: u64, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    let shape = film.bar(now)
+    let lit = film.lit(now)
+    if lit <= 0.001 || shape.rect.w < 0.5 { return }
+    let r = shape.rect
+    // Its light falls on what is around it.
+    stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: 0.5 * lit, blend: .Screen })
+    let _ = bloodshot.draw_panel(mut page, "bar-light", r, bloodshot.PanelSpec { radius: shape.radius, fill: RED })
+    stage.layer_effect(bloodshot.gpu.LayerEffect.glow(bloodshot.gpu.Glow { threshold: 0.05, knee: 0.05, tint: CARET, radius_px: 512.0, decay: 0.12, intensity: 1.1, alpha_falloff: 1.0 }))
+    stage.layer_end(page)
+    stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: lit })
+    let thin = std.f32.min(r.w, r.h) < 8.0
+    let _ = bloodshot.draw_panel(mut page, "bar", r, bloodshot.PanelSpec { radius: std.f32.min(shape.radius, std.f32.min(r.w, r.h) / 2.0), fill: if thin { CARET } else { RED } })
+    stage.layer_end(page)
+}

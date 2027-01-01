@@ -1,0 +1,118 @@
+namespace bloodshot.flame_launch
+
+// What you copied, and what you would rather not write again.
+
+const CARD: ui.Rect = ui.Rect { x: 220.0, y: 262.0, w: 520.0, h: 112.0 }
+const COPIED: [str; 6] = ["Flight at 7:40, gate B12", "#ff8e82", "git push origin main", "Dinner at 7? I’m at ", "https://example.org/launch", "Milk, bread and coffee"]
+const PICKED: u64 = 3
+const PASTED: f64 = 62.75
+
+priv fn chosen(now: u64) -> f32 {
+    let at: f32 = 0.0
+    for i in 0..PICKED { at += sprung(now, COPIES + 2.0 + i.to_f64(), 0.3, 0.8) }
+    at
+}
+
+// They stand behind each other. The one in front is the bar.
+fn Film.draw_copies(film: Film, now: u64, in_front: bool, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    let _ = film
+    if now < beats(COPIES) || now >= beats(WRITES) { return }
+    let leaves = bloodshot.ease_at(.CubicIn, bloodshot.ramp(now, beats(PASTED), beats(0.6)))
+    let c = chosen(now)
+    for back in 0..COPIED.len {
+        let i = COPIED.len - 1 - back
+        let deep = i.to_f32() - c
+        let front = deep.abs() < 0.5
+        if front != in_front || deep < -1.0 || deep > 4.2 { continue }
+        let comes = sprung(now, COPIES + 0.1 * (i.to_f64() + 1.0), 0.45, 0.82)
+        let size = if deep >= 0.0 { 1.0 - 0.085 * deep } else { 1.0 - 0.1 * deep }
+        let drop = if deep >= 0.0 { -47.0 * deep } else { -150.0 * deep }
+        let clear = if deep >= 0.0 { 1.0 - bloodshot.ramp((deep * 1000.0).to_u64(), 3000, 1200) } else { std.f32.max(0.0, 1.0 + 1.4 * deep) }
+        stage.layer_begin(page, bloodshot.gpu.LayerTransform { anchor_x: 480.0, anchor_y: CARD.y, sx: size, sy: size, ty: drop + 60.0 * (1.0 - comes), opacity: clear * std.f32.min(1.0, comes) * (1.0 - leaves) })
+        if !front {
+            let dark = bloodshot.mix_color(PLATE, COAL, std.num.clamp(deep / 3.5, 0.0, 1.0))
+            let _ = bloodshot.draw_panel(mut page, "card$i", CARD, bloodshot.PanelSpec { radius: 20.0, fill: dark, border: bloodshot.with_alpha(EDGE, 0.9), border_w: 1.0 })
+        }
+        let text = CARD.x + (if i == 1 && front { 84.0 } else { 36.0 })
+        if i == 1 && front { let _ = bloodshot.draw_panel(mut page, "swatch", ui.Rect.new(CARD.x + 34.0, CARD.y + 38.0, 36.0, 36.0), bloodshot.PanelSpec { radius: 9.0, fill: EMBER, border: CREAM, border_w: 2.0 }) }
+        // Behind, only the top of a card is to be seen.
+        line("copied$i", COPIED[i], answer_style().inked(if front { CREAM } else { ASH }), text, CARD.y + (if front { 35.0 } else { between(35.0, 5.0, std.f32.min(1.0, (deep.abs() - 0.5) * 2.0)) }), mut stage, mut page)
+        stage.layer_end(page)
+    }
+}
+
+// Which of the three it is now.
+priv fn pressing(now: u64) -> f64 { if now < beats(COPIES + 2.5) { 0.0 } else if now < beats(COPIES + 3.5) { 1.0 } else { 2.0 } }
+
+fn Film.draw_copies_title(film: Film, now: u64, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    let _ = film
+    if now < beats(COPIES) || now >= beats(WRITES) { return }
+    keys(now, ["⌥", "⌘", "C"], COPIES, COPIES + 0.4, COPIES + 1.9, mut stage, mut page)
+    keys(now, ["↓"], COPIES + 1.9, COPIES + 2.0 + pressing(now), PASTED - 0.75, mut stage, mut page)
+    keys(now, ["↵"], PASTED - 0.7, PASTED, PASTED + 0.8, mut stage, mut page)
+}
+
+// One line in some other app.
+
+const ADDRESS: str = "12 Garden Lane, Portland"
+const GROWS: f64 = WRITES + 1.75 // The trigger is whole, and becomes the address.
+const POPS: f64 = WRITES + 4.0
+const WRITING_Y: f32 = 236.0
+
+priv fn writing_style() -> bloodshot.TypeStyle { bloodshot.TypeStyle.new(40.0, ui.FACE_MEDIUM, CREAM).tracking(-0.018) }
+priv fn writing_x() -> f32 { WIDE / 2.0 - ends("${COPIED[PICKED]}$ADDRESS 🎉", writing_style()) / 2.0 }
+
+priv fn written(now: u64) -> str {
+    let now = whole_frame(now)
+    let before = COPIED[PICKED]
+    if now < beats(GROWS) { return "$before${first(":addr", typed_by(now, WRITES + 1.0, 0.125, ":addr"))}" }
+    let address = first(ADDRESS, typed_by(now, GROWS, 0.03, ADDRESS))
+    if now < beats(GROWS + 1.0) { return "$before$address" }
+    if now < beats(POPS) { return "$before$ADDRESS${first(" :tada:", typed_by(now, GROWS + 1.0, 0.125, " :tada:"))}" }
+    "$before$ADDRESS "
+}
+
+fn Film.writing_caret(film: Film, now: u64) -> ui.Rect {
+    let _ = film
+    let after = if now >= beats(POPS) { 52.0 } else { 3.0 }
+    ui.Rect.new(writing_x() + ends(written(now), writing_style()) + after, WRITING_Y + 4.0, 3.5, 44.0)
+}
+
+fn Film.draw_writing(film: Film, now: u64, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    let _ = film
+    if now < beats(WRITES - 0.5) || now >= beats(OPENS) { return }
+    let shown = rises(now, beats(WRITES - 0.5), 200) * (1.0 - bloodshot.ramp(now, beats(OPENS - 0.4), beats(0.35)))
+    let x = writing_x()
+    let style = writing_style()
+    stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: shown })
+    line("writing", written(now), style, x, WRITING_Y, mut stage, mut page)
+    // What changed is marked for a moment.
+    let marks = bloodshot.ramp(now, beats(GROWS), beats(0.6)) * (1.0 - bloodshot.ramp(now, beats(GROWS + 1.2), beats(0.6)))
+    if marks > 0.001 {
+        let from = x + ends(COPIED[PICKED], style)
+        let _ = bloodshot.draw_panel(mut page, "mark", ui.Rect.new(from, WRITING_Y + 56.0, ends(ADDRESS, style) * bloodshot.ease_at(.CubicOut, bloodshot.ramp(now, beats(GROWS), beats(0.7))), 3.0), bloodshot.PanelSpec { radius: 1.5, fill: bloodshot.with_alpha(CARET, marks) })
+    }
+    stage.layer_end(page)
+    if now < beats(POPS) { return }
+    let t = bloodshot.secs(now - beats(POPS))
+    let at = x + ends(written(now), style) + 22.0
+    let pops = bloodshot.type_spring(t, 0.42, 0.42)
+    stage.layer_begin(page, bloodshot.gpu.LayerTransform { anchor_x: at, anchor_y: WRITING_Y + 27.0, sx: pops, sy: pops, rotate_deg: -24.0 * (1.0 - pops), opacity: shown })
+    line("tada", "🎉", style, at - 22.0, WRITING_Y, mut stage, mut page)
+    stage.layer_end(page)
+    if t > 2.2 { return }
+    for i in 0..44 {
+        let turn = -1.57 + ((i * 37 % 44).to_f32() / 44.0 - 0.62) * 2.6
+        let speed = 190.0 + ((i * 53) % 30).to_f32() * 15.0
+        let slows = (1.0 - std.f32.exp(-2.6 * t)) / 2.6
+        let size = 5.0 + ((i * 17) % 6).to_f32()
+        let px = at + std.f32.cos(turn) * speed * slows * 1.5
+        let py = WRITING_Y + 20.0 + std.f32.sin(turn) * speed * slows * 1.5 + 260.0 * t * t
+        let tilt = std.f32.cos(t * (6.0 + (i % 5).to_f32()) + i.to_f32())
+        let ink = [RED, EMBER, CREAM, ui.Color.srgb(214u8, 184u8, 152u8, 1.0), CARET][i % 5]
+        let clear = 1.0 - bloodshot.smoother(std.num.clamp((t - 1.1) / 1.0, 0.0, 1.0))
+        let half = size * 0.5
+        let thin = half * (0.25 + 0.75 * tilt.abs())
+        stage.fill_polygon([ui.canvas.Pt { x: px - half, y: py - thin }, ui.canvas.Pt { x: px + half, y: py - thin * 0.4 }, ui.canvas.Pt { x: px + half, y: py + thin }, ui.canvas.Pt { x: px - half, y: py + thin * 0.4 }], ink, clear)
+    }
+}

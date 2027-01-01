@@ -1,0 +1,102 @@
+namespace bloodshot.flame_launch
+
+// Everything on a Mac at once. Each letter puts most of it out.
+
+const THINGS: [str; 84] = [
+    "Safari", "Contacts", "Rent 2026.pdf", "Wi-Fi", "Photos", "Camera raw", "roadmap.key", "Terminal", "Invoice 0042.pdf", "Maps", "Chess", "Bluetooth"
+    "Notes", "Calculator", "Trip to Lisbon", "Music", "budget.numbers", "Reminders", "Clock", "Displays", "Mail", "design-system", "Podcasts", "Cabin photos"
+    "Keyboard", "Stocks", "README.md", "Books", "Color Picker", "Passport.jpg", "Battery", "Preview", "Calendar", "Freeform", "Recipes", "Sound"
+    "thesis-final.docx", "TextEdit", "Cats.heic", "App Store", "News", "Concert.pdf", "Automator", "Downloads", "Voice Memos", "Weather", "logo.svg", "Time Machine"
+    "Camping list", "Dictionary", "FaceTime", "Notch.sketch", "Trackpad", "Coffee.md", "Messages", "Wallpaper", "Home", "launch-plan.md", "Calm playlist", "Shortcuts"
+    "Focus", "Journal", "archive.zip", "Siri", "Carpet sizes", "Printers", "Storage", "holiday.mov", "Translate", "Console", "Ideas", "Fonts"
+    "Tides", "Cake.jpg", "Privacy", "Widgets", "taxes-2025", "Network", "Screenshots", "Desktop", "Energy", "Guitar tabs", "Finder", "Cover letter"
+]
+const COLUMNS: u64 = 6
+const THING_X: f32 = 46.0
+const THING_Y: f32 = 148.0
+const THING_WIDE: f32 = 152.0
+const THING_TALL: f32 = 27.0
+const LETTERS: [str; 3] = ["c", "ca", "cal"]
+
+priv fn thing_style(ink: ui.Color) -> bloodshot.TypeStyle { bloodshot.TypeStyle.new(17.0, ui.FACE_MEDIUM, ink) }
+priv fn thing_at(i: u64) -> (f32, f32) { (THING_X + THING_WIDE * (i % COLUMNS).to_f32(), THING_Y + THING_TALL * (i / COLUMNS).to_f32()) }
+
+// How many of the letters it has, at the start of one of its words.
+priv fn has_letters(thing: str) -> u64 {
+    let words = std.text.ascii_lower_str(thing).split(" ")
+    let n: u64 = 0
+    for letters in LETTERS { if words.any({ word => word.starts_with(letters) }) { n += 1 } }
+    n
+}
+
+test "the bar stops on things that have the letters" {
+    assert THINGS[STOPS[0]] == "Contacts" && has_letters("Contacts") == 1
+    assert THINGS[STOPS[1]] == "Camera raw" && has_letters("Camera raw") == 2
+    assert THINGS[STOPS[2]] == "Calendar" && has_letters("Calendar") == 3
+    assert has_letters("Maps") == 0
+}
+
+const STOPS: [u64; 3] = [1, 5, 32]
+
+fn Film.search_stops(film: Film) -> Vec<(f64, ui.Rect)> {
+    let _ = film
+    let stops: Vec<(f64, ui.Rect)> = []
+    let (x, y) = thing_at(0)
+    stops.push((SEARCH + 0.25, ui.Rect.new(x - 12.0, y - 4.0, ends(THINGS[0], thing_style(CREAM)) + 24.0, 29.0)))
+    for i in 0..3 {
+        let (x, y) = thing_at(STOPS[i])
+        stops.push((SEARCH + 2.0 + i.to_f64(), ui.Rect.new(x - 12.0, y - 4.0, ends(THINGS[STOPS[i]], thing_style(CREAM)) + 24.0, 29.0)))
+    }
+    stops
+}
+
+fn Film.draw_search(film: Film, now: u64, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    if now < beats(SEARCH - 0.5) || now >= beats(SUM) { return }
+    let clears = bloodshot.ramp(now, beats(SEARCH + 5.0), beats(0.5))
+    if clears < 1.0 {
+        stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: 1.0 - clears })
+        for i in 0..THINGS.len {
+            let (x, y) = thing_at(i)
+            let comes = bloodshot.ramp(now, beats(SEARCH - 0.25) + bloodshot.ms(7) * (i * 11 % 84), bloodshot.ms(160))
+            if comes <= 0.0 { continue }
+            // The news spreads from the letter you typed.
+            let far = bloodshot.ms(((x - LINE_X) * (x - LINE_X) + (y - LINE_Y) * (y - LINE_Y)).sqrt().to_u64() / 5)
+            let has = has_letters(THINGS[i])
+            let bright: f32 = 0.66
+            for letter in 0..3 {
+                let heard = bloodshot.ease_at(.CubicOut, bloodshot.ramp(now, beats(SEARCH + 2.0 + letter.to_f64()) + far, bloodshot.ms(170)))
+                let to: f32 = if has > letter { 1.0 } else { 0.07 }
+                bright = between(bright, if has > letter || letter == 0 { to } else { std.f32.min(bright, to) }, heard)
+            }
+            line("thing$i", THINGS[i], thing_style(bloodshot.with_alpha(CREAM, bright * comes)), x, y, mut stage, mut page)
+        }
+        stage.layer_end(page)
+    }
+    let found = rises(now, beats(SEARCH + 5.4), 220) * (1.0 - bloodshot.ramp(now, beats(SUM - 0.3), beats(0.3)))
+    if now > beats(SEARCH + 5.25) {
+        let at = film.bar(now).rect
+        stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: found })
+        stage.image_clipped(slot(film.names, "home"), icon_sheet(at.x + 30.0, at.y + at.h / 2.0 - 24.0, 48.0, 2), ui.Rect.new(at.x + 30.0, at.y + at.h / 2.0 - 24.0, 48.0, 48.0), 1.0, false)
+        stage.layer_end(page)
+        in_row("found", "Calendar", at, 98.0, found, mut stage, mut page)
+    }
+    let until = beats(SUM)
+    let big = bloodshot.TypeStyle.new(76.0, ui.FACE_BOLD, CREAM).tracking(-0.035)
+    let counted = bloodshot.ease_at(.ExpoOut, bloodshot.ramp(whole_frame(now), beats(SEARCH + 6.0), beats(1.5)))
+    let things = (39.0 * counted).round().to_u64()
+    boast("things", if things == 0 { "0 things." } else { "$things,000 things." }, big, 290.0, stays(now, beats(SEARCH + 6.0), until), mut stage, mut page)
+    boast("quickly", "5 milliseconds.", big.inked(EMBER), 374.0, stays(now, beats(SEARCH + 7.5), until), mut stage, mut page)
+}
+
+priv fn boast(key: str, words: str, style: bloodshot.TypeStyle, y: f32, shown: f32, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    if shown <= 0.001 { return }
+    stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: shown, ty: 18.0 * (1.0 - shown) })
+    line(key, words, style, LINE_X - 4.0, y, mut stage, mut page)
+    stage.layer_end(page)
+}
+
+// Where the whole picture of the launcher goes, so that the icon of this row lands here. Draw it clipped.
+fn icon_sheet(x: f32, y: f32, size: f32, row: u64) -> ui.Rect {
+    let scale = size / 26.0
+    ui.Rect.new(x - 27.0 * scale, y - (91.0 + 48.0 * row.to_f32()) * scale, LAUNCHER_WIDE * scale, LAUNCHER_TALL * scale)
+}
