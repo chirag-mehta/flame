@@ -855,6 +855,14 @@ extern service Mac {
     fn idle_time(source: i32, kind: u32) -> f64 = "CGEventSourceSecondsSinceLastEventType"
     @objc("localizedName") fn app_name(app: Thing) -> Option<Thing>
 
+    // The disk image.
+    @objc("attributesOfItemAtPath:error:") fn file_facts(files: Thing, path: Thing, error: u64) -> Option<Thing>
+    @objc("TIFFRepresentationOfImageRepsInArray:usingCompression:factor:") fn one_tiff(class: Thing, bitmaps: Thing, kind: u64, factor: f32) -> Option<Thing>
+    @objc("drawInRect:relativeCenterPosition:") fn pour_round(gradient: Thing, move rect: Rect, move from: Point)
+    @objc("length") fn size_of_data(data: Thing) -> u64
+    @objc("dataWithBytes:length:") fn data_with(class: Thing, bytes: [u8]) -> Thing
+    fn take_bytes(@ptr mut to: [u8], from: u64, size: u64) -> u64 = "memcpy"
+
     // Spotlight's shortcut.
     @objc("initWithSuiteName:") fn defaults_for(empty: Thing, app: Thing) -> Option<Thing>
     @objc("addEntriesFromDictionary:") fn add_entries(dictionary: Thing, more: Thing)

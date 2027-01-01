@@ -28,6 +28,7 @@ priv fn command_line(args: Vec<str>) -> u8 needs { Mac, std.sys.Env, std.sys.Fs,
         "rest" if !rest.is_empty() => rest_report(rest)?
         "screenshots" if !rest.is_empty() => screenshots(rest[0], rest.slice(1, rest.len()))?
         "play" if rest.len() == 2 => play(rest[0], rest[1])?
+        "--disk-image" if rest.len() == 2 => dress_image(rest[0], rest[1])?
         "--icons" if rest.len() == 1 => if icons(rest[0]) { 0 } else { 1 }
         _ => snippet_command(args)?
     }

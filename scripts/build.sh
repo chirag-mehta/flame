@@ -1,15 +1,25 @@
 #!/bin/bash
-# Makes build/Flame.app.
+# Makes build/Flame.app. It needs Apple's developer tools and Blood, and says how to get them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+stop() { echo "$1" >&2; exit 1; }
+
+xcrun --show-sdk-path > /dev/null 2>&1 || stop "Building Flame needs Apple's developer tools. Run: xcode-select --install"
+export PATH="$PATH:$HOME/.blood/bin"
+if ! command -v blood > /dev/null; then
+    [[ -t 0 ]] || stop "Flame is written in Blood. Install it from https://github.com/anomalyco/blood, then run this again."
+    read -rp "Flame is written in Blood, which isn't installed yet. Install it from blood-lang.org? [y/N] " answer
+    [[ "$answer" == [yY]* ]] || stop "Nothing was installed."
+    curl -fsSL https://blood-lang.org/install.sh | sh
+fi
+wanted=$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' package.blood)
+[[ -d "$HOME/.blood/toolchains/v${wanted:?}" ]] || blood toolchain install "$wanted"
+
 identity=${FLAME_SIGN_IDENTITY:-}
 pin="$HOME/Library/Application Support/Flame/signing-identity"
 if [[ -z "$identity" && -e "$pin" ]]; then
     identity=$(cat "$pin")
-    if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
-        echo "Expected a signing certificate fingerprint in $pin" >&2
-        exit 1
-    fi
+    [[ "$identity" =~ ^[[:xdigit:]]{40}$ ]] || stop "Expected a signing certificate fingerprint in $pin"
 fi
 app=build/Flame.app/Contents
 mkdir -p "$app/MacOS"

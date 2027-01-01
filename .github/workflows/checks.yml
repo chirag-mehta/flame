@@ -1,0 +1,43 @@
+name: checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: curl -fsSL https://blood-lang.org/install.sh | sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Use the version Flame is written for
+        run: blood toolchain install "$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' package.blood)"
+      - run: scripts/test.sh
+
+  # Downloads, installs and opens Flame on a Mac that has never seen it, and takes pictures of what you would see.
+  first-start:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-26]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Blood
+        run: curl -fsSL https://blood-lang.org/install.sh | sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: scripts/release.sh
+      - run: tests/first-start.sh pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-start-${{ matrix.mac }}
+          path: pictures

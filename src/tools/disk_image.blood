@@ -1,0 +1,224 @@
+namespace flame
+
+// How the disk image looks when you open it: Flame on the left, Applications on the right, and a red bar with their names.
+// Finder keeps all that in a file called .DS_Store. Most disk images get theirs from Finder itself, which has to be open and
+// take orders for it. This writes the file directly, so a release can be made anywhere. scripts/release.sh calls it.
+
+priv const IMAGE_WIDE: f64 = 660.0
+priv const IMAGE_HIGH: f64 = 400.0
+priv const ICON_SIZE: f64 = 128.0
+priv const FLAME_PLACE: Point = Point { x: 180.0, y: 176.0 } // The middle of the icon, from the top left.
+priv const FOLDER_PLACE: Point = Point { x: 480.0, y: 176.0 }
+priv const PICTURE: str = ".background.tiff"
+
+// Dresses a mounted image that has Flame and a link to Applications on it. Finder finds the picture by this name.
+priv fn dress_image(mount: str, name: str) -> u8 needs { Mac, std.sys.Fs } fails { std.sys.IoError } {
+    let pool = Mac.open_pool()
+    defer Mac.close_pool(pool)
+    if !draw_background("$mount/$PICTURE") { return 1 }
+    let born = Mac.file_facts(Mac.files(Mac.file_managers()), ns(mount), 0) ?? return 1
+    let volume = Mac.since_1970(Mac.entry(born, ns("NSFileCreationDate")) ?? return 1)
+    let file = std.sys.Fs.stat("$mount/$PICTURE")?
+    let alias = alias_of(name, PICTURE, file.inode.to_u32(), since_1904(volume), since_1904(file.modified.ns.to_f64() / 1000000000.0))
+    let window = flat([(ns("WindowBounds"), ns("{{240, 160}, {${IMAGE_WIDE.to_u64()}, ${IMAGE_HIGH.to_u64() + 28}}}")), (ns("ShowSidebar"), no()), (ns("ContainerShowSidebar"), no()), (ns("ShowToolbar"), no()), (ns("ShowStatusBar"), no()), (ns("ShowPathbar"), no()), (ns("ShowTabView"), no())])
+    let icons = flat([
+        (ns("viewOptionsVersion"), Mac.a_number(Mac.numbers(), 1)), (ns("arrangeBy"), ns("none"))
+        (ns("backgroundType"), Mac.a_number(Mac.numbers(), 2)), (ns("backgroundImageAlias"), data_of(alias))
+        (ns("backgroundColorRed"), fraction(0.1)), (ns("backgroundColorGreen"), fraction(0.08)), (ns("backgroundColorBlue"), fraction(0.08))
+        (ns("iconSize"), fraction(ICON_SIZE)), (ns("textSize"), fraction(13.0)), (ns("labelOnBottom"), Mac.a_flag(Mac.numbers(), true))
+        (ns("showIconPreview"), Mac.a_flag(Mac.numbers(), true)), (ns("showItemInfo"), no())
+        (ns("gridSpacing"), fraction(100.0)), (ns("gridOffsetX"), fraction(0.0)), (ns("gridOffsetY"), fraction(0.0))
+    ])
+    let notes: Vec<Note> = [
+        Note { about: ".", what: "bwsp", value: blob(window) }, Note { about: ".", what: "icvp", value: blob(icons) }
+        Note { about: ".", what: "vSrn", value: long(1) }
+        Note { about: "Applications", what: "Iloc", value: blob(spot(FOLDER_PLACE)) }, Note { about: "Flame.app", what: "Iloc", value: blob(spot(FLAME_PLACE)) }
+    ]
+    std.sys.Fs.write("$mount/.DS_Store", finder_notes(notes))?
+    0
+}
+
+// The picture
+
+priv fn no() -> Thing needs { Mac } { Mac.a_flag(Mac.numbers(), false) }
+
+// Once for each kind of display, in one file.
+priv fn draw_background(file: str) -> bool needs { Mac } {
+    let sizes: Vec<Thing> = []
+    for scale in [1u64, 2] {
+        let bitmap = start_picture(IMAGE_WIDE.to_u64() * scale, IMAGE_HIGH.to_u64() * scale, scale.to_f64()) ?? return false
+        draw_floor()
+        Mac.draw_on(Mac.contexts(), .None)
+        Mac.set_size(bitmap, Point { x: IMAGE_WIDE, y: IMAGE_HIGH })
+        sizes.push(bitmap)
+    }
+    Mac.write_out(Mac.one_tiff(Mac.bitmaps(), list(sizes), 5, 0.0f32) ?? return false, ns(file), true)
+}
+
+priv fn draw_floor() needs { Mac } {
+    let whole = Rect { x: 0.0, y: 0.0, w: IMAGE_WIDE, h: IMAGE_HIGH }
+    let light = Mac.blend(Mac.alloc(Mac.gradients()), list([shade(0.3, 0.085, 0.095), shade(0.165, 0.085, 0.085), shade(0.098, 0.082, 0.078)])) ?? return
+    Mac.pour_round(light, whole, Point { x: FLAME_PLACE.x / IMAGE_WIDE * 2.0 - 1.0, y: 1.0 - FLAME_PLACE.y / IMAGE_HIGH * 2.0 })
+    Mac.drop(light)
+    // Finder writes names in black or in white, as your Mac is light or dark. Both read well on this red.
+    let bar = Rect { x: 0.0, y: IMAGE_HIGH - 272.0, w: IMAGE_WIDE, h: 28.0 }
+    fill(Mac.rounded_path(Mac.paths(), bar, 0.0, 0.0), [shade(0.84, 0.2, 0.27), shade(0.8, 0.16, 0.24)], 270.0)
+    // From one to the other.
+    for i in 0..3 {
+        let x = 306.0 + 18.0 * i.to_f64()
+        let y = IMAGE_HIGH - FLAME_PLACE.y
+        let arrow = trace([[x, y + 13.0], [x + 5.0, y + 13.0], [x + 15.0, y], [x + 5.0, y - 13.0], [x, y - 13.0], [x + 10.0, y]])
+        let strong = 0.45 + 0.27 * i.to_f64()
+        fill(arrow, [shade(strong, 0.557 * strong, 0.51 * strong), shade(strong, 0.557 * strong, 0.51 * strong)], 0.0)
+    }
+}
+
+// What Finder keeps. Numbers go largest part first.
+
+priv fn flat(entries: Vec<(Thing, Thing)>) -> Vec<u8> needs { Mac } {
+    let data = Mac.flatten(Mac.lists(), pairs(entries), 200, 0, 0) ?? return []
+    let size = Mac.size_of_data(data)
+    let bytes = Vec.filled<u8>(size, 0)
+    let _ = Mac.take_bytes(mut bytes.items.slice_mut(0, size), Mac.bytes_of(data), size)
+    bytes
+}
+
+priv fn data_of(bytes: Vec<u8>) -> Thing needs { Mac } { Mac.data_with(Mac.datas(), bytes.items.slice(0, bytes.len())) }
+
+// HFS+, the file system of the image, counts seconds from 1904.
+priv fn since_1904(since_1970: f64) -> u32 { (since_1970 + 2082844800.0).to_u64().to_u32() }
+
+priv fn pad_text(mut to: std.bytes.Bytes, text: str, room: u64) {
+    to.push_byte(text.len.to_u8())
+    for i in 0..room - 1 { to.push_byte(if i < text.len { text.byte(i) } else { 0 }) }
+}
+
+priv fn wide_text(text: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for unit in std.utf16.utf8_to_utf16(text) { out.push_u16_be(unit) }
+    out
+}
+
+priv fn attach(mut to: std.bytes.Bytes, kind: u16, value: Vec<u8>) {
+    to.push_u16_be(kind)
+    to.push_u16_be(value.len().to_u16())
+    for byte in value { to.push_byte(byte) }
+    if value.len() % 2 == 1 { to.push_byte(0) }
+}
+
+// An alias is how the Mac has pointed at a file since 1991. This is one for a file at the top of a volume.
+priv fn alias_of(volume: str, file: str, number: u32, volume_born: u32, file_born: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(0)
+    out.push_u16_be(0) // Its length, at the end.
+    out.push_u16_be(2)
+    out.push_u16_be(0)
+    pad_text(mut out, volume, 28)
+    out.push_u32_be(volume_born)
+    out.push_u16_be(0x482B) // H+
+    out.push_u16_be(5) // A volume you can eject.
+    out.push_u32_be(2) // The top folder.
+    pad_text(mut out, file, 64)
+    out.push_u32_be(number)
+    out.push_u32_be(file_born)
+    out.push_u64_be(0)
+    out.push_u32_be(0xFFFFFFFFu32)
+    out.push_u32_be(0)
+    for _ in 0..6 { out.push_u16_be(0) }
+    attach(mut out, 2, utf8("$volume:$file"))
+    for (kind, name) in [(14u16, file.clone()), (15, volume.clone())] {
+        let wide = std.bytes.Bytes.new()
+        wide.push_u16_be(std.utf16.utf8_to_utf16(name).len().to_u16())
+        for byte in wide_text(name).into_vec() { wide.push_byte(byte) }
+        attach(mut out, kind, wide.into_vec())
+    }
+    attach(mut out, 18, utf8("/$file"))
+    attach(mut out, 19, utf8("/Volumes/$volume"))
+    out.push_u16_be(0xFFFF)
+    out.push_u16_be(0)
+    out.put_u16_be(4, out.len().to_u16())
+    out.into_vec()
+}
+
+priv fn utf8(text: str) -> Vec<u8> { [text.byte(i) for i in 0..text.len] }
+
+priv struct Note { about: str, what: str, value: Vec<u8> }
+
+priv fn blob(bytes: Vec<u8>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for byte in utf8("blob") { out.push_byte(byte) }
+    out.push_u32_be(bytes.len().to_u32())
+    for byte in bytes { out.push_byte(byte) }
+    out.into_vec()
+}
+
+priv fn long(n: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for byte in utf8("long") { out.push_byte(byte) }
+    out.push_u32_be(n)
+    out.into_vec()
+}
+
+priv fn spot(at: Point) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(at.x.to_u64().to_u32())
+    out.push_u32_be(at.y.to_u64().to_u32())
+    out.push_u32_be(0xFFFFFFFFu32)
+    out.push_u32_be(0xFFFF0000u32)
+    out.into_vec()
+}
+
+// The file is a small disk of its own. Every place in it is a power of two long, and is written down as where it starts plus
+// that power. All places count from the fourth byte. This one holds a single page of notes, sorted by name and then by kind.
+priv const MAP_AT: u64 = 0x800 // Where the list of places is.
+priv const TREE_AT: u64 = 0x20
+priv const PAGE_AT: u64 = 0x1000
+priv const PAGE_POWER: u64 = 12
+
+priv fn finder_notes(notes: Vec<Note>) -> Vec<u8> {
+    let out = std.bytes.Bytes.from_vec(Vec.filled<u8>(4 + PAGE_AT + (1 << PAGE_POWER), 0))
+    out.put_u32_be(0, 1)
+    for i in 0..4 { out.set(4 + i, "Bud1".byte(i)) }
+    out.put_u32_be(8, MAP_AT.to_u32())
+    out.put_u32_be(12, 0x800)
+    out.put_u32_be(16, MAP_AT.to_u32())
+
+    let map = 4 + MAP_AT
+    out.put_u32_be(map, 3)
+    out.put_u32_be(map + 8, (MAP_AT | 11).to_u32())
+    out.put_u32_be(map + 12, (TREE_AT | 5).to_u32())
+    out.put_u32_be(map + 16, (PAGE_AT | PAGE_POWER).to_u32())
+    let names = map + 8 + 256 * 4
+    out.put_u32_be(names, 1)
+    out.set(names + 4, 4)
+    for i in 0..4 { out.set(names + 5 + i, "DSDB".byte(i)) }
+    out.put_u32_be(names + 9, 1)
+    // Then 32 lists of free places, one for each power. A full disk of them is fine, because Finder only reads this file.
+
+    let tree = 4 + TREE_AT
+    let counts: Vec<u32> = [2, 0, notes.len().to_u32(), 1, 0x1000]
+    for i in 0..counts.len() { out.put_u32_be(tree + i * 4, counts[i]) }
+
+    let page = std.bytes.Bytes.new()
+    page.push_u32_be(0)
+    page.push_u32_be(notes.len().to_u32())
+    for note in notes {
+        page.push_u32_be(std.utf16.utf8_to_utf16(note.about).len().to_u32())
+        for byte in wide_text(note.about).into_vec() { page.push_byte(byte) }
+        for byte in utf8(note.what) { page.push_byte(byte) }
+        for byte in note.value { page.push_byte(byte) }
+    }
+    for i in 0..page.len() { out.set(4 + PAGE_AT + i, page.byte(i)) }
+    out.into_vec()
+}
+
+test "an alias says how long it is" {
+    let made = alias_of("Flame", PICTURE, 20, 1, 2)
+    assert made[4].to_u64() * 256 + made[5].to_u64() == made.len() && made[10] == 5 && made[11] == "F".byte(0)
+}
+
+test "Finder's notes start where they say" {
+    let made = finder_notes([Note { about: ".", what: "vSrn", value: long(1) }])
+    assert made[4] == "B".byte(0) && made[3] == 1 && made.len() == 4 + 0x2000
+    assert made[4 + PAGE_AT + 7] == 1 && made[4 + PAGE_AT + 13] == ".".byte(0)
+}
