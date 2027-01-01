@@ -2,7 +2,7 @@
 
 A keyboard launcher for your Mac. It is fast, free, and written entirely in [Blood](https://github.com/anomalyco/blood).
 
-[![Flame opening with Command Space, finding Calendar for “calender”, then a YouTube bookmark and a web address](docs/images/flame.webp)](#the-film)
+[![Flame opens, finds Calendar among 39,000 things in 5 milliseconds, takes 20% off 150 and turns 72 °F into 22.2 °C](docs/images/flame.webp)](#the-film)
 
 <p align="center"><a href="#the-film">Watch the film</a> (55 seconds, with sound)</p>
 
