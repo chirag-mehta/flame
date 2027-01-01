@@ -294,6 +294,7 @@ extern service Mac {
     fn column(made: u64, i: i32) -> u64 = "sqlite3_column_blob"
     fn column_size(made: u64, i: i32) -> i32 = "sqlite3_column_bytes"
     fn column_number(made: u64, i: i32) -> i64 = "sqlite3_column_int64"
+    fn column_text(made: u64, i: i32) -> Option<std.ffi.CStr> = "sqlite3_column_text"
     @c_symbol("flame_history_job") fn history_job() -> std.ffi.CFn<fn(u64) -> ()>
     @c_symbol("flame_history_now") fn history_now() -> std.ffi.CFn<fn(u64) -> ()>
 
@@ -333,6 +334,7 @@ extern service Mac {
     @objc("path") fn link_path(link: Thing) -> Option<Thing>
     @objc("openURL:") fn open_link(workspace: Thing, link: Thing) -> bool
     @objc("activateFileViewerSelectingURLs:") fn show_in_finder(workspace: Thing, links: Thing)
+    @objc("URLForApplicationToOpenURL:") fn app_for(workspace: Thing, link: Thing) -> Option<Thing>
     @objc("URLForApplicationWithBundleIdentifier:") fn app_with_id(workspace: Thing, id: Thing) -> Option<Thing>
     @objc("openApplicationAtURL:configuration:completionHandler:") fn open_app(workspace: Thing, link: Thing, how: Thing, done: u64)
     @objc_class("NSWorkspaceOpenConfiguration") fn openings() -> Thing
@@ -677,6 +679,7 @@ extern service Mac {
     fn found(query: Thing, i: i64) -> Option<Thing> = "MDQueryGetResultAtIndex"
     @c_symbol("flame_read_apps") fn app_reader() -> std.ffi.CFn<fn(u64) -> ()>
     @c_symbol("flame_read_files") fn file_reader() -> std.ffi.CFn<fn(u64) -> ()>
+    @c_symbol("flame_read_bookmarks") fn bookmark_reader() -> std.ffi.CFn<fn(u64) -> ()>
     @c_symbol("flame_scan_folders") fn folder_scanner() -> std.ffi.CFn<fn(u64) -> ()>
 
     // Asking Spotlight while you type.

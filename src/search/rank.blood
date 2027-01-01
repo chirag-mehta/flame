@@ -91,7 +91,9 @@ priv fn rank_index(names: [u8], ends: [u64], uses: [u64], apps: u64, query: str,
         if end < start || end > names.len() { return 0 }
         if i < hints.len() && hints[i].unavailable { start = end; continue }
         let name = names[start..end]
-        let value = if i >= apps && i < paths.len() {
+        let value = if i < hints.len() && !hints[i].site.is_empty() {
+            website_match(name, hints[i], query, words, uses[i])
+        } else if i >= apps && i < paths.len() {
             if i < hints.len() { hinted_file(name, paths[i], query, words, uses[i], hints[i], acronym) }
             else { file_match(name, paths[i], query, words, uses[i]) }
         } else {

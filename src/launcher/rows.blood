@@ -17,7 +17,7 @@ priv struct Row {
     title: str
     value: str // What it opens, inserts or copies.
     note: str = "" // Shown under the title.
-    saved: bool = false // One of your search folders.
+    saved: bool = false // One of your search folders or websites.
     clip: u64 = 0
     colour: u64 = 0
     placement: Option<Placement> = .None

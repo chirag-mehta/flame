@@ -10,6 +10,8 @@ priv struct Hint {
     aliases: str = ""
     folded_path: str = ""
     unavailable: bool = false
+    site: str = "" // The name of a website, and nothing for everything else.
+    front: bool = false
 }
 
 priv fn ascii_letter(c: u8) -> bool {

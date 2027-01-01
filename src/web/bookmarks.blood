@@ -1,0 +1,146 @@
+namespace flame
+
+// Reads the bookmarks of your default browser. Chrome, Firefox and Safari each keep them in their own way, and nearly every
+// other browser is made from one of these.
+
+priv struct BookmarkJob { turn: u64, home: str }
+priv struct BookmarksFound { turn: u64, bookmarks: Vec<Website> }
+
+// macOS gives a callback nothing, so this one brings its own way to files.
+@c_fn("flame_read_bookmarks")
+pub fn on_read_bookmarks(box: u64) {
+    provide { std.sys.SystemFs, Mac } {
+        let job = std.hot.box_into_inner<BookmarkJob>(box)
+        let pool = Mac.open_pool()
+        let found = find_bookmarks(job.home, default_browser())
+        Mac.close_pool(pool)
+        deliver(.Index(.Bookmarks(BookmarksFound { turn: job.turn, bookmarks: found })))
+    }
+}
+
+priv fn default_browser() -> str needs { Mac } {
+    let page = Mac.web_link(Mac.links(), ns("https://example.org")) ?? return ""
+    let app = Mac.app_for(shared_workspace(), page) ?? return ""
+    let name = said(Mac.last_part(app))
+    (name.strip_suffix(".app") ?? name).clone()
+}
+
+priv fn find_bookmarks(home: str, browser: str) -> Vec<Website> needs { Mac, std.sys.Fs } {
+    if browser == "Safari" { return safari_bookmarks("$home/Library/Safari/Bookmarks.plist") }
+    let folder = "$home/Library/Application Support/${browser_folder(browser)}"
+    let found = chrome_bookmarks(folder)
+    for profile in folders_in("$folder/Profiles") { found.append_move(firefox_bookmarks("$profile/places.sqlite")) }
+    found
+}
+
+// Most browsers name their folder after themselves. These don't.
+priv fn browser_folder(browser: str) -> str {
+    if browser.starts_with("Google Chrome") { return browser.replace("Google Chrome", "Google/Chrome") }
+    if browser.starts_with("Brave Browser") { return "BraveSoftware/${browser.replace(" ", "-")}" }
+    match browser {
+        "Arc" | "Dia" => "$browser/User Data"
+        "Opera" => "com.operasoftware.Opera"
+        "ChatGPT Atlas" => "com.openai.atlas/browser-data/host"
+        "Zen Browser" => "Zen"
+        _ => browser.clone()
+    }
+}
+
+priv fn folders_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let found = ["$folder/${entry.name}" for entry in std.sys.Fs.list(folder) ?? [] if entry.kind == .Dir]
+    found.sort()
+    found
+}
+
+// Each of a browser's profiles has its own folder. Opera has none for the first.
+priv fn chrome_bookmarks(folder: str) -> Vec<Website> needs { std.sys.Fs } {
+    let found: Vec<Website> = []
+    let places: Vec<str> = [folder.clone()]
+    places.append_move(folders_in(folder))
+    for place in places {
+        let text = std.sys.Fs.read_text("$place/Bookmarks") ?? continue
+        let cursor = std.json.Cursor.new(text)
+        gather(mut cursor, mut found) catch { std.json.Bad { .. } => continue } // What came before the damage still counts.
+    }
+    found
+}
+
+// Folders hold folders, so this calls itself for each. It takes whatever has a web address.
+priv fn gather(mut c: std.json.Cursor, mut found: Vec<Website>) fails { std.json.Bad } {
+    match c.kind()? {
+        .Array => { while c.next_elem()? is .Some(each) { let inside = each; gather(mut inside, mut found)? } }
+        .Object => {
+            let address = c.opt_str("url") ?? .None
+            if address is .Some(link) {
+                if is_page(link) { found.push(Website { title: (c.opt_str("name") ?? .None) ?? "", address: link }) }
+                return
+            }
+            while c.next_field()? is .Some(field) { let inside = field.value; gather(mut inside, mut found)? }
+        }
+        _ => {}
+    }
+}
+
+priv fn is_page(address: str) -> bool { address.starts_with("https://") || address.starts_with("http://") }
+
+// Firefox keeps the file to itself while it runs, unless you promise that nothing in it changes.
+priv fn firefox_bookmarks(file: str) -> Vec<Website> needs { Mac } {
+    let found: Vec<Website> = []
+    let place = file.replace("%", "%25").replace("?", "%3f").replace("#", "%23")
+    let database: u64 = 0
+    let made: u64 = 0
+    let words = "SELECT url, moz_bookmarks.title FROM moz_bookmarks JOIN moz_places ON moz_places.id = fk WHERE type = 1 ORDER BY moz_bookmarks.id\0"
+    if Mac.open_database("file:$place?immutable=1\0", mut database, 0x41, 0) == 0 && Mac.prepare_sql(database, words, -1, mut made, 0) == 0 { // Only read, and the name is a link.
+        while Mac.step(made) == ROW {
+            let address = column_words(made, 0)
+            if is_page(address) { found.push(Website { title: column_words(made, 1), address: address }) }
+        }
+        let _ = Mac.end_sql(made)
+    }
+    if database != 0 { let _ = Mac.close_database(database) }
+    found
+}
+
+priv fn column_words(made: u64, i: i32) -> str needs { Mac } {
+    if Mac.column_text(made, i) is .Some(words) { words.to_str() ?? "" } else { "" }
+}
+
+// macOS only lets Flame read this with Full Disk Access.
+priv fn safari_bookmarks(file: str) -> Vec<Website> needs { Mac } {
+    let found: Vec<Website> = []
+    let error: u64 = 0
+    let data = Mac.file_data(Mac.datas(), ns(file), 0, mut error) ?? return found
+    gather_safari(Mac.unflatten(Mac.lists(), data, 0, 0, 0) ?? return found, mut found)
+    found
+}
+
+priv fn gather_safari(item: Thing, mut found: Vec<Website>) needs { Mac } {
+    if !Mac.is_a(item, Mac.dictionaries()) || said(Mac.entry(item, ns("Title"))) == "com.apple.ReadingList" { return }
+    let address = said(Mac.entry(item, ns("URLString")))
+    if is_page(address) {
+        let title = if Mac.entry(item, ns("URIDictionary")) is .Some(about) { said(Mac.entry(about, ns("title"))) } else { "" }
+        found.push(Website { title: title, address: address })
+    }
+    let inside = Mac.entry(item, ns("Children")) ?? return
+    for i in 0..Mac.size(inside) { gather_safari(Mac.item(inside, i), mut found) }
+}
+
+test "a browser keeps its bookmarks where it always does" {
+    for (browser, folder) in [("Google Chrome", "Google/Chrome"), ("Google Chrome Canary", "Google/Chrome Canary"), ("Brave Browser", "BraveSoftware/Brave-Browser"), ("Microsoft Edge", "Microsoft Edge"), ("Arc", "Arc/User Data")] {
+        assert browser_folder(browser) == folder
+    }
+}
+
+test "every profile of a Chrome counts, and only pages do" {
+    provide { std.sys.MemFs } {
+        let one = "{\"checksum\":\"x\",\"roots\":{\"bookmark_bar\":{\"children\":[{\"type\":\"url\",\"name\":\"YouTube\",\"url\":\"https://www.youtube.com/\"},{\"type\":\"folder\",\"name\":\"More\",\"children\":[{\"type\":\"url\",\"name\":\"Trick\",\"url\":\"javascript:alert(1)\"},{\"type\":\"url\",\"name\":\"Caf\\u00e9\",\"url\":\"http://example.org/\"}]}]}},\"version\":1}"
+        std.sys.Fs.make_dir_all("/b/Default")?
+        std.sys.Fs.make_dir_all("/b/Profile 1")?
+        std.sys.Fs.make_dir_all("/b/Profile 2")?
+        std.sys.write_text("/b/Default/Bookmarks", one)?
+        std.sys.write_text("/b/Profile 1/Bookmarks", "{\"roots\":{\"other\":{\"children\":[{\"name\":\"Linear\",\"url\":\"https://linear.app\"}]}}}")?
+        std.sys.write_text("/b/Profile 2/Bookmarks", "{\"roots\": broken")?
+        assert [site.title.clone() for site in chrome_bookmarks("/b")] == ["YouTube", "Café", "Linear"]
+        assert chrome_bookmarks("/none").is_empty()
+    }
+}

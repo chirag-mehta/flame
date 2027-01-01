@@ -76,6 +76,10 @@ priv fn draw_place(on: Paper, s: State, width: u64) needs { Mac } {
         let _folder = on.hint(.AddFolder, notice, "⇧⌘F", 24, 475, "left alert")
         return
     }
+    if s.cursor < s.rows.len() && s.rows[s.cursor].kind == .Website && !s.catalog.known.contains(s.rows[s.cursor].value) && !s.rows[s.cursor].saved {
+        let _add = on.hint(.Act(.AddWebsite), "Add to your websites", "⌘D", 24, 475, "left quiet")
+        return
+    }
     on.label(whereabouts(s), 24, 477, width, 13, "path quiet")
 }
 
@@ -85,7 +89,8 @@ priv fn whereabouts(s: State) -> str {
     let row = s.rows[s.cursor]
     match row.kind {
         .Application | .File | .Folder => home_path(row.value, s.home)
-        .Website | .Google => "Opens in your browser"
+        .Website => if row.saved { "One of your websites" } else { "One of your bookmarks" }
+        .Google => "Opens in your browser"
         .Setting => "Opens in System Settings"
         _ => ""
     }

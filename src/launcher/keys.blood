@@ -110,6 +110,7 @@ priv fn command_key(face: Face, key: u64, flags: u64) -> bool needs { Mac } {
         KEY_K => .OpenActions
         KEY_U => .UnlockHistory
         KEY_N => .NewSnippet
+        KEY_D => .Act(.AddWebsite)
         KEY_E => .Act(.EditSnippet)
         KEY_Y => .Act(.Preview)
         KEY_R => .Act(.Reveal)

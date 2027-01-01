@@ -1,0 +1,165 @@
+namespace flame
+
+// The websites that search knows: your own list, and the bookmarks of your browser.
+
+@derive(Eq)
+priv struct Website {
+    title: str
+    address: str
+    yours: bool = false // On your own list, and not only a bookmark.
+}
+
+// What two addresses of the same page have in common: youtube.com, for https://www.YouTube.com/.
+priv fn short_address(address: str) -> str {
+    let rest = address
+    let lower = address.lower()
+    for scheme in ["https://", "http://"] { if lower.starts_with(scheme) { rest = rest[scheme.len()..] } }
+    let host = host_of(rest)
+    let path = rest[host.len()..]
+    let name = host.lower()
+    let whole = "${name.strip_prefix("www.") ?? name}$path"
+    (whole.strip_suffix("/") ?? whole).clone()
+}
+
+// What people call the site: youtube, for youtube.com, and bbc, for bbc.co.uk.
+priv fn site_name(short: str) -> str {
+    let labels = host_of(short).split(".")
+    if labels.len() < 2 || is_ip_address(host_of(short)) { return host_of(short) }
+    let _ending = labels.try_pop()
+    let last = labels[labels.len() - 1]
+    if labels.len() > 1 && (last == "co" || last == "com" || last == "org" || last == "ac" || last == "gov" || last == "net") { let _country = labels.try_pop() }
+    std.text.join(labels, ".")
+}
+
+// Nothing but the site itself, so a search for its name means this page.
+priv fn is_front_page(short: str) -> bool { !short.contains("/") || short[host_of(short).len()..].starts_with("/?") }
+
+// Yours come first, and no page comes twice. One of yours takes the name it has in your bookmarks.
+priv fn known_websites(yours: Vec<str>, bookmarks: Vec<Website>) -> Vec<Website> {
+    let all: Vec<Website> = []
+    let places: Map<str, u64> = Map.new()
+    for address in yours {
+        let short = short_address(address)
+        if places.contains(short) { continue }
+        places.insert(short.clone(), all.len())
+        all.push(Website { title: short, address: address.clone(), yours: true })
+    }
+    for bookmark in bookmarks {
+        let short = short_address(bookmark.address)
+        let title = if bookmark.title.is_empty() { short.clone() } else { bookmark.title.clone() }
+        if places.lookup(short) is .Some(at) {
+            if all[at].title == short { all[at].title = title }
+            continue
+        }
+        places.insert(short, all.len())
+        all.push(Website { title: title, address: bookmark.address.clone() })
+    }
+    all
+}
+
+priv fn websites_file(home: str) -> str { "${support_folder(home)}/websites.txt" }
+
+// One address on each line, which you can also write yourself.
+priv fn saved_websites(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(websites_file(home)) ?? ""
+    let found: Vec<str> = []
+    for line in text.lines() { if web_address(line.trim()) is .Some(address) { found.push(address) } }
+    found
+}
+
+// Puts a page on your list, or takes it off.
+priv fn save_website(home: str, address: str, yours: bool) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let short = short_address(address)
+    let listed = saved_websites(home).any({ known => short_address(known) == short })
+    if listed == yours { return }
+    if yours { append_line(home, websites_file(home), address)?; return }
+    let kept: Vec<str> = []
+    for line in std.sys.Fs.read_text(websites_file(home))?.lines() { if short_address(line.trim()) != short { kept.push("$line\n") } }
+    std.sys.Fs.write_atomic(websites_file(home), std.text.join(kept, ""))?
+}
+
+// False if it couldn't be saved.
+priv fn list_website(mut s: State, address: str, yours: bool) -> bool needs { Mac, std.sys.Fs } {
+    save_website(s.home, address, yours) catch {
+        std.sys.IoError { .. } => return false
+        std.Malformed { .. } => return false
+    }
+    s.catalog = load_index(s.index, s.home)
+    index_more(mut s, false)
+    true
+}
+
+// How well a website fits what you typed. The front page of a site counts as much as an app. For another page its title counts
+// most, or every page you saved of a site would come up for its name.
+priv fn website_match(title: [u8], hint: Hint, query: str, terms: Vec<str>, uses: u64) -> u64 {
+    let best = std.num.max(literal_match(title, query), address_match(hint, query))
+    if best > 0 { return best + use_bonus(uses) + (if hint.front && best >= 460 { 450 } else { 95 }) }
+    if hint.front && (correction(hint.site, query) || correction(title, query)) { return 620 }
+    if terms.len() < 2 { return 0 }
+    let strongest: u64 = 0
+    for term in terms {
+        let hit = std.num.max(literal_match(title, term), address_match(hint, term))
+        if hit == 0 { return 0 }
+        strongest = std.num.max(strongest, hit)
+    }
+    (strongest + use_bonus(uses) + 95) * 9 / 10
+}
+
+// The middle of a word in an address means nothing.
+priv fn address_match(hint: Hint, query: str) -> u64 {
+    if hint.front {
+        let ending = query.starts_with(hint.site) && query.len() > hint.site.len() && query.byte(hint.site.len()) == 46
+        return if ending { 600 } else { literal_match(hint.site, query) } // You are still typing youtube.com.
+    }
+    if literal_match(hint.folded_path, query) >= 460 { 340 } else { 0 }
+}
+
+// Search looks at an address without its ending. Every one has a com or an org, so that says nothing.
+priv fn website_hint(address: str) -> Hint {
+    let short = short_address(address).lower()
+    let site = site_name(short)
+    let path = short[host_of(short).len()..].clone()
+    Hint { site: site, folded_path: "$site$path", front: is_front_page(short) }
+}
+
+test "the same page has one short address, and a site has a name" {
+    for address in ["https://www.YouTube.com/", "http://youtube.com", "youtube.com", "HTTPS://YOUTUBE.COM/"] { assert short_address(address) == "youtube.com" }
+    assert short_address("https://github.com/Anomaly/Blood") == "github.com/Anomaly/Blood"
+    for (short, name) in [("youtube.com", "youtube"), ("bbc.co.uk/news", "bbc"), ("news.ycombinator.com", "news.ycombinator"), ("localhost:3000", "localhost:3000"), ("192.168.1.1", "192.168.1.1")] {
+        assert site_name(short) == name
+    }
+    assert is_front_page("youtube.com") && is_front_page("youtube.com/?gl=us") && !is_front_page("youtube.com/watch?v=1")
+}
+
+test "your list and your bookmarks become one, without repeats" {
+    let bookmarks: Vec<Website> = [Website { title: "YouTube", address: "https://www.youtube.com/" }, Website { title: "", address: "https://example.org/a" }, Website { title: "Again", address: "http://example.org/a/" }]
+    let all = known_websites(["https://youtube.com", "https://linear.app"], bookmarks)
+    assert [site.title.clone() for site in all] == ["YouTube", "linear.app", "Again"]
+    assert all[0].yours && all[0].address == "https://youtube.com" && !all[2].yours
+}
+
+test "a website is listed once, and only that one is taken off" {
+    provide { std.sys.MemFs } {
+        for address in ["https://youtube.com", "https://www.youtube.com/", "https://linear.app"] { save_website("/me", address, true)? }
+        assert saved_websites("/me") == ["https://youtube.com", "https://linear.app"]
+        save_website("/me", "http://youtube.com/", false)?
+        assert saved_websites("/me") == ["https://linear.app"]
+        std.sys.write_text(websites_file("/me"), "example.org\n\nnot an address\n")?
+        assert saved_websites("/me") == ["https://example.org"]
+    }
+}
+
+priv fn match_of(title: str, hint: Hint, query: str) -> u64 { website_match(title, hint, query, search_terms(query), 0) }
+
+test "the name of a site finds its front page before anything else" {
+    let front = website_hint("https://www.youtube.com/")
+    let video = website_hint("https://www.youtube.com/watch?v=1")
+    assert match_of("youtube", front, "youtube") >= score("youtube", "youtube", 0, true)
+    assert match_of("home", front, "youtube") >= score("youtube", "youtube", 0, true)
+    assert match_of("home", front, "youtube") > match_of("a song - youtube", video, "youtube")
+    assert match_of("home", front, "youtube") > hinted_file("youtube", "/me/youtube", "youtube", ["youtube"], 0, Hint { location: 95, project: true }, 0)
+    assert match_of("a song - youtube", video, "song youtube") > 0 && match_of("a song - youtube", video, "film youtube") == 0
+    for query in ["c", "com", "www", "http"] { assert match_of("home", front, query) == 0 && match_of("a song", video, query) == 0 }
+    assert match_of("home", front, "youtube.c") > match_of("home", front, "tube") && match_of("a song", video, "watch") > 0
+    assert match_of("home", front, "yuotube") > 0 && match_of("home", front, "orchid") == 0
+}

@@ -10,6 +10,13 @@ priv fn fill_demo(mut s: State) needs { Mac, std.sys.Fs } {
     s.shortcuts.used = true
     demo_apps(mut s.index)
     demo_files(mut s.index)
+    s.index.bookmarks = [
+        Website { title: "YouTube", address: "https://www.youtube.com/" }
+        Website { title: "Kyoto in spring - YouTube", address: "https://www.youtube.com/watch?v=orchid" }
+        Website { title: "Hacker News", address: "https://news.ycombinator.com/" }
+        Website { title: "Wikipedia", address: "https://en.wikipedia.org/" }
+        Website { title: "The Blood language", address: "https://blood-lang.org/" }
+    ]
     demo_icons(s)
     s.catalog = load_index(s.index, s.home)
     while index_chunk(mut s.catalog, s.index) {}

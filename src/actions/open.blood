@@ -6,13 +6,10 @@ priv fn shared_workspace() -> Thing needs { Mac } { Mac.workspace(Mac.workspaces
 
 priv fn file_link(path: str) -> Thing needs { Mac } { Mac.file_link(Mac.links(), ns(path)) }
 
-priv fn open_place(mut x: Index, row: Row, typed: str) -> bool needs { Mac } {
-    let link = if row.kind == .Setting { Mac.web_link(Mac.links(), ns(row.value)) ?? return false } else { file_link(row.value) }
-    if !Mac.open_link(shared_workspace(), link) { return false }
-    set_app_behind(.None)
-    add_choice(mut x, typed, row.value)
-    add_use(mut x, row.value, 4)
-    true
+priv fn open_place(row: Row) -> bool needs { Mac } {
+    let opened = if row.kind == .Setting || row.kind == .Website { open_address(row.value) } else { Mac.open_link(shared_workspace(), file_link(row.value)) }
+    if opened { set_app_behind(.None) }
+    opened
 }
 
 priv fn reveal(path: str) needs { Mac } {
@@ -39,12 +36,8 @@ test "a web search keeps every character" {
     assert web_words("c++ & ü?") == "c%2B%2B%20%26%20%C3%BC%3F"
 }
 
-priv fn search_web(words: str) -> bool needs { Mac } { open_website("https://www.google.com/search?q=${web_words(words)}") }
-
-priv fn open_website(address: str) -> bool needs { Mac } {
-    let opened = open_address(address)
-    if opened { set_app_behind(.None) }
-    opened
+priv fn search_web(words: str) -> bool needs { Mac } {
+    open_place(Row { kind: .Website, title: words.clone(), value: "https://www.google.com/search?q=${web_words(words)}" })
 }
 
 // On the web, or a page of System Settings.
@@ -64,8 +57,8 @@ priv fn running_app(path: str) -> Option<Thing> needs { Mac } {
     .None
 }
 
-priv fn running_state(path: str) -> Running needs { Mac } {
-    let app = running_app(path) ?? return .No
+priv fn running_state(path: str) -> Status needs { Mac } {
+    let app = running_app(path) ?? return .Plain
     if Mac.is_hidden(app) || Mac.app_kind(app) != 0 { .Hidden } else { .Shown }
 }
 

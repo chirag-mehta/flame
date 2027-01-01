@@ -71,12 +71,7 @@ priv fn add_folder(mut s: State) -> bool needs { Mac, std.sys.Fs } {
 }
 
 priv fn save_folder(home: str, folder: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let file = roots_file(home)
-    std.sys.Fs.make_dir_all(support_folder(home))?
-    let old = if std.sys.Fs.exists(file)? { std.sys.Fs.read_text(file)? } else { "" }
-    if old.lines().contains(folder) { return }
-    let gap = if old.is_empty() || old.ends_with("\n") { "" } else { "\n" }
-    std.sys.Fs.write_atomic(file, "$old$gap$folder\n")?
+    if !saved_folders(home).contains(folder) { append_line(home, roots_file(home), folder)? }
 }
 
 test "a folder is saved once, on a line of its own" {

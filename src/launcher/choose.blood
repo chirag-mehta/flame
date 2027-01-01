@@ -27,13 +27,15 @@ priv fn open_awaited(mut s: State) needs { Mac } { if s.awaiting_enter && !s.wai
 // False if it didn't work.
 priv fn open_row(mut s: State, row: Row) -> bool needs { Mac } {
     match row.kind {
-        .Application | .File | .Folder | .Setting => {
-            if !open_place(mut s.index, row, s.typed) { return false }
+        .Application | .File | .Folder | .Setting | .Website => {
+            if !open_place(row) { return false }
+            if row.kind == .Website && !s.catalog.known.contains(row.value) { return true } // Flame keeps no history of what you visit.
+            add_choice(mut s.index, s.typed, row.value)
+            add_use(mut s.index, row.value, 4)
             count_use(mut s.catalog, s.index, row.value)
             true
         }
         .Window => arrange_window(mut s.windows, row.placement ?? return false, true)
-        .Website => open_website(row.value)
         .Google => search_web(row.value)
         .Command => { run_command(row.value); true }
         .Sum | .Temperature | .Time | .Colour => copy_text(ns(row.value)) is .Some(_)

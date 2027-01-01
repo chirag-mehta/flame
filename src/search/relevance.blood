@@ -58,9 +58,12 @@ pub fn score(name: [u8], query: [u8], uses: u64, app: bool) -> u64 {
     if query.is_empty() { return 1 + std.num.min(uses, 1000000) }
     let base = if app { relevance(name, query) } else { literal_match(name, query) }
     if base == 0 { return 0 }
+    base + use_bonus(uses) + (if app && base >= 460 { 450 } else if app { 45 } else { 0 })
+}
+
+priv fn use_bonus(uses: u64) -> u64 {
     let frequency = std.num.min(uses, 40)
-    let bonus = 300 * frequency / (frequency + 5)
-    base + bonus + (if app && base >= 460 { 450 } else if app { 45 } else { 0 })
+    300 * frequency / (frequency + 5)
 }
 
 test "usage promotes often opened matches but cannot create one" {

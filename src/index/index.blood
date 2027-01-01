@@ -5,6 +5,7 @@ namespace flame
 // What the other threads found.
 priv enum IndexNews {
     Apps(AppsFound)
+    Bookmarks(BookmarksFound)
     Files(FilesFound)
     Folders(FoldersFound)
     SearchDue(u64) // You stopped typing for a moment. The number says which search is meant.
@@ -19,6 +20,7 @@ priv struct Place { path: str, name: str }
 
 priv struct Index {
     apps: Vec<App> = []
+    bookmarks: Vec<Website> = []
     uses: Map<str, u64> = Map.new() // How often you opened each path, and used each emoji.
     history: Map<str, u64> = Map.new() // What macOS counted before Flame did.
     choices: Map<str, str> = Map.new() // What you opened last time for the same words.
@@ -37,6 +39,7 @@ priv struct Index {
     early: Vec<str> = [] // The apps you switched to before Flame knew which ones there are.
     apps_read: bool = false // Once, at least.
     files_read: bool = false
+    bookmarks_read: bool = false
 }
 
 // macOS asks you before an app may read these, so Flame leaves them alone until it has to.
@@ -90,6 +93,7 @@ priv fn placed_at(paths: Vec<str>) -> Vec<Place> needs { Mac } {
 priv fn read_all(mut x: Index, home: str) needs { Mac } {
     x.turn += 1
     Mac.start_work(Mac.queue(25, 0), std.hot.box_new_shared(AppJob { turn: x.turn, home: home.clone() }), Mac.app_reader())
+    Mac.start_work(Mac.queue(17, 0), std.hot.box_new_shared(BookmarkJob { turn: x.turn, home: home.clone() }), Mac.bookmark_reader())
     read_folders(mut x, home)
     Mac.start_work(Mac.queue(17, 0), std.hot.box_new_shared(FileJob { turn: x.turn, home: home.clone(), known: x.uses.keys() }), Mac.file_reader())
 }
@@ -119,7 +123,11 @@ priv fn trouble(text: str) needs { Mac } {
 }
 
 @derive(Copy, Eq)
-priv enum Change { Nothing, Apps, Files, Matches }
+priv enum Change {
+    Nothing
+    Apps // Or websites, which also stand before the files.
+    Files, Matches
+}
 
 // Puts what the other threads found into the state, and says what changed.
 priv fn take_news(mut s: State, move news: IndexNews) -> Change needs { Mac } {
@@ -130,6 +138,13 @@ priv fn take_news(mut s: State, move news: IndexNews) -> Change needs { Mac } {
             s.index.history = found.history
             s.index.apps_read = true
             for path in std.mem.take(mut s.index.early) { count_switch(mut s.index, path) }
+            .Apps
+        }
+        .Bookmarks(found) => {
+            if found.turn != s.index.turn { return .Nothing }
+            s.index.bookmarks_read = true
+            if found.bookmarks == s.index.bookmarks { return .Nothing }
+            s.index.bookmarks = found.bookmarks
             .Apps
         }
         .Files(found) => {
@@ -178,7 +193,7 @@ priv fn index_ready(mut s: State) -> bool needs { Mac, std.sys.Fs } {
     s.index.whole = true
     reread(mut s)
     let since = std.perf.now_ns()
-    while !s.index.apps_read || !s.index.files_read || (s.index.scanning && std.perf.now_ns() - since < 5 * SECOND) {
+    while !s.index.apps_read || !s.index.files_read || !s.index.bookmarks_read || (s.index.scanning && std.perf.now_ns() - since < 5 * SECOND) {
         if std.perf.now_ns() - since > 30 * SECOND { return false }
         if next_event(mut s, 0.05) is .Some(.Index(news)) { let _change = take_news(mut s, news) }
     }

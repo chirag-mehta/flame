@@ -17,8 +17,11 @@ priv fn search(mut s: State) needs { Mac, std.sys.Fs } {
     }
     let found = ranked_rows(mut s)
     let rows: Vec<Row> = []
-    let address = web_address(s.raw)
-    if address is .Some(link) && !could_be_file(s.raw) { rows.push(website(s.raw, link)) }
+    let typed = typed_website(s)
+    if typed is .Some(page) {
+        found = [row.clone() for row in found if row.kind != .Website || short_address(row.value) != short_address(page.value)]
+        if !could_be_file(s.raw) { rows.push(page.clone()) }
+    }
     rows.append_move(answers(s.query))
     rows.append_move(window_matches(s.query))
     if s.query.len() >= 4 && ("flame settings".starts_with(s.query) || s.query == "flame preferences") {
@@ -26,13 +29,19 @@ priv fn search(mut s: State) needs { Mac, std.sys.Fs } {
     }
     rows.append_move(found)
     if google(s.query, rows.len(), s.waiting) {
-        if address is .Some(link) { rows.push(website(s.raw, link)) }
+        if typed is .Some(page) { rows.push(page) }
         rows.push(Row { kind: .Google, title: "Search Google for “${s.raw}”", value: s.raw.clone() })
     }
     s.rows = rows
 }
 
-priv fn website(typed: str, address: str) -> Row { Row { kind: .Website, title: "Open $typed", value: address.clone() } }
+// The address you typed, if it is one.
+priv fn typed_website(s: State) -> Option<Row> {
+    let address = web_address(s.raw) ?? return .None
+    let short = short_address(address)
+    let yours = s.catalog.websites.any({ site => site.yours && short_address(site.address) == short })
+    .Some(Row { kind: .Website, title: "Open ${s.raw}", value: address, saved: yours })
+}
 
 // The best of the catalog. A file that has gone since Flame read its folder leaves its place to the next one.
 priv fn ranked_rows(mut s: State) -> Vec<Row> needs { Mac } {
@@ -66,11 +75,16 @@ priv fn rank_catalog(catalog: Catalog, x: Index, query: str, typed: str, mut top
     rank(catalog.names, catalog.ends.view_of()[0..n], weights, n, query, catalog.paths, preferred, mut top.items.slice_mut(0, limit))
 }
 
-// The catalog has apps first, then pages of System Settings, then your search folders, then everything else.
+// The catalog has apps first, then pages of System Settings, websites, your search folders, and everything else.
 priv fn catalog_row(mut s: State, index: u64) -> Option<Row> needs { Mac } {
     let path = s.catalog.paths[index].clone()
     if index < s.catalog.installed { return .Some(Row { kind: .Application, title: s.index.apps[index].title.clone(), value: path }) }
     if index < s.catalog.apps { return .Some(Row { kind: .Setting, title: s.catalog.panes[index - s.catalog.installed].clone(), value: path }) }
+    if index < s.catalog.apps + s.catalog.websites.len() {
+        let site = s.catalog.websites[index - s.catalog.apps]
+        let short = short_address(path)
+        return .Some(Row { kind: .Website, title: site.title.clone(), value: path, note: if site.title == short { "" } else { short }, saved: site.yours })
+    }
     let title = std.path.file_name_in(.Posix, path) ?? path.clone()
     if index < s.catalog.saved_end { return .Some(Row { kind: .Folder, title: title, value: path, saved: true }) }
     .Some(Row { kind: kind_at(mut s, path) ?? return .None, title: title, value: path })

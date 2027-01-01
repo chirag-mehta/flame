@@ -1,7 +1,14 @@
 namespace flame
 
-// Your snippets, your search folders and the clipboard history are in this folder.
+// Your snippets, your search folders, your websites and the clipboard history are in this folder.
 priv fn support_folder(home: str) -> str { "$home/Library/Application Support/Flame" }
 
 priv fn snippets_file(home: str) -> str { "${support_folder(home)}/snippets.json" }
 priv fn roots_file(home: str) -> str { "${support_folder(home)}/roots.txt" }
+
+priv fn append_line(home: str, file: str, line: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.make_dir_all(support_folder(home))?
+    let old = if std.sys.Fs.exists(file)? { std.sys.Fs.read_text(file)? } else { "" }
+    let gap = if old.is_empty() || old.ends_with("\n") { "" } else { "\n" }
+    std.sys.Fs.write_atomic(file, "$old$gap$line\n")?
+}

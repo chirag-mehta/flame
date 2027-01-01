@@ -94,7 +94,7 @@ priv fn access_page(w: SettingsWindow) needs { Mac } {
     access_row(w, "Search folders", "Include files Spotlight misses.", 207)
     page_button(w, .Plain, .AddFolder, "Add Folder…", area(488, 212, 160, 36))
     page_rule(w, 279)
-    access_row(w, "Full Disk Access", "Optional. Includes protected data like Mail and Messages.", 302)
+    access_row(w, "Full Disk Access", "Optional. Includes Mail, Messages and Safari’s bookmarks.", 302)
     page_button(w, .Plain, .OpenDiskAccess, "Open Settings…", area(488, 307, 160, 36))
 }
 

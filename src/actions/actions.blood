@@ -7,20 +7,21 @@ enum Action {
     Open, Use, Run, BrowseFolder
     Preview, Reveal, CopyPath, CopyFile, Copy, PlainText
     Forget, EditSnippet, DeleteSnippet
+    AddWebsite, RemoveWebsite
     Hide, Restart, Quit, ForceQuit
 }
 
-// Only an app in front of you can hide, and only one that runs can quit.
+// What a result offers can depend on this. Only an app you can see can hide, and only one that runs can quit.
 @derive(Copy, Eq)
-enum Running { No, Shown, Hidden }
+enum Status { Plain, Shown, Hidden, Yours }
 
 // The groups have a gap between them. The first action is what Return does without the panel.
-pub fn Kind.actions(kind: Kind, running: Running = .No) -> Vec<Vec<Action>> {
+pub fn Kind.actions(kind: Kind, status: Status = .Plain) -> Vec<Vec<Action>> {
     match kind {
         .File => [[.Open, .Preview, .Reveal], [.CopyPath, .CopyFile]]
         .Folder => [[.Open, .BrowseFolder, .Reveal], [.CopyPath]]
-        .Application => match running {
-            .No => [[.Open], [.Reveal, .CopyPath]]
+        .Application => match status {
+            .Plain | .Yours => [[.Open], [.Reveal, .CopyPath]]
             .Shown => [[.Open], [.Hide, .Restart, .Quit, .ForceQuit], [.Reveal, .CopyPath]]
             .Hidden => [[.Open], [.Restart, .Quit, .ForceQuit], [.Reveal, .CopyPath]]
         }
@@ -29,13 +30,13 @@ pub fn Kind.actions(kind: Kind, running: Running = .No) -> Vec<Vec<Action>> {
         .Emoji => [[.Use, .Copy]]
         .Sum | .Temperature | .Time | .Colour => [[.Copy]]
         .Command => [[.Run, .Copy]]
-        .Website => [[.Open, .Copy]]
+        .Website => [[.Open, .Copy], [if status == .Yours { .RemoveWebsite } else { .AddWebsite }]]
         .Window | .Setting | .FlameSettings | .Google => [[.Open]]
     }
 }
 
-pub fn Kind.allows(kind: Kind, action: Action, running: Running = .No) -> bool {
-    for group in kind.actions(running) { if group.contains(action) { return true } }
+pub fn Kind.allows(kind: Kind, action: Action, status: Status = .Plain) -> bool {
+    for group in kind.actions(status) { if group.contains(action) { return true } }
     false
 }
 
@@ -54,6 +55,8 @@ pub fn Action.name(action: Action, kind: Kind) -> str {
         .Forget => "Remove from History"
         .EditSnippet => "Edit Snippet…"
         .DeleteSnippet => "Delete Snippet…"
+        .AddWebsite => "Add to Your Websites"
+        .RemoveWebsite => "Remove from Your Websites"
         .Hide => "Hide"
         .Restart => "Restart"
         .Quit => "Quit"
@@ -74,6 +77,8 @@ pub fn Action.symbol(action: Action) -> str {
         .PlainText => "textformat"
         .Forget | .DeleteSnippet => "trash"
         .EditSnippet => "pencil"
+        .AddWebsite => "plus"
+        .RemoveWebsite => "minus"
         .Hide => "eye.slash"
         .Restart => "arrow.clockwise"
         .Quit => "xmark.circle"
@@ -92,7 +97,8 @@ pub fn Action.keys(action: Action) -> str {
         .Copy => "⌘ C"
         .PlainText => "⇧ ↵"
         .EditSnippet => "⌘ E"
-        .DeleteSnippet | .Quit => "⌘ ⌫"
+        .DeleteSnippet | .RemoveWebsite | .Quit => "⌘ ⌫"
+        .AddWebsite => "⌘ D"
         .Hide => "⌘ H"
         .Restart => "⌥ ⌘ R"
         .ForceQuit => "⌥ ⌘ ⌫"
@@ -107,9 +113,9 @@ pub fn Action.is_harsh(action: Action) -> bool {
 
 priv struct ActionItem { action: Action, name: str, group: u64 }
 
-priv fn action_items(kind: Kind, running: Running) -> Vec<ActionItem> {
+priv fn action_items(kind: Kind, status: Status) -> Vec<ActionItem> {
     let items: Vec<ActionItem> = []
-    let groups = kind.actions(running)
+    let groups = kind.actions(status)
     for group in 0..groups.len() {
         for action in groups[group] { items.push(ActionItem { action: action, name: action.name(kind), group: group }) }
     }
@@ -128,6 +134,7 @@ test "each kind of result only offers what makes sense for it" {
     for kind in [Kind.Google, .Setting, .FlameSettings, .Window] { assert kind.actions() == [[Action.Open]] }
     assert Kind.File.allows(.Preview) && !Kind.Folder.allows(.Preview)
     assert Kind.Clipboard.allows(.Forget) && !Kind.File.allows(.Forget)
+    assert Kind.Website.allows(.AddWebsite) && !Kind.Website.allows(.RemoveWebsite) && Kind.Website.allows(.RemoveWebsite, .Yours)
     assert Kind.Snippet.allows(.EditSnippet) && Kind.Snippet.allows(.DeleteSnippet)
 }
 

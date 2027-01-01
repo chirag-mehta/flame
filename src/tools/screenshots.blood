@@ -13,7 +13,7 @@ struct Shoot {
 // Far from every screen, so nobody sees the windows while they are drawn.
 priv const AWAY: Point = Point { x: -9000.0, y: 0.0 }
 
-priv fn screenshots(folder: str, names: Vec<str>) -> u8 needs { Mac, std.sys.Fs, std.sys.Stdio } {
+priv fn screenshots(folder: str, names: Vec<str>) -> u8 needs { Mac, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let shoot = Shoot { folder: folder.clone(), names: names.clone() }
     let s = State { visible: true, room: make_room() }
     let window = hidden_launcher(mut s)
@@ -22,6 +22,8 @@ priv fn screenshots(folder: str, names: Vec<str>) -> u8 needs { Mac, std.sys.Fs,
     snippet_pages(mut s, mut shoot, window)
     settings_pages(mut s, mut shoot)
     menu_pages(mut s, mut shoot)
+    finish_history(mut s.history)
+    std.sys.Fs.remove_tree("$folder/demo-history")?
     shoot.ended()
 }
 
@@ -62,7 +64,7 @@ priv fn hidden_settings(mut s: State) -> Option<Thing> needs { Mac } {
 priv fn search_pages(mut s: State, mut shoot: Shoot, window: Thing) needs { Mac, std.sys.Fs } {
     let pages: Vec<(str, str)> = [
         ("home", ""), ("search", "cal"), ("folders", "design"), ("files", "index"), ("typo", "calender"), ("sum", "(1200 + 340) * 15%"), ("temperature", "72f to c")
-        ("time", "9am tokyo to london"), ("colour", "#c61d33"), ("command", "> git status"), ("command-empty", ">"), ("google", "how to fold a paper crane"), ("address", "example.org/orchid")
+        ("time", "9am tokyo to london"), ("colour", "#c61d33"), ("command", "> git status"), ("command-empty", ">"), ("google", "how to fold a paper crane"), ("address", "example.org/orchid"), ("website", "youtube")
         ("windows", "snap"), ("window", "left half"), ("setting", "wifi"), ("preferences", "flame settings"), ("nothing", "~/nowhere/")
     ]
     for (name, words) in pages {

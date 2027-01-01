@@ -13,10 +13,10 @@ namespace flame
 //
 // The keys do what they always do, so a script should not open, copy or paste anything.
 
-priv const KEY_NAMES: [(str, u64, str); 29] = [
+priv const KEY_NAMES: [(str, u64, str); 30] = [
     ("return", KEY_RETURN, "\r"), ("tab", KEY_TAB, "\t"), ("space", KEY_SPACE, " "), ("delete", KEY_DELETE, "\u{7f}"), ("esc", KEY_ESCAPE, "\u{1b}")
     ("left", KEY_LEFT, "\u{f702}"), ("right", KEY_RIGHT, "\u{f703}"), ("down", KEY_DOWN, "\u{f701}"), ("up", KEY_UP, "\u{f700}"), ("comma", KEY_COMMA, ",")
-    ("1", KEY_1, "1"), ("2", KEY_2, "2"), ("3", KEY_3, "3"), ("a", KEY_A, "a"), ("c", KEY_C, "c"), ("e", KEY_E, "e"), ("f", KEY_F, "f"), ("g", KEY_G, "g")
+    ("1", KEY_1, "1"), ("2", KEY_2, "2"), ("3", KEY_3, "3"), ("a", KEY_A, "a"), ("c", KEY_C, "c"), ("d", KEY_D, "d"), ("e", KEY_E, "e"), ("f", KEY_F, "f"), ("g", KEY_G, "g")
     ("i", KEY_I, "i"), ("k", KEY_K, "k"), ("n", KEY_N, "n"), ("r", KEY_R, "r"), ("s", KEY_S, "s"), ("u", KEY_U, "u"), ("v", KEY_V, "v"), ("w", KEY_W, "w")
     ("x", KEY_X, "x"), ("y", KEY_Y, "y"), ("z", KEY_Z, "z")
 ]

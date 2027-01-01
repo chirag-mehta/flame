@@ -6,7 +6,7 @@ priv fn run_action(mut s: State, action: Action, process: u64 = 0) needs { Mac, 
     s.awaiting_enter = false
     if s.cursor >= s.rows.len() { return }
     let row = s.rows[s.cursor].clone()
-    if !row.kind.allows(action, running(row)) { return }
+    if !row.kind.allows(action, status(row)) { return }
     match action {
         .Open | .Use | .Run => choose(mut s)
         .BrowseFolder => enter_folder(mut s)
@@ -22,6 +22,11 @@ priv fn run_action(mut s: State, action: Action, process: u64 = 0) needs { Mac, 
         }
         .EditSnippet => { s.settings.picked = row.title; edit_picked(mut s) }
         .DeleteSnippet => { s.settings.picked = row.title; delete_picked(mut s) }
+        .AddWebsite | .RemoveWebsite => {
+            let yours = action == .AddWebsite
+            if list_website(mut s, row.value, yours) { s.rows[s.cursor].saved = yours } else { s.failure = "Couldn’t save your websites." }
+            draw(mut s)
+        }
         .Hide | .Restart | .Quit | .ForceQuit => {
             if tell_app(action, row.value, process) { hide(mut s); return }
             s.failure = "Couldn’t ${action.name(row.kind).lower()} ${row.title}."
@@ -37,7 +42,9 @@ priv fn run_action(mut s: State, action: Action, process: u64 = 0) needs { Mac, 
     }
 }
 
-priv fn running(row: Row) -> Running needs { Mac } { if row.kind == .Application { running_state(row.value) } else { .No } }
+priv fn status(row: Row) -> Status needs { Mac } {
+    if row.kind == .Application { running_state(row.value) } else if row.kind == .Website && row.saved { .Yours } else { .Plain }
+}
 
 // The result the panel was opened for. Search can still move the list underneath.
 priv fn panel_target(s: State) -> str {
@@ -52,7 +59,7 @@ priv fn open_panel(mut s: State) needs { Mac } {
     s.hints = false
     draw(mut s)
     let row = s.rows[s.cursor]
-    let all = action_items(row.kind, running(row))
+    let all = action_items(row.kind, status(row))
     s.panel = ActionPanel { open: true, target: panel_target(s), shown: all.clone(), all: all, process: running_process(row.value) }
     draw_panel(mut s.front, s.panel)
 }

@@ -1,0 +1,15 @@
+# An address opens as it is, and bookmarks are found by name.
+type example.org/orchid
+picture address
+press cmd+k
+picture address-actions
+press esc
+press cmd+d
+picture address-failure
+press cmd+delete
+type youtube
+picture bookmark
+press down
+picture bookmark-second
+press cmd+k
+picture bookmark-actions

@@ -25,7 +25,7 @@ priv fn draw_side(on: Paper, mut s: State) needs { Mac } {
 
 priv fn draw_shortcuts(on: Paper, kind: Kind, right: u64, web: bool) needs { Mac } {
     let x = right
-    let finder = kind.allows(.Reveal, .No)
+    let finder = kind.allows(.Reveal)
     if finder {
         x -= on.hint(.Act(.Reveal), "Show in Finder", "⌘↵", x, 475, "") + 18
         x -= on.hint(.Act(.CopyPath), "Copy path", "⇧⌘C", x, 475, "") + 18

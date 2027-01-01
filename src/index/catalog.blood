@@ -12,6 +12,7 @@ priv struct Catalog {
     installed: u64 = 0
     saved_end: u64 = 0
     panes: Vec<str> = []
+    websites: Vec<Website> = []
     known: Set<str> = Set.new()
     warm_offset: u64 = 0
 }
@@ -31,6 +32,13 @@ priv fn load_index(x: Index, home: str) -> Catalog needs { Mac, std.sys.Fs } {
         catalog.hints[idx].aliases = " ${pair[2]} "
     }
     catalog.apps = catalog.paths.len()
+    for website in known_websites(saved_websites(home), x.bookmarks) {
+        let pool = Mac.open_pool()
+        index_name(mut catalog, x, website.address, said(.Some(fold(ns(website.title)))))
+        Mac.close_pool(pool)
+        catalog.hints[catalog.hints.len() - 1] = website_hint(website.address)
+        catalog.websites.push(website.clone())
+    }
     let saved = root_paths(saved_folders(home))
     for path in saved.items_view() {
         let name = std.path.file_name_in(.Posix, path) ?? continue
