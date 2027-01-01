@@ -46,7 +46,7 @@ priv fn mark() -> Thing needs { Mac } {
     Mac.drawn_image(Mac.images(), Point { x: 32.0, y: 32.0 }, true, draw)
 }
 
-// Draws the app icon at one size in pixels. build.sh turns them into Flame.icns.
+// Draws the app icon at one size in pixels. scripts/build.sh turns them into Flame.icns.
 priv fn icon(pixels: u64, file: str) -> bool needs { Mac } {
     let bitmap = start_picture(pixels, pixels, pixels.to_f64() / 128.0) ?? return false
     fill(Mac.rounded_path(Mac.paths(), Rect { x: 6.0, y: 6.0, w: 116.0, h: 116.0 }, 27.0, 27.0), [shade(0.04, 0.04, 0.04), shade(0.23, 0.09, 0.1)], 60.0)

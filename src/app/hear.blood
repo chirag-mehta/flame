@@ -1,0 +1,80 @@
+namespace flame
+
+// What happens for each event. Commands are in app/obey.blood.
+
+priv fn hear(mut s: State, move event: Event) needs { Mac, std.sys.Fs } {
+    if s.panel.open && panel_took(mut s, event) { return }
+    match event {
+        .Do(command) => obey(mut s, command)
+        .ShortcutPressed(command) => { if !recorded(mut s, command) { obey(mut s, command) } }
+        .Opened => greet(mut s)
+        .Asked(words) => { s.front.asked = .Some(words); show(mut s, .Search) }
+
+        .SearchTyped => edit(mut s)
+        .FilterTyped | .ActionKeys(_) | .PointerOnAction(_) => {} // The actions have closed since.
+        .LeftLauncher => hide(mut s)
+        .CommandHeld(press) => show_hints(mut s, press)
+        .CommandReleased => hide_hints(mut s)
+        .Scrolled { down } => wheel(mut s, down)
+
+        .Index(news) => { let change = take_news(mut s, news); show_change(mut s, change) }
+        .MoreFiles => index_more(mut s, false)
+        .FolderRead(folder) => show_folder(mut s, folder)
+        .History(news) => hear_history(mut s, news)
+        .Picture(photo) => hear_picture(mut s, photo)
+        .Paste(version) => paste_when_ready(mut s, version)
+
+        .NameTyped(name) => name_changed(mut s, name)
+        .CaretFound(found) => caret_found(mut s, found)
+        .Expand(expansion) => expand(mut s, expansion)
+        .EmojiInserted(emoji) => add_use(mut s.index, emoji, 1)
+        .SuggestionMoved { down } => move_suggestion(mut s, down)
+        .SuggestionPicked(ticket) => insert_choice(mut s, s.picker.cursor, ticket)
+        .PointerOnSuggestion(row) => point_at_suggestion(mut s, row)
+
+        .Mouse(mouse) => follow_drag(mut s.windows, mouse, s.visible)
+        .FitAgain(turn) => { if turn == s.windows.turn { let _moved = fit_window(mut s.windows); note(s.room, s) } }
+        .Reopen(app) => reopen(app)
+        .CommandRefused(run) => command_refused(run)
+
+        .SettingPressed { command, trigger } => {
+            stop_recording(mut s)
+            if !trigger.is_empty() { s.settings.picked = trigger }
+            obey(mut s, command)
+        }
+        .SnippetFilterTyped => filter_list(mut s.settings, s.snippets)
+        .SettingsClosing => close_settings(mut s)
+        .SettingsFocused => settings_focused(mut s)
+        .SettingsLeft => stop_recording(mut s)
+
+        .Signal(.ClipboardDue) => watch_clipboard(mut s)
+        .Signal(.CheckupDue) => check_up(mut s)
+        .Signal(.IndexDue) => reread(mut s)
+        .Signal(.DisplaysChanged) => { if !s.picker.typed.is_empty() { close_menu(mut s) } }
+    }
+}
+
+// You opened Flame from Finder or the Dock.
+priv fn greet(mut s: State) needs { Mac, std.sys.Fs } {
+    if s.shortcuts.spotlight { open_page(mut s, .Spotlight) }
+    else if s.shortcuts.slots[SEARCH].waiting { open_page(mut s, .General) }
+    else { show(mut s, .Search) }
+}
+
+// Every two seconds, for what changes outside Flame without macOS saying so.
+priv fn check_up(mut s: State) needs { Mac, std.sys.Fs } {
+    sync_windows(mut s.windows)
+    note(s.room, s)
+    regain_shortcuts(mut s)
+    let saved = read_snippets(snippets_file(s.home)) ?? []
+    let changed = std.json.encode(s.snippets) != std.json.encode(saved)
+    s.snippets = saved
+    watch_keys(s.room, s.snippets)
+    // Whoever is looking at the page about this access sees it change.
+    let trusted = Mac.trusted()
+    let page = s.settings.page
+    if (changed && page == .Snippets) || (trusted != s.trusted && (page == .Snippets || page == .Access)) { refresh_settings(mut s) }
+    s.trusted = trusted
+    if s.visible && s.tab == .Snippets { update(mut s, true) }
+    if changed && !s.picker.rows.is_empty() { refresh_menu(mut s) }
+}

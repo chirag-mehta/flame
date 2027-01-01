@@ -7,24 +7,24 @@ priv fn draw_footer(on: Paper, s: State) needs { Mac } {
     let right: u64 = 696
     if s.cursor < s.rows.len() {
         let row = s.rows[s.cursor]
-        right -= on.hint(27, "Actions", "⌘K", right, 475, "") + 18
-        if s.command {
+        right -= on.hint(.OpenActions, "Actions", "⌘K", right, 475, "") + 18
+        if s.hints {
             draw_shortcuts(on, row.kind, right, can_google(s))
             return
         }
-        right -= on.hint(8, verb(row.kind), "↵", right, 475, "") + 18
-        if row.kind == "Folder" { right -= on.hint(32, "Browse", "→", right, 475, "") + 18 }
+        right -= on.hint(.Choose, verb(row.kind), "↵", right, 475, "") + 18
+        if row.kind == .Folder { right -= on.hint(.EnterFolder, "Browse", "→", right, 475, "") + 18 }
         if find_clip(s.clips, row.clip) is .Some(clip) {
-            if clip.kind == "Rich text" { right -= on.hint(26, "Plain text", "⇧↵", right, 475, "") + 18 }
+            if clip.kind == "Rich text" { right -= on.hint(.Act(.PlainText), "Plain text", "⇧↵", right, 475, "") + 18 }
         }
-        if s.rows.len() > 8 {
-            let capped = s.rows.len() == 32 && s.mode == 0 && !browsing(s)
+        if s.rows.len() > ROWS {
+            let capped = s.rows.len() == 32 && s.tab == .Search && !browsing(s)
             let total = if capped { "32+" } else { "${s.rows.len()}" }
             on.label("${s.cursor + 1} of $total", right - 90, 477, 90, 12, "dim right")
             right -= 108
         }
     } else if s.waiting && can_google(s) {
-        right -= on.hint(9, "Search Google now", "⌥↵", right, 475, "") + 18
+        right -= on.hint(.SearchWeb, "Search Google now", "⌥↵", right, 475, "") + 18
     }
     draw_place(on, s, right - 24)
 }
@@ -35,19 +35,19 @@ priv fn draw_place(on: Paper, s: State, width: u64) needs { Mac } {
         return
     }
     if inspecting(s) {
-        let _close = on.hint(24, "Close preview", "esc", 24, 475, "left quiet")
+        let _close = on.hint(.Act(.Preview), "Close preview", "esc", 24, 475, "left quiet")
         return
     }
     if browsing(s) {
         let key = if !s.browser.trail.is_empty() { "esc" } else if s.browser.location.filter.is_empty() { "←" } else { "" }
         let destination = back_name(s)
-        let _back = on.hint(33, "‹  $destination", key, 24, 475, "left quiet")
+        let _back = on.hint(.LeaveFolder, "‹  $destination", key, 24, 475, "left quiet")
         return
     }
-    if s.mode != 0 {
-        if s.mode == 1 {
+    if s.tab != .Search {
+        if s.tab == .Clipboard {
             if s.history.locked {
-                if !s.rows.is_empty() { let _unlock = on.hint(76, "Unlock earlier clips", "⌘U", 24, 475, "left") }
+                if !s.rows.is_empty() { let _unlock = on.hint(.UnlockHistory, "Unlock earlier clips", "⌘U", 24, 475, "left") }
                 return
             }
             let warning = s.history.notice.clone()
@@ -58,22 +58,22 @@ priv fn draw_place(on: Paper, s: State, width: u64) needs { Mac } {
         }
         if s.rows.is_empty() { return }
         let x: u64 = 24
-        if !Mac.can_paste() { x += on.hint(38, "Enable paste…", "⌘,", x, 475, "left quiet") + 18 }
-        if s.rows[s.cursor].kind == "Snippet" { draw_snippet_changes(on, x) }
+        if !Mac.can_paste() { x += on.hint(.OpenPage(.Access), "Enable paste…", "⌘,", x, 475, "left quiet") + 18 }
+        if s.rows[s.cursor].kind == .Snippet { draw_snippet_changes(on, x) }
         return
     }
-    if s.query.is_empty() && (s.shortcuts.waiting[0] || s.shortcuts.keys[0] == 0) {
-        let _setup = on.hint(36, "Set up ⌘Space", "", 24, 475, "left")
+    if s.query.is_empty() && (s.shortcuts.slots[SEARCH].waiting || s.shortcuts.slots[SEARCH].key == 0) {
+        let _setup = on.hint(.OpenPage(.General), "Set up ⌘Space", "", 24, 475, "left")
         return
     }
     if s.query.is_empty() && !s.shortcuts.used {
-        let _keys = on.hint(36, "Next time, press", shortcut_name(s.shortcuts.now[0]), 24, 475, "left quiet")
+        let _keys = on.hint(.OpenPage(.General), "Next time, press", shortcut_name(s.shortcuts.slots[SEARCH].now), 24, 475, "left quiet")
         return
     }
-    let answered = !s.query.is_empty() && s.cursor < s.rows.len() && s.rows[s.cursor].kind != "Google"
+    let answered = !s.query.is_empty() && s.cursor < s.rows.len() && s.rows[s.cursor].kind != .Google
     let notice = if answered { "" } else { s.index.notice.clone() }
     if !notice.is_empty() {
-        let _folder = on.hint(29, notice, "⇧⌘F", 24, 475, "left alert")
+        let _folder = on.hint(.AddFolder, notice, "⇧⌘F", 24, 475, "left alert")
         return
     }
     on.label(whereabouts(s), 24, 477, width, 13, "path quiet")
@@ -84,9 +84,9 @@ priv fn whereabouts(s: State) -> str {
     if s.cursor >= s.rows.len() { return "" }
     let row = s.rows[s.cursor]
     match row.kind {
-        "Application" | "File" | "Folder" => home_path(row.value, s.home)
-        "Google" => "Opens in your browser"
-        "Setting" => "Opens in System Settings"
+        .Application | .File | .Folder => home_path(row.value, s.home)
+        .Google => "Opens in your browser"
+        .Setting => "Opens in System Settings"
         _ => ""
     }
 }

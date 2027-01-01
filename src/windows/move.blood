@@ -18,8 +18,8 @@ priv struct Saved { window: Thing, place: Rect }
 // Everything macOS lends us here has to outlive one event, so it is kept, and dropped when we are done with it.
 priv struct Windows {
     menu: Option<Thing> = .None
-    keys: Vec<u64> = [] // 0 is a shortcut another app holds.
-    found: u64 = 0
+    keys: Vec<u64> = no_keys() // In the same order. 0 is a shortcut another app holds.
+    help: Option<WindowHelp> = .None // What the menu shows.
     fit: Option<Fit> = .None
     turn: u64 = 0 // Counts moves. A newer one stops the older one's retries.
     last_move: str = "none yet"
@@ -29,15 +29,14 @@ priv struct Windows {
     drag: Drag = Drag {}
 }
 
-priv const FIT_AGAIN: u64 = 41
-priv const RESTORE: u64 = 10
-
 priv fn whole(n: f64) -> i64 { n.round().to_i64() }
+
+priv fn no_keys() -> Vec<u64> { Vec.filled<u64>(ARRANGEMENTS.len(), 0) }
 
 priv fn windows_line(w: Windows) -> str {
     let on = 0u64
     for key in w.keys { if key != 0 { on += 1 } }
-    "$on of ${window_actions().len()} shortcuts on. Last move: ${w.last_move}"
+    "$on of ${ARRANGEMENTS.len()} shortcuts on. Last move: ${w.last_move}"
 }
 
 priv fn forget_fit(mut w: Windows) needs { Mac } {
@@ -81,7 +80,7 @@ priv fn fit_window(mut w: Windows) -> bool needs { Mac } {
     }
     if !placed && !settled && ms < 2000 {
         w.fit = .Some(Fit { before: place, ..fit })
-        later(60, FIT_AGAIN, w.turn)
+        deliver_later(60, .FitAgain(w.turn))
         return true
     }
     let moved = false
@@ -94,16 +93,16 @@ priv fn fit_window(mut w: Windows) -> bool needs { Mac } {
     moved
 }
 
-priv fn tile_in(slot: u64, area: Rect, place: Rect) -> Rect {
-    let tile = window_tile(slot, area.w.to_u64(), area.h.to_u64(), place.w.to_u64(), place.h.to_u64())
-    Rect { x: if slot == 20 { place.x } else { area.x + tile.x.to_f64() }, y: area.y + tile.y.to_f64(), w: tile.w.to_f64(), h: tile.h.to_f64() }
+priv fn tile_in(to: Placement, area: Rect, place: Rect) -> Rect {
+    let tile = window_tile(to, area.w.to_u64(), area.h.to_u64(), place.w.to_u64(), place.h.to_u64())
+    Rect { x: if to == .MaximizeHeight { place.x } else { area.x + tile.x.to_f64() }, y: area.y + tile.y.to_f64(), w: tile.w.to_f64(), h: tile.h.to_f64() }
 }
 
 // Restore puts a window back where it was before Flame first moved it, which is what `first` says.
-priv fn move_window(mut w: Windows, window: Thing, slot: u64, place: Rect, move area: Rect, first: Rect) -> bool needs { Mac } {
-    let dest = tile_in(slot, area, place)
+priv fn move_window(mut w: Windows, window: Thing, to: Placement, place: Rect, move area: Rect, first: Rect) -> bool needs { Mac } {
+    let dest = tile_in(to, area, place)
     let known = saved_place(w, window)
-    if slot == RESTORE {
+    if to == .Restore {
         dest = w.saved[known ?? return false].place
         let all = displays()
         if all.is_empty() { return false }
@@ -112,7 +111,7 @@ priv fn move_window(mut w: Windows, window: Thing, slot: u64, place: Rect, move 
     }
     forget_fit(mut w)
     w.turn += 1
-    w.fit = .Some(Fit { window: Mac.keep(window), dest: dest, area: area, started: std.perf.now_ns(), restoring: slot == RESTORE })
+    w.fit = .Some(Fit { window: Mac.keep(window), dest: dest, area: area, started: std.perf.now_ns(), restoring: to == .Restore })
     if !fit_window(mut w) { return false }
     if known is .None {
         if w.saved.len() >= 64 { forget_place(mut w, 0) }
@@ -121,16 +120,16 @@ priv fn move_window(mut w: Windows, window: Thing, slot: u64, place: Rect, move 
     true
 }
 
-priv fn arrange_window(mut w: Windows, slot: u64, showing: bool) -> bool needs { Mac } {
-    if !Mac.trusted() || slot >= window_actions().len() { return false }
+priv fn arrange_window(mut w: Windows, to: Placement, showing: bool) -> bool needs { Mac } {
+    if !Mac.trusted() { return false }
     let window = active_window(showing) ?? return false
     let place = window_place(window) ?? return false
     let all = displays()
     if all.is_empty() { return false }
     let on = display_of(place, all)
-    if slot == 16 || slot == 17 {
+    if to == .PreviousDisplay || to == .NextDisplay {
         if all.len() < 2 { return false }
-        on = next_display(on, slot == 16, all)
+        on = next_display(on, to == .PreviousDisplay, all)
     }
-    move_window(mut w, window, slot, place, all[on].space, place)
+    move_window(mut w, window, to, place, all[on].space, place)
 }

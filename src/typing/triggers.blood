@@ -52,24 +52,11 @@ test "only expand complete standalone triggers" {
     assert !valid_trigger(":a b")
 }
 
-priv fn follow_trigger(mut s: State) {
-    if s.mode == 0 && s.raw.starts_with(":") {
-        s.trigger_search = true
-        s.mode = 2
-    } else if s.trigger_search && !s.raw.starts_with(":") {
-        s.trigger_search = false
-        s.mode = 0
+test "invisible characters and typographic punctuation do not block a trigger" {
+    for before in ["\u{200B}", "\u{FEFF}", "\u{FFFC}", "\u{A0}", "\u{3000}", "“", "—", "Hi\u{A0}", "line\n"] {
+        assert matches("$before:hi", ":hi")
     }
-}
-
-test "a colon opens snippets locally until removed" {
-    let s = State { catalog: Catalog {}, raw: ":link" }
-    follow_trigger(mut s)
-    assert s.mode == 2 && !can_google(s)
-    s.raw = ""
-    follow_trigger(mut s)
-    assert s.mode == 0
-    s.mode = 2
-    follow_trigger(mut s)
-    assert s.mode == 2
+    for before in ["é", "ß", "日", "か", "👋", "x"] {
+        assert !matches("$before:hi", ":hi")
+    }
 }

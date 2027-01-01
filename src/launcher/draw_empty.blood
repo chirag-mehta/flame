@@ -23,10 +23,10 @@ test "the emoji tab only suggests names that a snippet leaves free" {
 }
 
 priv fn draw_blank(on: Paper, s: State) needs { Mac } {
-    if s.mode == 1 && s.history.locked {
+    if s.tab == .Clipboard && s.history.locked {
         on.symbol("lock", 320, 180, 80, 56, 36, "dim")
         on.label("Earlier clips are locked", 60, 246, 600, 17, "center strong")
-        let _unlock = on.hint(76, "Unlock", "↵", 360, 288, "center")
+        let _unlock = on.hint(.UnlockHistory, "Unlock", "↵", 360, 288, "center")
         return
     }
     if s.awaiting_enter {
@@ -37,54 +37,30 @@ priv fn draw_blank(on: Paper, s: State) needs { Mac } {
         on.label(if browsing(s) { "Reading this folder…" } else { "Looking through your files…" }, 70, 94, 600, 15, "quiet late")
         return
     }
-    let symbol = "magnifyingglass"
-    let title = "No matches"
-    let hint = "Try fewer letters or a different word."
-    if s.too_long {
-        title = "That’s too long"
-        hint = "Flame can search for or run up to 8,000 characters."
-    } else if s.mode == 0 && s.raw == ">" {
-        symbol = "terminal"
-        title = "Type a command"
-        hint = "Return runs it in ${terminal_name()}."
-    } else if browsing(s) {
-        if !s.browser.error.is_empty() {
-            symbol = "exclamationmark.triangle"
-            title = "Can’t show this folder"
-            hint = s.browser.error.clone()
-        } else if !s.query.is_empty() {
-            title = "Nothing by that name here"
-            hint = "Flame is only looking at what’s directly inside this folder."
-        } else if !s.browser.entries.is_empty() {
-            symbol = "eye.slash"
-            title = "Only hidden files here"
-            hint = "Type a dot to show them."
-        } else {
-            symbol = "folder"
-            title = "This folder is empty"
-            hint = ""
-        }
-    } else if s.query.is_empty() {
-        if s.mode == 0 {
-            symbol = "hourglass"
-            title = "Finding your apps"
-            hint = "You can start typing now."
-        } else if s.mode == 2 {
-            symbol = "text.quote"
-            title = "No snippets yet"
-            hint = "Save text you type often and give it a short trigger, like :email."
-        } else if s.history.paused {
-            symbol = "pause.circle"
-            title = "Clipboard history is paused"
-            hint = "Resume it from the flame in the menu bar."
-        } else {
-            symbol = "doc.on.clipboard"
-            title = "Nothing copied yet"
-            hint = "Copy text, an image or a file. Flame saves history locally for 30 days."
-        }
-    }
+    let (symbol, title, hint) = why_empty(s)
     on.symbol(symbol, 320, 180, 80, 56, 36, "dim")
     on.label(title, 60, 246, 600, 17, "center strong")
     on.label(hint, 60, 274, 600, 13, "center quiet")
-    if s.mode == 2 { let _new = on.hint(48, "New snippet", "⌘N", 360, 308, "center") }
+    if s.tab == .Snippets { let _new = on.hint(.NewSnippet, "New snippet", "⌘N", 360, 308, "center") }
+}
+
+// A symbol, what happened, and what you can do about it.
+priv fn why_empty(s: State) -> (str, str, str) needs { Mac } {
+    if s.too_long { return ("magnifyingglass", "That’s too long", "Flame can search for or run up to 8,000 characters.") }
+    if s.tab == .Search && s.raw == ">" { return ("terminal", "Type a command", "Return runs it in ${terminal_name()}.") }
+    if browsing(s) { return why_empty_folder(s) }
+    if !s.query.is_empty() { return ("magnifyingglass", "No matches", "Try fewer letters or a different word.") }
+    match s.tab {
+        .Search => ("hourglass", "Finding your apps", "You can start typing now.")
+        .Snippets => ("text.quote", "No snippets yet", "Save text you type often and give it a short trigger, like :email.")
+        _ if s.history.paused => ("pause.circle", "Clipboard history is paused", "Resume it from the flame in the menu bar.")
+        _ => ("doc.on.clipboard", "Nothing copied yet", "Copy text, an image or a file. Flame saves history locally for 30 days.")
+    }
+}
+
+priv fn why_empty_folder(s: State) -> (str, str, str) {
+    if !s.browser.error.is_empty() { ("exclamationmark.triangle", "Can’t show this folder", s.browser.error.clone()) }
+    else if !s.query.is_empty() { ("magnifyingglass", "Nothing by that name here", "Flame is only looking at what’s directly inside this folder.") }
+    else if !s.browser.entries.is_empty() { ("eye.slash", "Only hidden files here", "Type a dot to show them.") }
+    else { ("folder", "This folder is empty", "") }
 }

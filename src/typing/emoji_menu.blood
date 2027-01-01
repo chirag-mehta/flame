@@ -3,8 +3,6 @@ namespace flame
 // The menu that opens beside the caret while you type a :name in another app. caret.blood finds its place. keyboard.blood
 // says what is being typed, and keeps the arrows, Return, Tab and Escape from the app while the menu shows.
 
-// The menu that opens beside the caret while you type a :name in another app. caret.blood finds its place. keyboard.blood
-// says what is being typed, and keeps the arrows, Return, Tab and Escape from the app while the menu shows.
 priv struct Suggestion {
     emoji: bool = false
     title: str
@@ -24,8 +22,7 @@ priv struct Picker {
     panel: Option<(Thing, Paper)> = .None // The window, and what it draws on.
 }
 
-priv const FOUND: u64 = 89
-const PICKER_ROWS: u64 = 6
+priv const SUGGESTIONS_SHOWN: u64 = 6
 
 // Emoji have to fit at the start of a word. Anywhere is too loose for a menu that nobody asked for.
 priv fn picker_rows(x: Index, typed: str, snippets: Vec<Snippet>) -> Vec<Suggestion> needs { Mac } {
@@ -121,10 +118,10 @@ priv fn caret_found(mut s: State, found: Found) needs { Mac } {
 
 // A click has no key to hold, so an empty one stands in for it.
 priv fn hold_click(s: State) -> Option<u64> needs { Mac } {
-    let stand = Mac.lend(Mac.key_event(0, 0xFF, true) ?? return .None)
+    let stand = Mac.lend(Mac.key_event(0, NO_KEY.to_u16(), true) ?? return .None)
     let k = take_keys(s.room) ?? return .None
     // A key typed since the click would make this the wrong row, and the wrong length to delete.
-    let ready = k.held.is_empty() && k.line.shown != 0 && k.line.open != 0 && k.turn == s.picker.turn && front_pid() == k.app
+    let ready = k.held.is_empty() && k.line.shown && k.line.open != 0 && k.turn == s.picker.turn && front_pid() == k.app
     let ticket: Option<u64> = if ready { .Some(hold_pick(mut k, stand)) } else { .None }
     give_keys(s.room, move k)
     ticket
@@ -144,25 +141,23 @@ priv fn insert_choice(mut s: State, chosen: u64, ticket: u64) needs { Mac, std.s
     close_menu(mut s)
 }
 
-priv fn picker_event(mut s: State, event: u64) needs { Mac, std.sys.Fs } {
+priv fn move_suggestion(mut s: State, down: bool) needs { Mac } {
     let count = s.picker.rows.len()
-    match event {
-        110 | 111 | 112 | 113 | 114 | 115 => { // The pointer moved over a row.
-            let under = s.picker.offset + event - 110
-            if under >= count || under == s.picker.cursor { return }
-            s.picker.cursor = under
-        }
-        85 | 86 => {
-            if count == 0 { return }
-            s.picker.cursor = (s.picker.cursor + (if event == 86 { 1 } else { count - 1 })) % count
-            s.picker.offset = scroll(s.picker.cursor, s.picker.offset, count, PICKER_ROWS)
-        }
-        84 => { insert_choice(mut s, s.picker.cursor, s.value); return }
-        _ => {
-            let chosen = s.picker.offset + event - 90
-            if chosen < count { insert_choice(mut s, chosen, hold_click(s) ?? return) }
-            return
-        }
-    }
+    if count == 0 { return }
+    s.picker.cursor = (s.picker.cursor + (if down { 1 } else { count - 1 })) % count
+    s.picker.offset = scroll(s.picker.cursor, s.picker.offset, count, SUGGESTIONS_SHOWN)
     show_menu(mut s)
+}
+
+// Both of these count from the first row you can see.
+priv fn point_at_suggestion(mut s: State, row: u64) needs { Mac } {
+    let under = s.picker.offset + row
+    if under >= s.picker.rows.len() || under == s.picker.cursor { return }
+    s.picker.cursor = under
+    show_menu(mut s)
+}
+
+priv fn click_suggestion(mut s: State, row: u64) needs { Mac, std.sys.Fs } {
+    let chosen = s.picker.offset + row
+    if chosen < s.picker.rows.len() { insert_choice(mut s, chosen, hold_click(s) ?? return) }
 }

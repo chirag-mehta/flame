@@ -1,8 +1,7 @@
 namespace flame
 
-// What the keyboard thread and the rest of Flame share.
-
 // What the keyboard thread and the rest of Flame share. Whoever has it holds the lock, so be quick: every key waits.
+
 priv struct Keys {
     line: Typing = blank()
     triggers: str = ""
@@ -29,13 +28,12 @@ priv struct Keys {
 
 // The room is a few numbers in memory that every callback gets the address of: the lock, then these boxes.
 priv const KEYS: u64 = 8
-
 priv const LOAN: u64 = 16
 priv const NOTES: u64 = 24
 priv const FINDER: u64 = 32
 priv const QUEUE_LOCK: u64 = 40
 priv const QUEUE: u64 = 48
-priv const BOARD: u64 = 56 // Only a number. See clipboard.blood.
+priv const BOARD: u64 = 56 // Only a number. See clipboard/board.blood.
 
 priv fn make_room() -> u64 needs { Mac } {
     let room = Mac.blank_room(8, 8)

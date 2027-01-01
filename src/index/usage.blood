@@ -59,10 +59,10 @@ pub fn on_switched(block: u64, note: Thing) needs { Mac } {
     let app = Mac.entry(Mac.note_facts(note) ?? return, constant(c"NSWorkspaceApplicationKey")) ?? return
     if Mac.app_kind(app) != 0 { return }
     let path = said(Mac.link_path(Mac.bundle_link(app) ?? return))
-    if !path.is_empty() { deliver(SWITCHED, std.hot.box_new_shared(path)) }
+    if !path.is_empty() { deliver(.Index(.Switched(path))) }
 }
 
 priv fn count_switch(mut x: Index, path: str) needs { Mac } {
-    if x.read_once & 1 == 0 { x.early.push(path.clone()); return }
+    if !x.apps_read { x.early.push(path.clone()); return }
     if x.apps.any({ app => app.path == path }) { add_use(mut x, path, 1) }
 }

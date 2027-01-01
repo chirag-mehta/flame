@@ -2,8 +2,6 @@ namespace flame
 
 // Notices what you copy.
 
-priv const TICK: u64 = 47
-
 // About three times a second. macOS doesn't say when something is copied.
 priv fn watch_clipboard(mut s: State) needs { Mac, std.sys.Fs } {
     let version = Mac.changes(clipboard())
@@ -36,7 +34,7 @@ priv fn watch_clipboard(mut s: State) needs { Mac, std.sys.Fs } {
 priv fn pause_history(mut h: History) needs { Mac } {
     h.paused = !h.paused
     Mac.set_flag(Mac.standard(Mac.defaults()), h.paused, ns("clipboardPaused"))
-    let item = Mac.item_tagged(bar_menu() ?? return, 16) ?? return
+    let item = Mac.item_tagged(bar_menu() ?? return, Command.PauseHistory.tag()) ?? return
     Mac.set_title(item, ns(if h.paused { "Resume Clipboard History" } else { "Pause Clipboard History" }))
     Mac.set_image(item, Mac.system_image(Mac.images(), ns(if h.paused { "play" } else { "pause" }), .None))
 }

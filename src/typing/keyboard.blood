@@ -5,12 +5,6 @@ namespace flame
 // and only when everything is ready deletes the trigger and pastes. If anything is off, the held keys go through as typed.
 // It never reads the app you type in.
 
-priv const EXPAND: u64 = 87
-priv const USED: u64 = 88
-priv const NAMED: u64 = 83
-priv const KEY_DOWN: u32 = 10
-priv const KEY_UP: u32 = 11
-priv const FLAGS_CHANGED: u32 = 12
 priv const TAP_DISABLED: u32 = 0xFFFFFFFE // This one and the next.
 priv const KEY_CODE: u32 = 9
 priv const REPEATS: u32 = 8
@@ -26,6 +20,8 @@ priv struct Name { text: str, app: i32, turn: u64 }
 
 priv fn forget_line(mut line: Typing) { line.len = 0; line.open = 0 }
 
+priv fn kind_now(event: Thing) -> u64 needs { Mac } { Mac.event_kind(event).to_u64() }
+
 priv fn front_pid() -> i32 needs { Mac } { // NSWorkspace only keeps up on the main thread.
     let serial: u64 = 0
     let pid: i32 = 0
@@ -35,7 +31,7 @@ priv fn front_pid() -> i32 needs { Mac } { // NSWorkspace only keeps up on the m
 
 priv fn code_of(event: Thing) -> u64 needs { Mac } { Mac.event_number(event, KEY_CODE).to_u64() }
 
-// Characters, as the current keyboard types them. typing.blood starts over after more than 16 bytes at once.
+// Characters, as the current keyboard types them. typed_line.blood starts over after more than 16 bytes at once.
 priv fn key_text(event: Thing) -> str needs { Mac } {
     let letters: [u16; 32] = [0; 32]
     let count: u64 = 0
@@ -46,9 +42,9 @@ priv fn key_text(event: Thing) -> str needs { Mac } {
 
 priv fn forward(proxy: u64, event: Thing) needs { Mac } { if proxy != 0 { Mac.post_after(proxy, event) } else { Mac.post(1, event) } }
 
-priv fn press_key(proxy: u64, code: u16, flags: u64) needs { Mac } {
+priv fn press_key(proxy: u64, key: u64, flags: u64) needs { Mac } {
     for down in [true, false] {
-        let event = Mac.key_event(0, code, down) ?? continue
+        let event = Mac.key_event(0, key.to_u16(), down) ?? continue
         Mac.set_event_flags(event, flags)
         Mac.set_event_number(event, SOURCE, OWN.to_i64())
         forward(proxy, event)
@@ -64,18 +60,18 @@ priv fn hold(mut k: Keys, event: Thing) needs { Mac } {
 
 // False for the rest of a key whose press Flame kept.
 priv fn passes(mut k: Keys, event: Thing) -> bool needs { Mac } {
-    let kind = Mac.event_kind(event)
-    if kind == FLAGS_CHANGED || !k.kept.contains(code_of(event)) { return true }
-    if kind == KEY_DOWN && Mac.event_number(event, REPEATS) != 0 { return false }
+    let kind = kind_now(event)
+    if kind == EVENT_MODIFIER || !k.kept.contains(code_of(event)) { return true }
+    if kind == EVENT_KEY && Mac.event_number(event, REPEATS) != 0 { return false }
     let _ = k.kept.remove(code_of(event))
-    kind == KEY_DOWN
+    kind == EVENT_KEY
 }
 
 priv fn keep_key(mut k: Keys, event: Thing) needs { Mac } { let _ = k.kept.insert(code_of(event)) }
 
 // Asks the keyboard thread to finish an expansion. Sending from there keeps the order: a key you press can't slip ahead.
 priv fn settle(ticket: u64) needs { Mac } {
-    let event = Mac.key_event(0, 0xFF, false) ?? return
+    let event = Mac.key_event(0, NO_KEY.to_u16(), false) ?? return
     Mac.set_event_number(event, SOURCE, (ticket << 32 | SETTLE).to_i64())
     Mac.post(1, event)
     Mac.drop(event)
@@ -112,7 +108,7 @@ priv fn cancel_held(mut k: Keys, room: u64, proxy: u64) needs { Mac } {
     let moved = front_pid() != k.app
     for i in 0..waited.len() {
         let event = waited[i]
-        if (i == 0 && k.picking) || (moved && Mac.event_kind(event) == KEY_DOWN) { keep_key(mut k, event) }
+        if (i == 0 && k.picking) || (moved && kind_now(event) == EVENT_KEY) { keep_key(mut k, event) }
         else if passes(mut k, event) { forward(proxy, event) }
         Mac.drop(event)
     }
@@ -122,28 +118,24 @@ priv fn cancel_held(mut k: Keys, room: u64, proxy: u64) needs { Mac } {
 // A key on its way to the app. False if it stays here, because it completes a trigger or waits behind one.
 priv fn hear_press(mut k: Keys, event: Thing) -> bool needs { Mac } {
     if !k.held.is_empty() { hold(mut k, event); return false }
-    let down = Mac.event_kind(event) == KEY_DOWN
-    if !passes(mut k, event) && !(down && k.line.shown != 0 && k.line.open != 0) { return false } // Holding an arrow moves through the menu.
+    let down = kind_now(event) == EVENT_KEY
+    if !passes(mut k, event) && !(down && k.line.shown && k.line.open != 0) { return false } // Holding an arrow moves through the menu.
     if !down { return true }
     if k.in_flame { forget_line(mut k.line); return true }
     k.seen += 1
-    let slot = press(mut k.line, code_of(event), Mac.event_flags(event), key_text(event), k.triggers)
-    match slot {
-        MENU_PICK => { deliver(84, hold_pick(mut k, event)); return false }
-        MENU_UP | MENU_DOWN | MENU_SHUT => {
-            keep_key(mut k, event)
-            if slot != MENU_SHUT { deliver(if slot == MENU_UP { 85 } else { 86 }, 0) }
-            return false
-        }
-        _ => {}
+    let stroke = press(mut k.line, code_of(event), Mac.event_flags(event), key_text(event), k.triggers)
+    let text = match stroke {
+        .Plain => return true
+        .Snippet(place) => if place < k.texts.len() { k.texts[place].clone() } else { return true }
+        .Emoji => std.bytes.to_str(k.line.text[0..k.line.len]) ?? ""
+        .MenuPick => { deliver(.SuggestionPicked(hold_pick(mut k, event))); return false }
+        .MenuUp | .MenuDown => { keep_key(mut k, event); deliver(.SuggestionMoved { down: stroke == .MenuDown }); return false }
+        .MenuShut => { keep_key(mut k, event); return false }
     }
-    let emoji = slot == EMOJI_SLOT
-    if slot == 0 || (!emoji && slot > k.texts.len()) { return true }
-    let text = if emoji { std.bytes.to_str(k.line.text[0..k.line.len]) ?? "" } else { k.texts[slot - 1].clone() }
     forget_line(mut k.line)
     let ticket = start_hold(mut k, event, k.line.erase, false)
-    if emoji { k.emoji = text.clone() }
-    deliver(EXPAND, std.hot.box_new_shared(Expansion { text: text, ticket: ticket }))
+    if stroke == .Emoji { k.emoji = text.clone() }
+    deliver(.Expand(Expansion { text: text, ticket: ticket }))
     false
 }
 
@@ -152,10 +144,10 @@ priv fn late(k: Keys) -> bool { std.perf.now_ns() - k.since > SECOND }
 priv fn finish_held(mut k: Keys, room: u64, proxy: u64, ticket: u64) needs { Mac } {
     if k.held.is_empty() || ticket != k.ticket { return }
     if late(k) || k.lent != ticket || front_pid() != k.app { cancel_held(mut k, room, proxy); return }
-    for _i in 0..k.erase { press_key(proxy, 51, 0) }
-    press_key(proxy, 9, 0x100000) // Command V.
+    for _i in 0..k.erase { press_key(proxy, KEY_DELETE, 0) }
+    press_key(proxy, KEY_V, COMMAND)
     k.sent += 1
-    if !k.emoji.is_empty() { deliver(USED, std.hot.box_new_shared(k.emoji.clone())) }
+    if !k.emoji.is_empty() { deliver(.EmojiInserted(k.emoji.clone())) }
     let waited = std.mem.take(mut k.held)
     for i in 0..waited.len() {
         if i == 0 { keep_key(mut k, waited[0]) } else if hear_press(mut k, waited[i]) { forward(proxy, waited[i]) } // These can hold the next trigger.
@@ -169,16 +161,16 @@ priv fn tell_name(mut k: Keys) needs { Mac } {
     if name == k.name { return }
     k.name = name.clone()
     k.turn += 1
-    deliver(NAMED, std.hot.box_new_shared(Name { text: name, app: k.app, turn: k.turn }))
+    deliver(.NameTyped(Name { text: name, app: k.app, turn: k.turn }))
 }
 
 // Whether the event goes on to the app.
-priv fn hear_key(mut k: Keys, room: u64, proxy: u64, kind: u32, event: Thing, source: u64) -> bool needs { Mac } {
+priv fn hear_key(mut k: Keys, room: u64, proxy: u64, kind: u64, event: Thing, source: u64) -> bool needs { Mac } {
     if source & 0xFFFFFFFF == SETTLE { finish_held(mut k, room, proxy, source >> 32); return false }
     // A click moves the caret, and a second is long enough to wait for a busy Flame.
-    let click = kind != KEY_DOWN && kind != KEY_UP && kind != FLAGS_CHANGED
+    let click = kind != EVENT_KEY && kind != EVENT_KEY_UP && kind != EVENT_MODIFIER
     let app = front_pid()
-    let choosing = click && k.line.shown != 0 && holds(k.menu, Mac.place_of(event))
+    let choosing = click && k.line.shown && holds(k.menu, Mac.place_of(event))
     if (click && !choosing) || app != k.app || (!k.held.is_empty() && late(k)) { cancel_held(mut k, room, proxy) }
     k.app = app
     click || hear_press(mut k, event)
@@ -197,7 +189,7 @@ pub fn on_key(proxy: u64, kind: u32, event: u64, room: u64) -> u64 needs { Mac }
         if off {
             cancel_held(mut k, room, 0)
             if k.tap != 0 && Mac.trusted() { Mac.set_listening(Thing { raw: k.tap }, true) }
-        } else { passed = hear_key(mut k, room, proxy, kind, Thing { raw: event }, source) }
+        } else { passed = hear_key(mut k, room, proxy, kind.to_u64(), Thing { raw: event }, source) }
         tell_name(mut k)
         give_keys(room, move k)
     }
@@ -219,7 +211,7 @@ priv fn expand(mut s: State, move wanted: Expansion) needs { Mac, std.sys.Fs } {
         if loan.version != Mac.changes(clipboard()) { set_loan(s.room, .None) } // Someone copied something newer.
         // The app may not have pasted the last snippet yet. A clipboard tool can read it first, so being read isn't enough.
         else if !loan.read || std.perf.now_ns() - loan.since < 600000000 {
-            later(20, EXPAND, std.hot.box_new_shared(move wanted))
+            deliver_later(20, .Expand(wanted))
             return
         }
     }

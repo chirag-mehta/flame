@@ -28,8 +28,7 @@ priv fn root_paths(roots: Vec<str>) -> Set<str> {
 }
 
 priv fn saved_folders(home: str) -> Vec<str> needs { std.sys.Fs } {
-    let path = "$home/Library/Application Support/Flame/roots.txt"
-    let text = std.sys.Fs.read_text(path) ?? ""
+    let text = std.sys.Fs.read_text(roots_file(home)) ?? ""
     text.lines()
 }
 
@@ -202,8 +201,8 @@ test "a full scan still checks remaining configured folders" {
 
 test "a saved folder shortcut needs no directory access" {
     provide { std.sys.MemFs } {
-        std.sys.Fs.make_dir_all("/me/Library/Application Support/Flame")?
-        std.sys.write_text("/me/Library/Application Support/Flame/roots.txt", "/docs/Orchid/Assets/\n/docs/Orchid/Assets\n")?
+        std.sys.Fs.make_dir_all(support_folder("/me"))?
+        std.sys.write_text(roots_file("/me"), "/docs/Orchid/Assets/\n/docs/Orchid/Assets\n")?
         let roots = root_paths(saved_folders("/me"))
         assert roots.len() == 1
         assert roots.contains("/docs/Orchid/Assets")

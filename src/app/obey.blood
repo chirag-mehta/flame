@@ -1,0 +1,71 @@
+namespace flame
+
+// What each command does, whether it came from a key, a button, a menu or a global shortcut.
+
+priv fn obey(mut s: State, command: Command) needs { Mac, std.sys.Fs } {
+    match command {
+        .Quit => {} // The main loop stops for this one.
+        .Toggle(tab) => if s.visible && s.tab == tab { hide(mut s) } else { show(mut s, tab) }
+        .Show(tab) => { if !s.visible || s.tab != tab { show(mut s, tab) } }
+        .NextTab => show(mut s, s.tab.next())
+        .PreviousTab => show(mut s, s.tab.previous())
+        .Escape => step_back(mut s)
+
+        .Up => move_cursor(mut s, false)
+        .Down => move_cursor(mut s, true)
+        .Choose => choose(mut s)
+        .ChooseRow(row) => choose_row(mut s, row)
+        .SearchWeb => {
+            s.awaiting_enter = false
+            if can_google(s) && search_web(s.raw) { hide(mut s) }
+        }
+        .EnterFolder => enter_folder(mut s)
+        .LeaveFolder => go_back(mut s)
+        .Act(action) => run_action(mut s, action)
+        .OpenActions => open_panel(mut s)
+        .ActionRow(_) => {} // Only while the actions are open. See panel_took.
+        .SuggestionRow(row) => click_suggestion(mut s, row)
+
+        .PauseHistory => pause_history(mut s.history)
+        .ClearHistory => {
+            clear_history(mut s.history)
+            s.clips.clear()
+            if s.visible && s.tab == .Clipboard { update(mut s, false) }
+        }
+        .UnlockHistory => { if !s.visible || s.tab == .Clipboard { unlock_history(mut s.history) } }
+        .AddFolder => {
+            if s.visible { hide(mut s) }
+            if add_folder(mut s) { show_change(mut s, .Apps) }
+        }
+        .RefreshIndex => { // You asked for it yourself, so it reads every folder you chose.
+            s.index.whole = true
+            reread(mut s)
+        }
+        .Arrange(to) => arrange(mut s, to)
+        .ToggleWindows => { toggle_windows(mut s.windows); note(s.room, s) }
+
+        .OpenSettings => {
+            // Pasting is what is missing on those tabs.
+            if s.visible && s.tab != .Search && !Mac.can_paste() { open_page(mut s, .Access) } else { open_settings(mut s) }
+        }
+        .OpenPage(page) => open_page(mut s, page)
+        .ToggleLogin => toggle_login(mut s)
+        .RecordShortcut(slot) => start_recording(mut s, slot)
+        .ResetShortcut(slot) => new_shortcut(mut s, slot, OPENERS[slot].standard.clone())
+        .NewSnippet => { if !s.visible || s.tab == .Snippets { new_snippet(mut s) } }
+        .EditSnippet => edit_picked(mut s)
+        .DeleteSnippet => delete_picked(mut s)
+        .SaveSnippet => save_draft(mut s)
+        .CancelSnippet => cancel_draft(mut s)
+        .OpenKeyboardSettings => open_keyboard_settings(s.settings)
+        .OpenDiskAccess => { s.settings.reread = true; privacy_pane("Privacy_AllFiles") }
+        .OpenAccessibility => { s.settings.reread = false; ask_for_access() }
+    }
+}
+
+priv fn arrange(mut s: State, to: Placement) needs { Mac } {
+    if !Mac.trusted() { open_page(mut s, .Access); return }
+    let moved = arrange_window(mut s.windows, to, s.visible)
+    note(s.room, s)
+    if s.visible && moved { hide(mut s) }
+}

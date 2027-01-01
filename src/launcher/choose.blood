@@ -1,0 +1,47 @@
+namespace flame
+
+// What Return does with the selected result.
+
+priv fn choose_row(mut s: State, row: u64) needs { Mac } {
+    if s.offset + row >= s.rows.len() { return }
+    s.cursor = s.offset + row
+    choose(mut s)
+}
+
+priv fn choose(mut s: State) needs { Mac } {
+    if s.rows.is_empty() && s.tab == .Clipboard && s.history.locked { unlock_history(mut s.history); return }
+    s.awaiting_enter = s.rows.is_empty() && s.tab == .Search && s.waiting
+    if s.awaiting_enter { draw(mut s) } // It opens as soon as it turns up.
+    if s.cursor >= s.rows.len() { return }
+    let row = s.rows[s.cursor].clone()
+    if row.kind == .Window && !Mac.trusted() { open_page(mut s, .Access); return }
+    if row.kind == .FlameSettings { open_settings(mut s); return }
+    if open_row(mut s, row) { hide(mut s); return }
+    s.failure = if row.kind == .Window { "This window can’t move or resize." } else { "Couldn’t open ${row.title}. Check its location or access." }
+    draw(mut s)
+}
+
+// You pressed Return before there was anything to open. Now there is, or there never will be.
+priv fn open_awaited(mut s: State) needs { Mac } { if s.awaiting_enter && !s.waiting { choose(mut s) } }
+
+// False if it didn't work.
+priv fn open_row(mut s: State, row: Row) -> bool needs { Mac } {
+    match row.kind {
+        .Application | .File | .Folder | .Setting => {
+            if !open_place(mut s.index, row, s.typed) { return false }
+            count_use(mut s.catalog, s.index, row.value)
+            true
+        }
+        .Window => arrange_window(mut s.windows, row.placement ?? return false, true)
+        .Google => search_web(row.value)
+        .Command => { run_command(row.value); true }
+        .Sum | .Temperature | .Time | .Colour => copy_text(ns(row.value)) is .Some(_)
+        .Emoji => { add_use(mut s.index, row.value, 1); paste(mut s, row, false) }
+        .Clipboard | .Snippet => paste(mut s, row, false)
+        .FlameSettings => false
+    }
+}
+
+priv fn can_google(s: State) -> bool {
+    s.tab == .Search && !browsing(s) && !s.raw.is_empty() && !s.raw.starts_with(">")
+}

@@ -1,8 +1,7 @@
 namespace flame
 
-// Asks Spotlight while you type, for what the index doesn't have.
+// Asks Spotlight while you type, for what the index doesn't have. Names that start with your words come first, and names with them anywhere after.
 
-// While you type, Flame also asks Spotlight. Names that start with your words come first, and names with them anywhere after.
 priv struct Lookup {
     turn: u64 = 0
     terms: Vec<str> = []
@@ -12,10 +11,10 @@ priv struct Lookup {
     query: Option<Thing> = .None
     listener: Option<Thing> = .None
     files: Vec<str> = []
-    kinds: Map<str, u64> = Map.new()
+    kinds: Map<str, Kind> = Map.new()
 }
 
-priv struct SearchFound { turn: u64, files: Vec<str> = [], kinds: Map<str, u64> = Map.new() }
+priv struct SearchFound { turn: u64, files: Vec<str> = [], kinds: Map<str, Kind> = Map.new() }
 
 priv fn end_search(mut l: Lookup) needs { Mac } {
     l.turn += 1
@@ -52,7 +51,7 @@ priv fn look_soon(mut l: Lookup, starts: bool) needs { Mac } {
     l.turn += 1
     l.starts = starts
     l.waiting = true
-    later(if starts { 25 } else { 55 }, SEARCH_DUE, l.turn)
+    deliver_later(if starts { 25 } else { 55 }, .Index(.SearchDue(l.turn)))
 }
 
 // Single letters match nearly everything, so they only count when there is nothing longer.
@@ -101,7 +100,7 @@ priv fn turn_of(query: Thing) -> u64 needs { Mac } { if Mac.attached(query, Mac.
 @c_fn("flame_start_search")
 pub fn on_start_search(block: u64) needs { Mac } {
     let query = Thing { raw: remembered(block) }
-    if !Mac.begin_search(query) { deliver(SEARCH_DONE, std.hot.box_new_shared(SearchFound { turn: turn_of(query) })) }
+    if !Mac.begin_search(query) { deliver(.Index(.Matches(SearchFound { turn: turn_of(query) }))) }
     Mac.drop(query)
 }
 
@@ -119,7 +118,7 @@ pub fn on_searched(block: u64, note: Thing) needs { Mac } {
     Mac.end_search(query)
     let found = read_search(query, said(.Some(Mac.home())))
     Mac.close_pool(pool)
-    deliver(SEARCH_DONE, std.hot.box_new_shared(found))
+    deliver(.Index(.Matches(found)))
 }
 
 priv fn read_search(query: Thing, home: str) -> SearchFound needs { Mac } {

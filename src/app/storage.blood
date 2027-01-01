@@ -1,0 +1,7 @@
+namespace flame
+
+// Your snippets, your search folders and the clipboard history are in this folder.
+priv fn support_folder(home: str) -> str { "$home/Library/Application Support/Flame" }
+
+priv fn snippets_file(home: str) -> str { "${support_folder(home)}/snippets.json" }
+priv fn roots_file(home: str) -> str { "${support_folder(home)}/roots.txt" }

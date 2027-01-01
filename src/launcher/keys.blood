@@ -2,44 +2,47 @@ namespace flame
 
 // What each key does while the launcher is open.
 
-priv const OPTION: u64 = 1 << 19
-priv const CONTROL: u64 = 1 << 18
-priv const HELD: u64 = 172 // Command has been down for a moment.
-
-// True if there is nothing left for macOS to do.
+// Looks at each event before macOS passes it on. True if there is nothing left for macOS to do.
 priv fn launcher_took(mut s: State, e: Thing) -> bool needs { Mac } {
     let face = s.front.face ?? return false
     let kind = Mac.kind_of(e)
-    if kind != 1 && kind != 10 && kind != 12 && kind != 22 { return false } // A click, a key, a modifier or the wheel.
+    if kind != EVENT_CLICK && kind != EVENT_KEY && kind != EVENT_MODIFIER && kind != EVENT_WHEEL { return false }
     let window = Mac.window_of(e) ?? Mac.key_window(the_app()) ?? return false
     if window.raw != face.window.raw { return false }
-    if kind == 12 { follow_command(mut s.front, Mac.modifiers(e) & COMMAND != 0); return false }
-    if s.panel.open { return actions_took(mut s, e, kind) }
-    if kind == 22 { return turn_list(mut s.front, face, e) }
-    kind == 10 && key_took(mut s, face, e)
+    match kind {
+        EVENT_MODIFIER => { follow_command(mut s.front, Mac.modifiers(e) & COMMAND != 0); false }
+        EVENT_CLICK => s.panel.open && click_outside(s.front, e)
+        EVENT_WHEEL => s.panel.open || turn_list(mut s.front, face, e)
+        _ => if s.panel.open { action_key(s, e) } else { launcher_key(mut s.front, face, e) }
+    }
 }
 
+// Holding Command for a moment shows every shortcut. Pressing another key with it, or letting go, doesn't.
 priv fn follow_command(mut f: Front, down: bool) needs { Mac } {
     if down == f.held { return }
     f.held = down
     f.press += 1
-    if down { later(180, HELD, f.press); return }
-    if f.hints { deliver(64, 0) }
-    f.hints = false
+    if down { deliver_later(180, .CommandHeld(f.press)) } else { deliver(.CommandReleased) }
 }
 
-// Not if you let go, or pressed another key with it.
-priv fn show_hints(mut f: Front, press: u64) needs { Mac } {
-    if press != f.press || !Mac.is_showing((f.face ?? return).window) { return }
-    f.hints = true
-    deliver(63, 0)
+priv fn show_hints(mut s: State, press: u64) needs { Mac } {
+    if press != s.front.press || !s.visible { return }
+    s.hints = true
+    draw(mut s)
+}
+
+priv fn hide_hints(mut s: State) needs { Mac } {
+    if !s.hints { return }
+    s.hints = false
+    if s.visible { draw(mut s) }
 }
 
 priv fn forget_command(mut f: Front) {
     f.held = false
-    f.hints = false
     f.press += 1
 }
+
+priv const ROW_HEIGHT: f64 = 48.0
 
 priv fn turn_list(mut f: Front, face: Face, e: Thing) -> bool needs { Mac } {
     // What stands beside the list has its own wheel.
@@ -50,56 +53,73 @@ priv fn turn_list(mut f: Front, face: Face, e: Thing) -> bool needs { Mac } {
     }
     if Mac.phase(e) == 1 { f.travel = 0.0 }
     f.travel += Mac.turned(e) * (if Mac.is_smooth(e) { 1.0 } else { ROW_HEIGHT })
-    while f.travel >= ROW_HEIGHT { f.travel -= ROW_HEIGHT; deliver(65, 0) }
-    while f.travel <= -ROW_HEIGHT { f.travel += ROW_HEIGHT; deliver(66, 0) }
+    while f.travel >= ROW_HEIGHT { f.travel -= ROW_HEIGHT; deliver(.Scrolled { down: false }) }
+    while f.travel <= -ROW_HEIGHT { f.travel += ROW_HEIGHT; deliver(.Scrolled { down: true }) }
     true
 }
 
-priv const ROW_HEIGHT: f64 = 48.0
-
-// → opens a folder at the end of a line. ← and ⌫ go back, but only where they would have nothing else to do.
-priv fn folder_key(text: str, at_start: bool, at_end: bool, code: u16) -> u64 {
-    if at_end && code == 124 { return 32 }
-    let path = text.starts_with("/") || text.starts_with("~/") || text == "~"
-    let whole = at_end && (text.ends_with("/") || text == "~")
-    if path && (whole || at_start) && (code == 123 || (at_end && code == 51)) { 33 } else { 0 }
-}
-
-test "arrows move through folders only at the edge of a path" {
-    assert folder_key("~/work/", false, true, 124) == 32 && folder_key("~/work/", false, false, 124) == 0
-    assert folder_key("~/work/", false, true, 123) == 33 && folder_key("~/work/", false, true, 51) == 33
-    assert folder_key("~/work", false, true, 51) == 0 && folder_key("~", false, true, 51) == 33
-    assert folder_key("~/work", true, false, 123) == 33 && folder_key("~/work", true, false, 51) == 0
-    assert folder_key("chrome", true, false, 123) == 0 && folder_key("", true, true, 51) == 0
-}
-
-priv fn key_took(mut s: State, face: Face, e: Thing) -> bool needs { Mac } {
+priv fn launcher_key(mut f: Front, face: Face, e: Thing) -> bool needs { Mac } {
     let editor = Mac.editor_of(face.field)
     if editor is .Some(view) { if Mac.is_composing(view) { return false } }
-    let flags = Mac.modifiers(e)
-    let code = Mac.key_code(e)
-    let command = flags & COMMAND != 0
-    let shift = flags & SHIFT != 0
-    if command {
-        s.front.press += 1
+    let key = Mac.key_code(e).to_u64()
+    let flags = Mac.modifiers(e) & MODIFIERS
+    if flags & COMMAND != 0 {
+        f.press += 1
         let digit = Mac.number_in(Mac.plain_key(e) ?? ns(""))
-        if digit >= 1 && digit <= 8 { deliver(99 + digit.to_u64(), 0); return true }
+        if digit >= 1 && digit <= ROWS.to_i64() { deliver(.Do(.ChooseRow(digit.to_u64() - 1))); return true }
+        if key_command(key, flags) is .None { return command_key(face, key, flags) }
     }
-    if flags & MODIFIERS == 0 {
-        let text = if editor is .Some(view) { Mac.text_in(view) } else { Mac.words_in(face.field) }
-        let at = if editor is .Some(view) { Mac.selection(view) } else { Span { start: 0, size: 0 } }
-        let event = if at.size > 0 { 0 } else { folder_key(said(.Some(text)), at.start == 0, at.start == Mac.length(text), code) }
-        if event != 0 { deliver(event, 0); return true }
+    if flags == 0 && editor is .Some(view) {
+        let at = Mac.selection(view)
+        let text = Mac.text_in(view)
+        if at.size == 0 && folder_key(said(.Some(text)), at.start == 0, at.start == Mac.length(text), key) is .Some(command) { deliver(.Do(command)); return true }
     }
-    let event: u64 = match code {
-        53 => 28 // Escape
-        126 => 6
-        125 => 7
-        36 | 76 => if command { 18 } else if flags & OPTION != 0 { 9 } else if shift { 26 } else { 8 }
-        48 => if shift { 22 } else { 10 } // Tab
-        _ => if command { command_event(code, shift, face, text_in_use(face.window)) ?? return false } else { return false }
+    deliver(.Do(key_command(key, flags) ?? return false))
+    true
+}
+
+// Keys that mean the same wherever the caret is.
+priv fn key_command(key: u64, flags: u64) -> Option<Command> {
+    match key {
+        KEY_ESCAPE => .Some(.Escape)
+        KEY_UP => .Some(.Up)
+        KEY_DOWN => .Some(.Down)
+        KEY_TAB => .Some(if flags & SHIFT != 0 { .PreviousTab } else { .NextTab })
+        KEY_RETURN | KEY_ENTER => .Some(if flags & COMMAND != 0 { .Act(.Reveal) } else if flags & OPTION != 0 { .SearchWeb } else if flags & SHIFT != 0 { .Act(.PlainText) } else { .Choose })
+        _ => .None
     }
-    if event != 0 { deliver(event, 0) }
+}
+
+// → opens a folder at the end of a line. ← and ⌫ go back, but only where they would have nothing else to do.
+priv fn folder_key(text: str, at_start: bool, at_end: bool, key: u64) -> Option<Command> {
+    if at_end && key == KEY_RIGHT { return .Some(.EnterFolder) }
+    let path = text.starts_with("/") || text.starts_with("~/") || text == "~"
+    let whole = at_end && (text.ends_with("/") || text == "~")
+    if path && (whole || at_start) && (key == KEY_LEFT || (at_end && key == KEY_DELETE)) { .Some(.LeaveFolder) } else { .None }
+}
+
+// With Command held. What belongs to the text goes to the text.
+priv fn command_key(face: Face, key: u64, flags: u64) -> bool needs { Mac } {
+    let shift = flags & SHIFT != 0
+    let editor = text_in_use(face.window)
+    let marked = if editor is .Some(view) { Mac.selection(view).size > 0 } else { false }
+    // Command Delete clears the search, unless there is a snippet to delete.
+    let deletes = Mac.view_tagged(face.paper.surface, Command.Act(.DeleteSnippet).tag()) is .Some(_)
+    let command: Command = match key {
+        KEY_COMMA => .OpenSettings
+        KEY_K => .OpenActions
+        KEY_U => .UnlockHistory
+        KEY_N => .NewSnippet
+        KEY_E => .Act(.EditSnippet)
+        KEY_Y => .Act(.Preview)
+        KEY_R => .Act(.Reveal)
+        KEY_F if shift => .AddFolder
+        KEY_C if shift => .Act(.CopyPath)
+        KEY_C if !marked => .Act(.Copy)
+        KEY_DELETE if deletes => .Act(.DeleteSnippet)
+        _ => return edit_key(editor, key)
+    }
+    deliver(.Do(command))
     true
 }
 
@@ -109,76 +129,69 @@ priv fn text_in_use(window: Thing) -> Option<Thing> needs { Mac } {
     if Mac.is_a(view, Mac.text_views()) { .Some(view) } else { .None }
 }
 
-// 0 if the text took care of it.
-priv fn command_event(code: u16, shift: bool, face: Face, editor: Option<Thing>) -> Option<u64> needs { Mac } {
-    let marked = if editor is .Some(view) { Mac.selection(view).size > 0 } else { false }
-    let event: u64 = match code {
-        43 => 35 // ,
-        40 => 27 // K
-        32 => 76 // U
-        45 => 75 // N
-        14 => 80 // E
-        16 => 24 // Y
-        15 => 18 // R
-        3 => if shift { 29 } else { return .None } // F
-        51 => if Mac.view_tagged(face.paper.surface, 81) is .Some(_) { 81 } else { return .None } // ⌫ clears the search, unless there is a snippet to delete.
-        0 => { tell_editor(editor, c"selectAll:"); 0 }
-        7 => { tell_editor(editor, c"cut:"); 0 }
-        9 => { tell_editor(editor, c"paste:"); 0 }
-        8 => if shift { 25 } else if marked { tell_editor(editor, c"copy:"); 0 } else { 74 }
-        _ => return .None
-    }
-    .Some(event)
-}
-
-priv fn tell_editor(editor: Option<Thing>, what: std.ffi.CStr) needs { Mac } {
+// Without a menu bar, Flame has to do these itself.
+priv fn edit_key(editor: Option<Thing>, key: u64) -> bool needs { Mac } {
+    let what = match key { KEY_A => c"selectAll:", KEY_X => c"cut:", KEY_C => c"copy:", KEY_V => c"paste:", _ => return false }
     if editor is .Some(_) { let _ = Mac.send_action(the_app(), Mac.selector(what), editor, .None) }
+    true
 }
 
-// The same for the actions. Whatever this leaves is for typing in their filter.
-priv fn actions_took(mut s: State, e: Thing, kind: u64) -> bool needs { Mac } {
+// A click beside the actions closes them, and does nothing else.
+priv fn click_outside(f: Front, e: Thing) -> bool needs { Mac } {
+    let drawer = f.drawer ?? return false
+    if holds(Mac.bounds(drawer.view), Mac.point_in(drawer.view, Mac.point_in_window(e), .None)) { return false }
+    deliver(.Do(.Escape))
+    true
+}
+
+// While the actions are open. Whatever this leaves is for typing in their filter.
+priv fn action_key(s: State, e: Thing) -> bool needs { Mac } {
     let drawer = s.front.drawer ?? return false
-    if kind == 22 { return true }
-    if kind == 1 {
-        let at = Mac.point_in(drawer.view, Mac.point_in_window(e), .None)
-        let size = Mac.bounds(drawer.view)
-        if at.x >= 0.0 && at.x < size.w && at.y >= 0.0 && at.y < size.h { return false }
-        deliver(116, 0)
-        return true
-    }
     let editor = Mac.editor_of(drawer.filter)
     if editor is .Some(view) { if Mac.is_composing(view) { return false } }
-    let flags = Mac.modifiers(e)
-    let code = Mac.key_code(e)
-    let command = flags & COMMAND != 0
-    let shift = flags & SHIFT != 0
-    let plain = flags & MODIFIERS == 0
-    let enter = code == 36 || code == 76
-    let event: u64 = if plain && enter { 119 } else if code == 53 { 28 } else if code == 48 { if shift { 6 } else { 7 } }
-        else if plain && code == 126 { 6 } else if plain && code == 125 { 7 } else { 0 }
-    if event != 0 { deliver(event, 0); return true }
-    if command && !shift && flags & OPTION == 0 {
-        match code {
-            40 => { deliver(27, 0); return true }
-            43 => { deliver(35, 0); return true }
-            0 => { tell_editor(editor, c"selectAll:"); return true }
-            9 => { tell_editor(editor, c"paste:"); return true }
-            7 => { tell_editor(editor, c"cut:"); return true }
-            _ => {}
-        }
+    let key = Mac.key_code(e).to_u64()
+    let flags = Mac.modifiers(e) & MODIFIERS
+    let command: Option<Command> = match key {
+        KEY_ESCAPE => .Some(.Escape)
+        KEY_TAB => .Some(if flags & SHIFT != 0 { .Up } else { .Down })
+        KEY_UP if flags == 0 => .Some(.Up)
+        KEY_DOWN if flags == 0 => .Some(.Down)
+        KEY_RETURN | KEY_ENTER if flags == 0 => .Some(.ActionRow(s.panel.cursor))
+        KEY_K if flags == COMMAND => .Some(.OpenActions)
+        KEY_COMMA if flags == COMMAND => .Some(.OpenSettings)
+        _ => .None
     }
+    if command is .Some(it) { deliver(.Do(it)); return true }
+    if flags == COMMAND && key != KEY_C && edit_key(editor, key) { return true }
     let empty = Mac.length(Mac.words_in(drawer.filter)) == 0
     // With something typed, Command Delete clears it, as in any other field. It must not quit an app instead.
-    if code == 51 && (!empty || Mac.is_repeat(e)) { return false }
-    let browse = plain && code == 124 && empty
-    if !command && !enter && !browse { return false }
-    let keys: Vec<str> = []
-    if flags & CONTROL != 0 { keys.push("⌃") }
-    if flags & OPTION != 0 { keys.push("⌥") }
-    if shift { keys.push("⇧") }
-    if command { keys.push("⌘") }
-    keys.push(if enter { "↵" } else if browse { "→" } else if code == 51 { "⌫" } else { said(Mac.plain_key(e)).upper() })
-    s.panel.pressed = std.text.join(keys, " ")
-    deliver(118, 0)
+    if key == KEY_DELETE && (!empty || Mac.is_repeat(e)) { return false }
+    let browse = flags == 0 && key == KEY_RIGHT && empty
+    if flags & COMMAND == 0 && !is_return(key) && !browse { return false }
+    let cap = if is_return(key) { "↵" } else if browse { "→" } else if key == KEY_DELETE { "⌫" } else { said(Mac.plain_key(e)).upper() }
+    deliver(.ActionKeys(action_keys(flags, cap)))
     true
+}
+
+// The way Action.keys writes them.
+priv fn action_keys(flags: u64, cap: str) -> str {
+    let keys: Vec<str> = []
+    for (flag, mark) in MODIFIER_MARKS { if flags & flag != 0 { keys.push(mark.clone()) } }
+    keys.push(cap.clone())
+    std.text.join(keys, " ")
+}
+
+test "arrows move through folders only at the edge of a path" {
+    assert folder_key("~/work/", false, true, KEY_RIGHT) == .Some(.EnterFolder) && folder_key("~/work/", false, false, KEY_RIGHT) is .None
+    assert folder_key("~/work/", false, true, KEY_LEFT) == .Some(.LeaveFolder) && folder_key("~/work/", false, true, KEY_DELETE) == .Some(.LeaveFolder)
+    assert folder_key("~/work", false, true, KEY_DELETE) is .None && folder_key("~", false, true, KEY_DELETE) == .Some(.LeaveFolder)
+    assert folder_key("~/work", true, false, KEY_LEFT) == .Some(.LeaveFolder) && folder_key("~/work", true, false, KEY_DELETE) is .None
+    assert folder_key("chrome", true, false, KEY_LEFT) is .None && folder_key("", true, true, KEY_DELETE) is .None
+}
+
+test "Return does more with a modifier, and the actions listen for what they show" {
+    assert key_command(KEY_RETURN, 0) == .Some(.Choose) && key_command(KEY_ENTER, 0) == .Some(.Choose)
+    assert key_command(KEY_RETURN, COMMAND) == .Some(.Act(.Reveal)) && key_command(KEY_RETURN, SHIFT) == .Some(.Act(.PlainText))
+    assert action_keys(COMMAND, "↵") == Action.Reveal.keys() && action_keys(SHIFT | COMMAND, "C") == Action.CopyPath.keys()
+    assert action_keys(0, "→") == Action.BrowseFolder.keys() && action_keys(OPTION | COMMAND, "⌫") == Action.ForceQuit.keys()
 }

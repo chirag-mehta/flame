@@ -19,7 +19,7 @@ priv fn draw_file(mut f: Front, path: str, place: Rect) needs { Mac } {
         f.file = .Some(made)
         made
     }
-    let link = Mac.file_link(Mac.links(), ns(path))
+    let link = file_link(path)
     if !same_thing(Mac.previewed(view), .Some(link)) { Mac.set_previewed(view, .Some(link)) }
 }
 

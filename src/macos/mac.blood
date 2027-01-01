@@ -512,7 +512,7 @@ extern service Mac {
     @objc("dateWithTimeIntervalSinceNow:") fn date_in(class: Thing, seconds: f64) -> Thing
     @objc("tag") fn tag(o: Thing) -> i64
     @c_symbol("flame_nudge") fn nudger() -> std.ffi.CFn<fn(u64) -> ()>
-    @c_symbol("flame_tell") fn teller() -> std.ffi.CFn<fn(u64, u64) -> ()>
+    @c_symbol("flame_signal") fn signaller() -> std.ffi.CFn<fn(u64, u64) -> ()>
     @c_symbol("flame_act") fn act_hearer() -> std.ffi.CFn<fn(Thing, u64, Thing) -> ()>
 
     // Colours, lettering and drawing.

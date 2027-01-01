@@ -2,25 +2,39 @@ namespace flame
 
 // One result, whichever list it is in.
 
-@derive(std.Json)
-priv struct ResultRow {
-    kind: str
-    title: str
-    value: str
-    clip: u64 = 0
-    saved: bool = false
-    slot: u64 = 0
-    note: str = ""
+@derive(Copy, Eq, Show, std.Json)
+enum Kind {
+    Application, File, Folder, Setting // A page of System Settings.
+    Window, FlameSettings, Google, Command // Something Flame does.
+    Sum, Temperature, Time, Colour // An answer.
+    Clipboard, Snippet, Emoji
 }
 
+@derive(std.Json)
+priv struct Row {
+    kind: Kind
+    title: str
+    value: str // What it opens, inserts or copies.
+    note: str = "" // Shown under the title.
+    saved: bool = false // One of your search folders.
+    clip: u64 = 0
+    colour: u64 = 0
+    placement: Option<Placement> = .None
+}
+
+pub fn Kind.is_answer(kind: Kind) -> bool { kind == .Sum || kind == .Temperature || kind == .Time || kind == .Colour }
+
+// On disk, with a place to show.
+pub fn Kind.has_place(kind: Kind) -> bool { kind == .File || kind == .Folder }
+
 // Two snippets can insert the same text, so only the trigger tells them apart.
-priv fn identity(row: ResultRow) -> str {
-    if row.kind == "Snippet" { row.title.clone() } else { row.value.clone() }
+priv fn identity(row: Row) -> str {
+    if row.kind == .Snippet { row.title.clone() } else { row.value.clone() }
 }
 
 test "snippets with the same text keep their own place in the list" {
-    let one = ResultRow { kind: "Snippet", title: ":one", value: "Same" }
-    let two = ResultRow { kind: "Snippet", title: ":two", value: "Same" }
+    let one = Row { kind: .Snippet, title: ":one", value: "Same" }
+    let two = Row { kind: .Snippet, title: ":two", value: "Same" }
     assert identity(one) != identity(two)
-    assert identity(ResultRow { kind: "File", title: "a", value: "/a" }) == "/a"
+    assert identity(Row { kind: .File, title: "a", value: "/a" }) == "/a"
 }

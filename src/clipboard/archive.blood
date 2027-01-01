@@ -20,7 +20,7 @@ priv enum Request {
 
 priv struct Job { archive: u64, task: Request, found: Option<Thing> = .None }
 
-priv enum News {
+priv enum HistoryNews {
     Restored { turn: u64, opened: bool, locked: bool, unread: u64, clips: Vec<Clip> }
     Saved { turn: u64, clip: Clip, entry: Thing, failure: str }
     Loaded { id: u64, entry: Option<Thing> }
@@ -102,7 +102,7 @@ priv fn read_clips(a: Archive) -> (Vec<Clip>, u64, bool) needs { Mac } {
     (clips, unread, answer == DONE)
 }
 
-priv fn restore_clips(mut a: Archive, cutoff: u64, unlock: bool, turn: u64) -> News needs { Mac } {
+priv fn restore_clips(mut a: Archive, cutoff: u64, unlock: bool, turn: u64) -> HistoryNews needs { Mac } {
     let ready = open_archive(mut a) && erase(a, "DELETE FROM clips WHERE id < ?", cutoff * 1000000)
     if ready && a.keys.is_empty() { use_keys(mut a, load_keys(a.folder) ?? []) }
     if ready && unlock { import_old_key(mut a) }
@@ -124,16 +124,14 @@ priv fn load_entry(a: Archive, id: u64) -> Option<Thing> needs { Mac } {
     .Some(entry_dictionary(entry ?? return .None))
 }
 
-priv fn tell_launcher(move news: News) needs { Mac } { deliver(HISTORY, std.hot.box_new_shared(news)) }
-
 priv fn do_job(mut a: Archive, task: Request) -> Option<Thing> needs { Mac } {
     match task {
-        .Restore { cutoff, unlock, turn } => tell_launcher(restore_clips(mut a, cutoff, unlock, turn))
+        .Restore { cutoff, unlock, turn } => deliver(.History(restore_clips(mut a, cutoff, unlock, turn)))
         .Save { clip, entry, turn } => {
             let failure = if low_on_space(a.folder, clip.bytes) { "Clip not saved. Free up disk space." }
                 else if save_clip(a, clip, Mac.entry(entry, ns("items")) ?? return .None) { "" }
                 else { "Clip not saved. Check storage." }
-            tell_launcher(.Saved { turn: turn, clip: clip.clone(), entry: entry, failure: failure })
+            deliver(.History(.Saved { turn: turn, clip: clip.clone(), entry: entry, failure: failure }))
         }
         .Read { id } => {
             let entry = load_entry(a, id)
@@ -143,8 +141,8 @@ priv fn do_job(mut a: Archive, task: Request) -> Option<Thing> needs { Mac } {
             let entry = load_entry(a, id) ?? return .None
             shrink(id, edge, Mac.entry(entry, ns("image")) ?? return .None)
         }
-        .Remove { id } => { if !erase(a, "DELETE FROM clips WHERE id=?", id) { tell_launcher(.NotRemoved) } }
-        .Clear => { if !erase(a, "DELETE FROM clips WHERE id>=?", 0) { tell_launcher(.NotRemoved) } }
+        .Remove { id } => { if !erase(a, "DELETE FROM clips WHERE id=?", id) { deliver(.History(.NotRemoved)) } }
+        .Clear => { if !erase(a, "DELETE FROM clips WHERE id>=?", 0) { deliver(.History(.NotRemoved)) } }
         .Close => {
             if a.database != 0 { let _ = Mac.close_database(a.database) }
             a.database = 0
@@ -161,7 +159,7 @@ pub fn on_history_job(box: u64) needs { Mac } {
     let archive = std.hot.box_take<Archive>(job.archive)
     let found = do_job(mut archive, job.task)
     std.hot.box_put(job.archive, archive)
-    if job.task is .Read { id } { tell_launcher(.Loaded { id: id, entry: found }) }
+    if job.task is .Read { id } { deliver(.History(.Loaded { id: id, entry: found })) }
     Mac.close_pool(pool)
 }
 

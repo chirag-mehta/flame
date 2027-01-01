@@ -1,124 +1,150 @@
 namespace flame
 
-// Everything Command K can do with the selected result.
+// What Command K can do with each kind of result.
 
-// Command K opens these in a panel over the launcher. keys.blood listens to its keys.
-priv struct Action {
-    name: str
-    group: u64
-    symbol: str
-    keys: str // One word for each key cap. The panel shows them and listens for exactly the same ones.
-    harsh: bool = false
+@derive(Copy, Eq, Show)
+enum Action {
+    Open, Use, Run, BrowseFolder
+    Preview, Reveal, CopyPath, CopyFile, Copy, PlainText
+    Forget, EditSnippet, DeleteSnippet
+    Hide, Restart, Quit, ForceQuit
 }
 
-// A blank line starts a new group. The first action is what Return does without the panel.
-priv fn actions(kind: str, running: u64 = 0) -> str {
+// Only an app in front of you can hide, and only one that runs can quit.
+@derive(Copy, Eq)
+enum Running { No, Shown, Hidden }
+
+// The groups have a gap between them. The first action is what Return does without the panel.
+pub fn Kind.actions(kind: Kind, running: Running = .No) -> Vec<Vec<Action>> {
     match kind {
-        "File" => "Open\nPreview\nReveal in Finder\n\nCopy Path\nCopy File"
-        "Folder" => "Open\nBrowse Folder\nReveal in Finder\n\nCopy Path"
-        "Application" => match running {
-            0 => "Open\n\nReveal in Finder\nCopy Path"
-            1 => "Open\n\nHide\nRestart\nQuit\nForce Quit\n\nReveal in Finder\nCopy Path"
-            _ => "Open\n\nRestart\nQuit\nForce Quit\n\nReveal in Finder\nCopy Path"
+        .File => [[.Open, .Preview, .Reveal], [.CopyPath, .CopyFile]]
+        .Folder => [[.Open, .BrowseFolder, .Reveal], [.CopyPath]]
+        .Application => match running {
+            .No => [[.Open], [.Reveal, .CopyPath]]
+            .Shown => [[.Open], [.Hide, .Restart, .Quit, .ForceQuit], [.Reveal, .CopyPath]]
+            .Hidden => [[.Open], [.Restart, .Quit, .ForceQuit], [.Reveal, .CopyPath]]
         }
-        "Clipboard" => "Use Clipboard Item\nUse Plain Text\nCopy Only\n\nRemove from History"
-        "Snippet" => "Use Snippet\nCopy Only\n\nEdit Snippet…\nDelete Snippet…"
-        "Emoji" => "Use Emoji\nCopy Only"
-        "Sum" | "Temperature" | "Time" | "Colour" => "Copy"
-        "Command" => "Run Command\nCopy Only"
-        _ => "Open"
+        .Clipboard => [[.Use, .PlainText, .Copy], [.Forget]]
+        .Snippet => [[.Use, .Copy], [.EditSnippet, .DeleteSnippet]]
+        .Emoji => [[.Use, .Copy]]
+        .Sum | .Temperature | .Time | .Colour => [[.Copy]]
+        .Command => [[.Run, .Copy]]
+        .Window | .Setting | .FlameSettings | .Google => [[.Open]]
     }
 }
 
-priv fn action(name: str, group: u64) -> Action {
-    let (symbol, keys) = match name {
-        "Open" => ("arrow.up.forward.app", "↵")
-        "Use Clipboard Item" | "Use Snippet" | "Use Emoji" => ("arrow.turn.down.left", "↵")
-        "Browse Folder" => ("chevron.right", "→")
-        "Preview" => ("eye", "⌘ Y")
-        "Reveal in Finder" => ("folder", "⌘ ↵")
-        "Copy Path" => ("link", "⇧ ⌘ C")
-        "Copy File" => ("doc.on.doc", "")
-        "Copy" | "Copy Only" => ("doc.on.doc", "⌘ C")
-        "Run Command" => ("terminal", "↵")
-        "Use Plain Text" => ("textformat", "⇧ ↵")
-        "Remove from History" => ("trash", "")
-        "Edit Snippet…" => ("pencil", "⌘ E")
-        "Delete Snippet…" => ("trash", "⌘ ⌫")
-        "Hide" => ("eye.slash", "⌘ H")
-        "Restart" => ("arrow.clockwise", "⌥ ⌘ R")
-        "Quit" => ("xmark.circle", "⌘ ⌫")
-        "Force Quit" => ("bolt.slash", "⌥ ⌘ ⌫")
-        _ => ("circle", "")
-    }
-    let harsh = match name { "Remove from History" | "Delete Snippet…" | "Quit" | "Force Quit" => true, _ => false }
-    Action { name: name.clone(), group: group, symbol: symbol.clone(), keys: keys.clone(), harsh: harsh }
+pub fn Kind.allows(kind: Kind, action: Action, running: Running = .No) -> bool {
+    for group in kind.actions(running) { if group.contains(action) { return true } }
+    false
 }
 
-priv fn listed(items: str) -> Vec<Action> {
-    let list: Vec<Action> = []
-    let group: u64 = 0
-    for name in items.split("\n") {
-        if name.is_empty() { group += 1 } else { list.push(action(name, group)) }
+pub fn Action.name(action: Action, kind: Kind) -> str {
+    match action {
+        .Open => "Open"
+        .Use => match kind { .Snippet => "Use Snippet", .Emoji => "Use Emoji", _ => "Use Clipboard Item" }
+        .Run => "Run Command"
+        .BrowseFolder => "Browse Folder"
+        .Preview => "Preview"
+        .Reveal => "Reveal in Finder"
+        .CopyPath => "Copy Path"
+        .CopyFile => "Copy File"
+        .Copy => if kind.is_answer() { "Copy" } else { "Copy Only" }
+        .PlainText => "Use Plain Text"
+        .Forget => "Remove from History"
+        .EditSnippet => "Edit Snippet…"
+        .DeleteSnippet => "Delete Snippet…"
+        .Hide => "Hide"
+        .Restart => "Restart"
+        .Quit => "Quit"
+        .ForceQuit => "Force Quit"
     }
-    list
+}
+
+pub fn Action.symbol(action: Action) -> str {
+    match action {
+        .Open => "arrow.up.forward.app"
+        .Use => "arrow.turn.down.left"
+        .Run => "terminal"
+        .BrowseFolder => "chevron.right"
+        .Preview => "eye"
+        .Reveal => "folder"
+        .CopyPath => "link"
+        .CopyFile | .Copy => "doc.on.doc"
+        .PlainText => "textformat"
+        .Forget | .DeleteSnippet => "trash"
+        .EditSnippet => "pencil"
+        .Hide => "eye.slash"
+        .Restart => "arrow.clockwise"
+        .Quit => "xmark.circle"
+        .ForceQuit => "bolt.slash"
+    }
+}
+
+// One word for each key cap. The panel shows them and listens for exactly the same ones.
+pub fn Action.keys(action: Action) -> str {
+    match action {
+        .Open | .Use | .Run => "↵"
+        .BrowseFolder => "→"
+        .Preview => "⌘ Y"
+        .Reveal => "⌘ ↵"
+        .CopyPath => "⇧ ⌘ C"
+        .Copy => "⌘ C"
+        .PlainText => "⇧ ↵"
+        .EditSnippet => "⌘ E"
+        .DeleteSnippet | .Quit => "⌘ ⌫"
+        .Hide => "⌘ H"
+        .Restart => "⌥ ⌘ R"
+        .ForceQuit => "⌥ ⌘ ⌫"
+        .CopyFile | .Forget => ""
+    }
+}
+
+// Something is gone afterwards.
+pub fn Action.is_harsh(action: Action) -> bool {
+    match action { .Forget | .DeleteSnippet | .Quit | .ForceQuit => true, _ => false }
+}
+
+priv struct ActionItem { action: Action, name: str, group: u64 }
+
+priv fn action_items(kind: Kind, running: Running) -> Vec<ActionItem> {
+    let items: Vec<ActionItem> = []
+    let groups = kind.actions(running)
+    for group in 0..groups.len() {
+        for action in groups[group] { items.push(ActionItem { action: action, name: action.name(kind), group: group }) }
+    }
+    items
 }
 
 // Every word typed has to start a word of the action, so "q" finds Quit and Force Quit.
-priv fn narrowed(all: Vec<Action>, query: str) -> Vec<Action> {
-    let list: Vec<Action> = []
-    for item in all {
-        let name = " ${item.name.lower()}"
-        let fits = for word in query.split(" ") {
-            if !word.is_empty() && !name.contains(" $word") { break false }
-        } else { true }
-        if fits { list.push(item.clone()) }
-    }
-    list
+priv fn narrowed(all: Vec<ActionItem>, query: str) -> Vec<ActionItem> {
+    let words = spaced(query)
+    [item.clone() for item in all if words.all({ word => " ${item.name.lower()}".contains(" $word") })]
 }
 
-priv fn running(row: ResultRow) -> u64 needs { Mac } {
-    if row.kind == "Application" { running_kind(row.value) } else { 0 }
-}
-
-test "file and clipboard actions stay separate" {
-    assert actions("File").contains("Preview")
-    assert !actions("Clipboard").contains("Copy Path")
-    assert actions("Clipboard").contains("Remove from History")
-    assert !actions("File").contains("Remove from History")
-    assert actions("Snippet").contains("Edit Snippet…") && actions("Snippet").contains("Delete Snippet…")
-}
-
-test "Finder and copy-only actions apply to the right selections" {
-    for kind in ["File", "Folder", "Application"] {
-        assert actions(kind).contains("Reveal in Finder")
-        assert !actions(kind).contains("Copy Only")
-    }
-    for kind in ["Clipboard", "Snippet"] {
-        assert !actions(kind).contains("Reveal in Finder")
-        assert actions(kind).contains("Copy Only")
-    }
-    for kind in ["Google", "Setting", "Preferences"] {
-        assert !actions(kind).contains("Reveal in Finder")
-    }
+test "each kind of result only offers what makes sense for it" {
+    for kind in [Kind.File, .Folder, .Application] { assert kind.allows(.Reveal) && kind.allows(.CopyPath) && !kind.allows(.Copy) }
+    for kind in [Kind.Clipboard, .Snippet, .Emoji] { assert kind.allows(.Use) && kind.allows(.Copy) && !kind.allows(.Reveal) }
+    for kind in [Kind.Google, .Setting, .FlameSettings, .Window] { assert kind.actions() == [[Action.Open]] }
+    assert Kind.File.allows(.Preview) && !Kind.Folder.allows(.Preview)
+    assert Kind.Clipboard.allows(.Forget) && !Kind.File.allows(.Forget)
+    assert Kind.Snippet.allows(.EditSnippet) && Kind.Snippet.allows(.DeleteSnippet)
 }
 
 test "only a running app can be quit, and no two actions share a key" {
-    assert !actions("Application").contains("Quit")
-    assert actions("Application", 1).contains("Hide") && !actions("Application", 2).contains("Hide")
-    for kind in ["File", "Folder", "Application", "Clipboard", "Snippet", "Emoji", "Sum", "Command"] {
-        let list = listed(actions(kind, 1))
-        for i in 0..list.len() {
-            assert list[i].symbol != "circle"
-            for j in 0..i { assert list[i].keys.is_empty() || list[i].keys != list[j].keys }
+    assert !Kind.Application.allows(.Quit)
+    assert Kind.Application.allows(.Hide, .Shown) && !Kind.Application.allows(.Hide, .Hidden)
+    for kind in [Kind.File, .Folder, .Application, .Clipboard, .Snippet, .Emoji, .Sum, .Command] {
+        let items = action_items(kind, .Shown)
+        for i in 0..items.len() {
+            for j in 0..i { assert items[i].action.keys().is_empty() || items[i].action.keys() != items[j].action.keys() }
         }
     }
 }
 
 test "typing narrows the actions by the start of any word" {
-    let all = listed(actions("Application", 1))
+    let all = action_items(.Application, .Shown)
     let found = narrowed(all, "q")
-    assert found.len() == 2 && found[0].name == "Quit" && found[1].name == "Force Quit"
+    assert found.len() == 2 && found[0].action == .Quit && found[1].action == .ForceQuit
     assert narrowed(all, "force q").len() == 1
     assert narrowed(all, "").len() == all.len() && narrowed(all, "uit").is_empty()
 }

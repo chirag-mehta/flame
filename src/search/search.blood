@@ -8,74 +8,63 @@ priv fn typed_command(raw: str) -> str {
 }
 
 priv fn search(mut s: State) needs { Mac, std.sys.Fs } {
-    if browsing(s) {
-        s.rows = child_rows(s.browser.entries, s.browser.location, s.query)
-        return
-    }
+    if browsing(s) { s.rows = child_rows(s.browser.entries, s.browser.location, s.query); return }
     if s.raw.starts_with(">") {
         let command = typed_command(s.raw)
-        if !command.is_empty() { s.rows.push(ResultRow { kind: "Command", title: command.clone(), value: command, note: "Run in ${terminal_name()}" }) }
+        if !command.is_empty() { s.rows.push(Row { kind: .Command, title: command.clone(), value: command, note: "Run in ${terminal_name()}" }) }
         return
     }
-    let limit: u64 = if s.query.is_empty() { 8 } else { 32 }
-    let top = Vec.filled<u64>(limit, 0)
-    let preferred = s.index.choices.lookup(s.typed) ?? ""
-    let missing: Vec<u64> = []
-    loop {
-        s.rows.clear()
-        let count = if s.query.is_empty() {
-            let n = s.catalog.installed
-            let weights = Vec.filled<u64>(n, 0)
-            for i in 0..n {
-                weights[i] = home_weight(s.catalog.uses[i], s.index.uses.lookup(s.catalog.paths[i]) ?? 0)
-            }
-            rank(s.catalog.names, s.catalog.ends.view_of()[0..n], weights, n, s.query, s.catalog.paths, preferred, mut top.items.slice_mut(0, limit))
-        } else {
-            rank_index(s.catalog.names, s.catalog.ends, s.catalog.uses, s.catalog.apps, s.query, s.catalog.paths, preferred, s.catalog.hints, mut top.items.slice_mut(0, limit))
-        }
-        for i in 0..count {
-            let index = top[i]
-            let path = s.catalog.paths[index].clone()
-            let saved = index >= s.catalog.apps && index < s.catalog.saved_end
-            let kind = if index >= s.catalog.saved_end { kind_at(mut s, path) } else { 1 }
-            if kind == 0 {
-                s.catalog.hints[index].unavailable = true
-                missing.push(index)
-                continue
-            }
-            let pane = index >= s.catalog.installed && index < s.catalog.apps
-            s.rows.push(ResultRow {
-                kind: if pane { "Setting" } else if index < s.catalog.installed { "Application" } else if saved || kind == 2 { "Folder" } else { "File" }
-                title: if pane { s.catalog.panes[index - s.catalog.installed].clone() }
-                    else if index < s.catalog.installed { s.index.apps[index].title.clone() }
-                    else { std.path.file_name_in(.Posix, path) ?? path.clone() }
-                value: path
-                saved: saved
-            })
-        }
-        if count < limit || s.rows.len() >= std.num.min(8, count) { break }
-    }
-    for index in missing { s.catalog.hints[index].unavailable = false }
+    let found = ranked_rows(mut s)
+    let rows = answers(s.query)
+    rows.append_move(window_matches(s.query))
     if s.query.len() >= 4 && ("flame settings".starts_with(s.query) || s.query == "flame preferences") {
-        s.rows.insert(0, ResultRow { kind: "Preferences", title: "Flame Settings", value: "preferences" }) ?? return
+        rows.push(Row { kind: .FlameSettings, title: "Flame Settings", value: "preferences" })
     }
-    let windows = window_matches(s.query)
-    if !windows.is_empty() {
-        let i = windows.len()
-        while i > 0 {
-            i -= 1
-            s.rows.insert(0, windows[i].clone()) ?? break
+    rows.append_move(found)
+    if google(s.query, rows.len(), s.waiting) { rows.push(Row { kind: .Google, title: "Search Google for “${s.raw}”", value: s.raw.clone() }) }
+    s.rows = rows
+}
+
+// The best of the catalog. A file that has gone since Flame read its folder leaves its place to the next one.
+priv fn ranked_rows(mut s: State) -> Vec<Row> needs { Mac } {
+    let limit: u64 = if s.query.is_empty() { ROWS } else { 32 }
+    let top = Vec.filled<u64>(limit, 0)
+    let gone: Vec<u64> = []
+    let rows: Vec<Row> = []
+    loop {
+        rows.clear()
+        let count = rank_catalog(s.catalog, s.index, s.query, s.typed, mut top, limit)
+        for i in 0..count {
+            if catalog_row(mut s, top[i]) is .Some(row) { rows.push(row) } else {
+                s.catalog.hints[top[i]].unavailable = true
+                gone.push(top[i])
+            }
         }
+        if count < limit || rows.len() >= std.num.min(ROWS, count) { break }
     }
-    let found = answers(s.query)
-    let next = found.len()
-    while next > 0 {
-        next -= 1
-        s.rows.insert(0, found[next].clone()) ?? break
+    for index in gone { s.catalog.hints[index].unavailable = false } // It may come back.
+    rows
+}
+
+// Fills `top` with places in the catalog, best first, and says how many there are. With nothing typed, those are your apps.
+priv fn rank_catalog(catalog: Catalog, x: Index, query: str, typed: str, mut top: Vec<u64>, limit: u64) -> u64 {
+    let preferred = x.choices.lookup(typed) ?? ""
+    if !query.is_empty() {
+        return rank_index(catalog.names, catalog.ends, catalog.uses, catalog.apps, query, catalog.paths, preferred, catalog.hints, mut top.items.slice_mut(0, limit))
     }
-    if google(s.query, s.rows.len(), s.waiting) {
-        s.rows.push(ResultRow { kind: "Google", title: "Search Google for “${s.raw}”", value: s.raw.clone() })
-    }
+    let n = catalog.installed
+    let weights = [home_weight(catalog.uses[i], x.uses.lookup(catalog.paths[i]) ?? 0) for i in 0..n]
+    rank(catalog.names, catalog.ends.view_of()[0..n], weights, n, query, catalog.paths, preferred, mut top.items.slice_mut(0, limit))
+}
+
+// The catalog has apps first, then pages of System Settings, then your search folders, then everything else.
+priv fn catalog_row(mut s: State, index: u64) -> Option<Row> needs { Mac } {
+    let path = s.catalog.paths[index].clone()
+    if index < s.catalog.installed { return .Some(Row { kind: .Application, title: s.index.apps[index].title.clone(), value: path }) }
+    if index < s.catalog.apps { return .Some(Row { kind: .Setting, title: s.catalog.panes[index - s.catalog.installed].clone(), value: path }) }
+    let title = std.path.file_name_in(.Posix, path) ?? path.clone()
+    if index < s.catalog.saved_end { return .Some(Row { kind: .Folder, title: title, value: path, saved: true }) }
+    .Some(Row { kind: kind_at(mut s, path) ?? return .None, title: title, value: path })
 }
 
 pub fn google(query: [u8], results: u64, pending: bool) -> bool {

@@ -150,5 +150,12 @@ pub fn on_find_caret(box: u64) needs { Mac } {
     let lent = Mac.open_pool()
     let (spot, _role) = find_caret(look.app)
     Mac.close_pool(lent)
-    deliver(FOUND, std.hot.box_new_shared(Found { spot: spot, visit: look.visit }))
+    deliver(.CaretFound(Found { spot: spot, visit: look.visit }))
+}
+
+test "a caret has to be the size of a line and near the window" {
+    let window = Rect { x: 100.0, y: 100.0, w: 500.0, h: 400.0 }
+    assert believable(Rect { x: 100.0, y: 120.0, w: 0.0, h: 16.0 }, .Some(window))
+    assert !believable(Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, .Some(window)) && !believable(Rect { x: 0.0, y: 1080.0, w: 0.0, h: 16.0 }, .Some(window))
+    assert along(Rect { x: 10.0, y: 0.0, w: 300.0, h: 30.0 }, 4).x == 40.0 && along(Rect { x: 10.0, y: 0.0, w: 300.0, h: 90.0 }, 4).x == 10.0
 }

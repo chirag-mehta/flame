@@ -42,12 +42,18 @@ priv fn edit_snippet(path: str, original: str, expected: Option<str>, key: str, 
     ""
 }
 
-priv fn save_editor(dir: str, original: Snippet, key: str, text: Option<str>) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
-    std.sys.Fs.make_dir_all(dir)?
-    let lock = std.sys.Fs.lock_path("$dir/snippets.lock")?
+// The editor and the command line can both be saving, so one waits for the other.
+priv fn lock_snippets(home: str) -> std.sys.Fs.Lock needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(support_folder(home))?
+    std.sys.Fs.lock_path("${support_folder(home)}/snippets.lock")?
+}
+
+// An empty answer means that it is saved. Otherwise it says why not.
+priv fn save_editor(home: str, original: Snippet, key: str, text: Option<str>) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let lock = lock_snippets(home)?
     defer std.sys.Fs.Lock.release(move lock)
     let expected: Option<str> = if original.key.is_empty() { .None } else { .Some(original.text.clone()) }
-    edit_snippet("$dir/snippets.json", original.key, expected, key, text)?
+    edit_snippet(snippets_file(home), original.key, expected, key, text)?
 }
 
 test "the editor never overwrites another trigger or a newer CLI edit" {
@@ -65,40 +71,32 @@ test "the editor never overwrites another trigger or a newer CLI edit" {
     }
 }
 
-priv fn cli(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
-    {
-        let .Some(home) = std.sys.Env.var("HOME") else { return 1 }
-        let dir = "$home/Library/Application Support/Flame"
-        let path = "$dir/snippets.json"
-        if args.len() < 2 || args[0] != "snippet" {
-            std.sys.Stdio.eprintln("flame snippet list | set :key TEXT | set-stdin :key | remove :key")
-            return 2
-        }
-        if args[1] == "list" {
-            for item in read_snippets(path)? {
-                std.sys.Stdio.write_out("${item.key}\n")?
-            }
-            return 0
-        }
-        let replacement: Option<str> = if args[1] == "set" && args.len() == 4 {
-            .Some(args[3].clone())
-        } else if args[1] == "set-stdin" && args.len() == 3 {
-            .Some(std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?)
-        } else if args[1] == "remove" && args.len() == 3 {
-            .None
-        } else {
+priv fn snippet_command(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let .Some(home) = std.sys.Env.var("HOME") else { return 1 }
+    if args.len() < 2 || args[0] != "snippet" {
+        std.sys.Stdio.eprintln("flame snippet list | set :key TEXT | set-stdin :key | remove :key")
+        return 2
+    }
+    if args[1] == "list" {
+        for item in read_snippets(snippets_file(home))? { std.sys.Stdio.write_out("${item.key}\n")? }
+        return 0
+    }
+    let replacement: Option<str> = match args[1] {
+        "set" if args.len() == 4 => .Some(args[3].clone())
+        "set-stdin" if args.len() == 3 => .Some(std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?)
+        "remove" if args.len() == 3 => .None
+        _ => {
             std.sys.Stdio.eprintln("flame snippet set :key TEXT | set-stdin :key | remove :key")
             return 2
         }
-        std.sys.Fs.make_dir_all(dir)?
-        let lock = std.sys.Fs.lock_path("$dir/snippets.lock")?
-        defer std.sys.Fs.Lock.release(move lock)
-        if !change(path, args[2], replacement)? {
-            std.sys.Stdio.eprintln("Use : followed by 1-47 letters, digits, _ or -. Avoid overlapping keys and empty text.")
-            return 2
-        }
-        0
     }
+    let lock = lock_snippets(home)?
+    defer std.sys.Fs.Lock.release(move lock)
+    if !change(snippets_file(home), args[2], replacement)? {
+        std.sys.Stdio.eprintln("Use : followed by 1-47 letters, digits, _ or -. Avoid overlapping keys and empty text.")
+        return 2
+    }
+    0
 }
 
 test "snippet edits round trip without touching the real disk" {

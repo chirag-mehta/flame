@@ -23,13 +23,13 @@ priv struct Accuracy {
     found: u64 = 0
 }
 
-priv fn record(mut scorecard: Accuracy, rows: Vec<ResultRow>, expected: str, root: str) -> u64 {
+priv fn record(mut scorecard: Accuracy, rows: Vec<Row>, expected: str, root: str) -> u64 {
     for i in 0..rows.len() {
         let row = rows[i]
         let matches = match row.kind {
-            "Application" => expected == "app:${row.title}"
-            "Setting" => expected == "setting:${row.title}"
-            "File" | "Folder" => row.value == "$root/$expected"
+            .Application => expected == "app:${row.title}"
+            .Setting => expected == "setting:${row.title}"
+            .File | .Folder => row.value == "$root/$expected"
             _ => false
         }
         if !matches { continue }
@@ -67,9 +67,8 @@ priv fn challenge(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
         }
     }
     if args.len() == 3 && args[2] == "--saved" {
-        let dir = "$home/Library/Application Support/Flame"
-        std.sys.Fs.make_dir_all(dir)?
-        std.sys.write_text("$dir/roots.txt", "$root\n")?
+        std.sys.Fs.make_dir_all(support_folder(home))?
+        std.sys.write_text(roots_file(home), "$root\n")?
     }
     let command = std.sys.command("/usr/bin/env")
     command.args = ["HOME=$home", args[0].clone(), "results"]

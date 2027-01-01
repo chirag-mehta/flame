@@ -1,21 +1,21 @@
 namespace flame
 
-// Opening and closing the launcher, and choosing a result.
+// Opening and closing the launcher, and moving through its list.
 
-priv fn show(mut s: State, mode: u64) needs { Mac, std.sys.Fs } {
+priv const ROWS: u64 = 8 // As many as fit.
+
+priv fn show(mut s: State, tab: Tab) needs { Mac, std.sys.Fs } {
     close_panel(mut s)
-    s.browser = Browser {}
+    leave_folders(mut s.browser)
     s.preview = false
-    if s.prefs.page == 72 && settings_open(s.prefs) { close_settings(mut s) }
+    if s.settings.page == .Spotlight && settings_open(s.settings) { close_settings(mut s) }
     let opened = !s.visible
     s.visible = true
-    s.mode = mode
-    s.trigger_search = false
+    s.tab = tab
+    s.borrowed_tab = false
     s.cursor = 0
-    if mode == 0 {
-        for i in 0..s.catalog.installed {
-            s.catalog.uses[i] = times_used(s.index, s.catalog.paths[i])
-        }
+    if tab == .Search {
+        for i in 0..s.catalog.installed { s.catalog.uses[i] = times_used(s.index, s.catalog.paths[i]) }
     }
     if opened { s.index.checked.clear() }
     open_face(mut s.front)
@@ -26,8 +26,8 @@ priv fn hide(mut s: State) needs { Mac } {
     close_panel(mut s)
     s.awaiting_enter = false
     s.visible = false
-    s.command = false
-    s.browser = Browser {}
+    s.hints = false
+    leave_folders(mut s.browser)
     s.rows.clear()
     close_clip(mut s.history)
     s.history.asked.clear()
@@ -35,57 +35,47 @@ priv fn hide(mut s: State) needs { Mac } {
     close_face(mut s.front)
 }
 
-priv fn choose(mut s: State) needs { Mac } {
-    if s.mode == 1 && s.rows.is_empty() && s.history.locked { unlock_history(mut s.history); return }
-    if s.mode == 0 && s.waiting && s.rows.is_empty() {
-        s.awaiting_enter = true
-        draw(mut s)
-        return
-    }
+// Escape closes one thing at a time.
+priv fn step_back(mut s: State) needs { Mac, std.sys.Fs } {
+    if s.preview { s.preview = false; draw(mut s) }
+    else if browsing(s) && !s.browser.trail.is_empty() { go_back(mut s) }
+    else { hide(mut s) }
+}
+
+priv fn move_cursor(mut s: State, down: bool) needs { Mac } {
     s.awaiting_enter = false
-    if s.cursor < s.rows.len() {
-        let row = s.rows[s.cursor].clone()
-        if row.kind == "Window" {
-            if !Mac.trusted() { deliver(38, 0); return }
-            let slot = row.slot
-            if arrange_window(mut s.windows, slot, true) { hide(mut s) }
-            else { s.failure = "This window can’t move or resize."; draw(mut s) }
-            return
-        }
-        if is_answer(row.kind) || row.kind == "Command" {
-            if carry_out(mut s, if row.kind == "Command" { "Command" } else { "Copy Only" }, row.value, 0) { hide(mut s) }
-            return
-        }
-        if row.kind == "Preferences" {
-            hide(mut s)
-            deliver(35, 0)
-            return
-        }
-        if carry_out(mut s, row.kind, row.value, row.clip) {
-            if row.kind == "Application" || row.kind == "File" || row.kind == "Setting" || row.kind == "Folder" {
-                for i in 0..s.catalog.paths.len() {
-                    if s.catalog.paths[i] == row.value { s.catalog.uses[i] = times_used(s.index, row.value); break }
-                }
-            }
-            hide(mut s)
-        } else {
-            s.failure = "Couldn’t open ${row.title}. Check its location or access."
-            draw(mut s)
-        }
-    }
+    s.failure = ""
+    let n = s.rows.len()
+    if n == 0 { return }
+    s.navigated = true
+    s.cursor = (s.cursor + (if down { 1 } else { n - 1 })) % n
+    s.offset = scroll(s.cursor, s.offset, n)
+    draw(mut s)
 }
 
 priv fn wheel(mut s: State, down: bool) needs { Mac } {
-    if !s.visible || s.rows.len() <= 8 { return }
-    let last = s.rows.len() - 8
-    let next = s.offset
-    if down && next < last { next += 1 }
-    if !down && next > 0 { next -= 1 }
+    if !s.visible || s.rows.len() <= ROWS { return }
+    let last = s.rows.len() - ROWS
+    let next = if down { std.num.min(s.offset + 1, last) } else { s.offset - std.num.min(s.offset, 1) }
     if next == s.offset { return }
     s.offset = next
-    s.cursor = std.num.clamp(s.cursor, next, next + 7)
+    s.cursor = std.num.clamp(s.cursor, next, next + ROWS - 1)
     s.navigated = true
     s.awaiting_enter = false
     s.failure = ""
     draw(mut s)
+}
+
+// The first row to show, so that the selected one is among them and the list moves as little as it can.
+priv fn scroll(cursor: u64, offset: u64, count: u64, visible: u64 = ROWS) -> u64 {
+    if count <= visible { return 0 }
+    if cursor < offset { return cursor }
+    if cursor >= offset + visible { return cursor + 1 - visible }
+    std.num.min(offset, count - visible)
+}
+
+test "scroll only when crossing a visible edge" {
+    assert scroll(8, 0, 12) == 1
+    assert scroll(7, 1, 12) == 1
+    assert scroll(0, 1, 12) == 0
 }

@@ -6,25 +6,23 @@ namespace flame
 // here or in System Settings, it stays off.
 priv const DECIDED: str = "loginDecided"
 
-// 0 is off, 1 is on and 2 is turned off in System Settings, which only you can undo.
-priv fn login_state() -> u64 needs { Mac } {
-    match Mac.status(Mac.login_item(Mac.login_items())) {
-        1 => 1
-        2 => 2
-        _ => 0
-    }
+@derive(Copy, Eq)
+priv enum Login { Off, On, Blocked } // Blocked is turned off in System Settings, which only you can undo.
+
+priv fn login_state() -> Login needs { Mac } {
+    match Mac.status(Mac.login_item(Mac.login_items())) { 1 => .On, 2 => .Blocked, _ => .Off }
 }
 
 priv fn login_line() -> str needs { Mac } {
-    match login_state() { 0 => "off", 1 => "opens when you log in", _ => "turned off in System Settings, Login Items" }
+    match login_state() { .Off => "off", .On => "opens when you log in", .Blocked => "turned off in System Settings, Login Items" }
 }
 
 priv fn open_at_login(on: bool) -> bool needs { Mac } {
     let item = Mac.login_item(Mac.login_items())
     let done = if on { Mac.sign_up(item, 0) } else { Mac.sign_off(item, 0) }
     let state = login_state()
-    if done || state == 2 || (on && state == 1) { Mac.set_flag(Mac.standard(Mac.defaults()), true, ns(DECIDED)) }
-    if on { state == 1 } else { state != 1 }
+    if done || state == .Blocked || (on && state == .On) { Mac.set_flag(Mac.standard(Mac.defaults()), true, ns(DECIDED)) }
+    on == (state == .On)
 }
 
 // A copy that runs from a build folder must not sign itself up.

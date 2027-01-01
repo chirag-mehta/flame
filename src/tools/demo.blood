@@ -6,7 +6,7 @@ priv const DEMO_HOME: str = "/Users/sam"
 
 priv fn fill_demo(mut s: State) needs { Mac, std.sys.Fs } {
     s.home = DEMO_HOME
-    s.shortcuts.keys = [1, 1]
+    for i in 0..OPENERS.len() { s.shortcuts.slots[i].key = 1 }
     s.shortcuts.used = true
     demo_apps(mut s.index)
     demo_files(mut s.index)
@@ -36,16 +36,16 @@ priv fn demo_apps(mut x: Index) {
 
 priv fn demo_files(mut x: Index) {
     let folders: Vec<str> = ["Projects/Orchid", "Projects/Orchid/design", "Projects/Lighthouse", "Projects/Lighthouse/design", "Trips/California", "Trips/Kyoto"]
-    for path in folders { x.folders.push(demo_place(mut x.kinds, path, 2)) }
+    for path in folders { x.folders.push(demo_place(mut x.kinds, path, .Folder)) }
     let files: Vec<str> = [
         "Projects/Orchid/launch-plan.md", "Projects/Orchid/call-notes.md", "Projects/Orchid/design/logo.png", "Projects/Orchid/design/poster.pdf"
         "Projects/Orchid/index.html", "Projects/Lighthouse/index.html", "Projects/Lighthouse/budget.csv", "Projects/Lighthouse/launch-video.mov"
         "Trips/California/packing.txt", "Trips/Kyoto/tickets.pdf", "Trips/Kyoto/temples.pdf"
     ]
-    for path in files { x.files.push(demo_place(mut x.kinds, path, 1)) }
+    for path in files { x.files.push(demo_place(mut x.kinds, path, .File)) }
 }
 
-priv fn demo_place(mut kinds: Map<str, u64>, path: str, kind: u64) -> Place {
+priv fn demo_place(mut kinds: Map<str, Kind>, path: str, kind: Kind) -> Place {
     let whole = "$DEMO_HOME/$path"
     kinds.insert(whole.clone(), kind)
     Place { path: whole, name: (std.path.file_name_in(.Posix, path) ?? "").lower() }

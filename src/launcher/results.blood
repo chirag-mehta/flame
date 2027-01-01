@@ -4,34 +4,21 @@ namespace flame
 
 // Nobody types more than this, and searching for it would take a while. It must not look like an empty search either, or
 // Return would open the first app.
-priv const most_typed: u64 = 8000
+priv const MOST_TYPED: u64 = 8000
 
+// Lists everything again. With `preserve`, what you had selected stays selected.
 priv fn update(mut s: State, preserve: bool) needs { Mac, std.sys.Fs } {
-    let old = if preserve && (s.navigated || s.mode != 0) && s.cursor < s.rows.len() { identity(s.rows[s.cursor]) } else { "" }
+    let old = if preserve && (s.navigated || s.tab != .Search) && s.cursor < s.rows.len() { identity(s.rows[s.cursor]) } else { "" }
     s.rows.clear()
-    s.cursor = 0
-    if s.too_long {
-        s.waiting = false
-    } else if s.mode == 0 {
-        search(mut s)
-    } else if s.mode == 1 {
-        for clip in s.clips {
-            if s.query.is_empty() || clip.title.lower().contains(s.query) {
-                s.rows.push(ResultRow { kind: "Clipboard", title: clip.title.clone(), value: "${clip.id}", clip: clip.id })
-            }
-        }
-    } else if s.mode == 3 {
-        s.rows = emoji_rows(s.index, s.query)
-    } else {
-        for item in s.snippets {
-            if s.query.is_empty() || item.key.lower().contains(s.query) || item.text.lower().contains(s.query) {
-                s.rows.push(ResultRow { kind: "Snippet", title: item.key.clone(), value: item.text.clone() })
-            }
-        }
-        if s.query.starts_with(":") && s.query.len() > 1 {
-            for row in emoji_rows(s.index, s.query) { s.rows.push(row.clone()) }
+    if s.too_long { s.waiting = false } else {
+        match s.tab {
+            .Search => search(mut s)
+            .Clipboard => s.rows = clip_rows(s.clips, s.query)
+            .Snippets => s.rows = snippet_rows(s.index, s.snippets, s.query)
+            .Emoji => s.rows = emoji_rows(s.index, s.query)
         }
     }
+    s.cursor = 0
     if !old.is_empty() {
         for i in 0..s.rows.len() {
             if identity(s.rows[i]) == old { s.cursor = i; break }
@@ -41,9 +28,14 @@ priv fn update(mut s: State, preserve: bool) needs { Mac, std.sys.Fs } {
     draw(mut s)
 }
 
-priv fn merge_files(mut s: State) needs { Mac } {
-    add_found(mut s.catalog, s.index, s.lookup.files)
-    s.waiting = s.lookup.waiting
+priv fn clip_rows(clips: Vec<Clip>, query: str) -> Vec<Row> {
+    [Row { kind: .Clipboard, title: clip.title.clone(), value: "${clip.id}", clip: clip.id } for clip in clips if clip.title.lower().contains(query)]
+}
+
+priv fn snippet_rows(x: Index, snippets: Vec<Snippet>, query: str) -> Vec<Row> needs { Mac } {
+    let rows = [Row { kind: .Snippet, title: item.key.clone(), value: item.text.clone() } for item in snippets if item.key.lower().contains(query) || item.text.lower().contains(query)]
+    if query.starts_with(":") && query.len() > 1 { rows.append_move(emoji_rows(x, query)) }
+    rows
 }
 
 priv fn edit(mut s: State, typed: bool = true) needs { Mac, std.sys.Fs } {
@@ -57,24 +49,44 @@ priv fn edit(mut s: State, typed: bool = true) needs { Mac, std.sys.Fs } {
     s.raw = said(words)
     s.typed = if words is .Some(text) { said(.Some(fold(text))) } else { "" }
     s.query = s.typed.clone()
-    if typed { follow_trigger(mut s) } // Tab keeps the text, and a colon in it must not undo the switch.
+    if typed { follow_colon(mut s) } // Tab keeps the text, and a colon in it must not undo the switch.
     if s.query == "wi-fi" { s.query = "wifi" }
-    let place = if s.mode == 0 { location(s.raw, s.home) } else { Location {} }
-    if !place.dir.is_empty() {
+    let place = if s.tab == .Search { location(s.raw, s.home) } else { Location {} }
+    if place.dir.is_empty() {
+        leave_folders(mut s.browser)
+        s.waiting = start_search(mut s.lookup, if s.tab == .Search && !s.raw.starts_with(">") { std.text.join(search_terms(s.raw), " ") } else { "" })
+    } else {
         if place.dir != s.browser.location.dir {
-            s.browser.entries.clear()
-            s.browser.error = ""
             stop_search(mut s.lookup) // Only this folder now, not the whole Mac.
-            s.turn += 1
-            hand_off(std.hot.box_new_shared(Folder { path: place.dir.clone(), turn: s.turn }), Mac.folder_reader())
+            ask_folder(mut s.browser, place.dir)
             s.waiting = true
         }
         s.query = location(s.query, s.home).filter
         s.browser.location = place
-    } else {
-        s.browser = Browser {}
-        s.waiting = start_search(mut s.lookup, if s.mode == 0 && !s.raw.starts_with(">") { std.text.join(search_terms(s.raw), " ") } else { "" })
     }
-
     update(mut s, false)
+}
+
+// A colon in the search opens Snippets, until you delete it.
+priv fn follow_colon(mut s: State) {
+    let colon = s.raw.starts_with(":")
+    if s.tab == .Search && colon {
+        s.borrowed_tab = true
+        s.tab = .Snippets
+    } else if s.borrowed_tab && !colon {
+        s.borrowed_tab = false
+        s.tab = .Search
+    }
+}
+
+test "a colon opens snippets locally until removed" {
+    let s = State { raw: ":link" }
+    follow_colon(mut s)
+    assert s.tab == .Snippets && !can_google(s)
+    s.raw = ""
+    follow_colon(mut s)
+    assert s.tab == .Search
+    s.tab = .Snippets
+    follow_colon(mut s)
+    assert s.tab == .Snippets
 }

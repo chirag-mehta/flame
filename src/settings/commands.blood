@@ -1,0 +1,127 @@
+namespace flame
+
+// What the buttons in the Settings window do.
+
+// Flame's own windows take turns: one makes room for the other. True if the launcher was showing.
+priv fn leave_launcher(mut s: State) -> bool needs { Mac } {
+    let showing = s.visible
+    if showing { hide(mut s) }
+    showing
+}
+
+priv fn open_settings(mut s: State) needs { Mac } {
+    let _left = leave_launcher(mut s)
+    if !settings_open(s.settings) { draw_settings(mut s) }
+    front_settings(s.settings)
+}
+
+priv fn open_page(mut s: State, page: Page) needs { Mac } {
+    let left = leave_launcher(mut s)
+    if s.settings.editing {
+        front_settings(s.settings)
+        if left || !can_discard(s.settings) { return }
+    }
+    stop_editing(mut s.settings)
+    s.settings.page = page
+    draw_settings(mut s)
+    front_settings(s.settings)
+}
+
+// Only if it shows something that can change by itself.
+priv fn refresh_settings(mut s: State) needs { Mac } {
+    if settings_open(s.settings) && !s.settings.editing { draw_settings(mut s) }
+}
+
+priv fn settings_focused(mut s: State) needs { Mac } {
+    if s.settings.reread { s.settings.reread = false; reread(mut s) }
+    regain_shortcuts(mut s)
+    if s.settings.page == .General || s.settings.page == .Access { refresh_settings(mut s) }
+}
+
+priv fn toggle_login(mut s: State) needs { Mac } {
+    let on = login_state() != .On
+    if !open_at_login(on) && on { Mac.show_login_items(Mac.login_items()) }
+    draw_settings(mut s)
+}
+
+priv const NO_SNIPPET: Snippet = Snippet { key: "", text: "" }
+
+priv fn find_snippet(snippets: Vec<Snippet>, key: str) -> Option<Snippet> {
+    for item in snippets { if item.key == key { return .Some(item.clone()) } }
+    .None
+}
+
+priv fn stop_editing(mut w: SettingsWindow) {
+    w.editing = false
+    w.original = NO_SNIPPET
+}
+
+priv fn open_editor(mut s: State, original: Snippet) needs { Mac } {
+    let _left = leave_launcher(mut s)
+    if !s.settings.editing { // What you are writing stays.
+        s.settings.page = .Snippets
+        s.settings.editing = true
+        s.settings.original = original.clone()
+        draw_settings(mut s)
+    }
+    front_settings(s.settings)
+}
+
+priv fn new_snippet(mut s: State) needs { Mac } { open_editor(mut s, NO_SNIPPET) }
+
+priv fn edit_picked(mut s: State) needs { Mac } { open_editor(mut s, find_snippet(s.snippets, s.settings.picked) ?? return) }
+
+// From the list, from the editor, or from the launcher.
+priv fn delete_picked(mut s: State) needs { Mac, std.sys.Fs } {
+    let left = leave_launcher(mut s)
+    if left && s.settings.editing { front_settings(s.settings); return }
+    let doomed = if s.settings.editing { s.settings.original.clone() } else { find_snippet(s.snippets, s.settings.picked) ?? return }
+    if left { open_page(mut s, .Snippets) }
+    if confirm(s.settings, "Delete ${doomed.key}?", "Typing it will no longer insert anything.", "Delete") { save_snippet(mut s, doomed, doomed.key, .None) }
+}
+
+priv fn save_draft(mut s: State) needs { Mac, std.sys.Fs } {
+    if !s.settings.editing { return }
+    let key = said(.Some(Mac.words_in(s.settings.trigger ?? return)))
+    let text = said(.Some(Mac.text_in(s.settings.text ?? return)))
+    save_snippet(mut s, s.settings.original.clone(), key, .Some(text))
+}
+
+priv fn cancel_draft(mut s: State) needs { Mac } {
+    if !can_discard(s.settings) { return }
+    stop_editing(mut s.settings)
+    draw_settings(mut s)
+}
+
+// Without a text, it deletes the snippet.
+priv fn save_snippet(mut s: State, original: Snippet, key: str, text: Option<str>) needs { Mac, std.sys.Fs } {
+    let problem = save_editor(s.home, original, key, text) ?? "Couldn’t save. Check the snippets file and try again."
+    if !problem.is_empty() { tell(s.settings, problem, true); return }
+    s.snippets = read_snippets(snippets_file(s.home)) ?? []
+    watch_keys(s.room, s.snippets)
+    stop_editing(mut s.settings)
+    draw_settings(mut s)
+}
+
+priv fn open_address(address: str) -> bool needs { Mac } {
+    if Mac.web_link(Mac.links(), ns(address)) is .Some(link) { Mac.open_link(shared_workspace(), link) } else { false }
+}
+
+priv fn open_keyboard_settings(w: SettingsWindow) needs { Mac } {
+    if !open_address("x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Spotlight") { tell(w, "Open Keyboard → Keyboard Shortcuts → Spotlight.", true) }
+}
+
+priv fn privacy_pane(name: str) needs { Mac } {
+    let _opened = open_address("x-apple.systempreferences:com.apple.preference.security?$name") || open_address("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension")
+}
+
+priv fn ask_for_access() needs { Mac } {
+    if !Mac.trusted() { let _ = Mac.ask_for_trust(pairs([(constant(c"kAXTrustedCheckOptionPrompt"), Mac.a_flag(Mac.numbers(), true))])) }
+    privacy_pane("Privacy_Accessibility")
+}
+
+test "a snippet that is gone can be neither edited nor deleted" {
+    let saved: Vec<Snippet> = [Snippet { key: ":one", text: "First" }]
+    assert (find_snippet(saved, ":one") ?? NO_SNIPPET).text == "First"
+    assert find_snippet(saved, ":two") is .None
+}

@@ -88,3 +88,9 @@ priv fn index_chunk(mut catalog: Catalog, x: Index) -> bool needs { Mac } {
 priv fn add_found(mut catalog: Catalog, x: Index, files: Vec<str>) needs { Mac } {
     for place in placed_at(files) { index_name(mut catalog, x, place.path, place.name) }
 }
+
+priv fn count_use(mut catalog: Catalog, x: Index, path: str) {
+    for i in 0..catalog.paths.len() {
+        if catalog.paths[i] == path { catalog.uses[i] = times_used(x, path); return }
+    }
+}

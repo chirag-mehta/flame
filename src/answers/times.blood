@@ -42,7 +42,7 @@ priv fn placed(time: str, zone: Zone) -> str {
     if zone.id.is_empty() { "$time here" } else if zone.code { "$time ${zone.name}" } else { "$time in ${zone.name}" }
 }
 
-priv fn elsewhere(query: str) -> Option<ResultRow> needs { Mac, std.sys.Fs } {
+priv fn elsewhere(query: str) -> Option<Row> needs { Mac, std.sys.Fs } {
     if query.len() > 60 { return .None }
     for lead in ["time in ", "now in ", "current time in ", "what time is it in "] {
         if query.starts_with(lead) { return time_now(zone(query[lead.len()..].trim()) ?? return .None) }
@@ -73,17 +73,17 @@ priv fn elsewhere(query: str) -> Option<ResultRow> needs { Mac, std.sys.Fs } {
     // The city says which PST or IST was meant.
     let steps = from.id.split("/")
     let origin = Zone { id: from.id.clone(), name: steps[steps.len() - 1].replace("_", " ") }
-    .Some(ResultRow { kind: "Time", title: "$title$day", value: if to.id.is_empty() { clock_there } else { title.clone() }, note: placed(told(at.minutes, at.half), origin) })
+    .Some(Row { kind: .Time, title: "$title$day", value: if to.id.is_empty() { clock_there } else { title.clone() }, note: placed(told(at.minutes, at.half), origin) })
 }
 
-priv fn time_now(there: Zone) -> Option<ResultRow> needs { Mac, std.sys.Fs } {
+priv fn time_now(there: Zone) -> Option<Row> needs { Mac, std.sys.Fs } {
     let now = Mac.now(0)
     let away = shift_at(zone_file(there.id), now) ?? return .None
     let home = shift_at(zone_file(""), now) ?? return .None
     let text = placed(told(((now / 60 + away) % 1440).to_u64(), !clock24()), there)
     let ahead = (now / 60 + away) / 1440 - (now / 60 + home) / 1440
     let day = if ahead > 0 { ", tomorrow" } else if ahead < 0 { ", yesterday" } else { "" }
-    .Some(ResultRow { kind: "Time", title: "$text$day", value: text.clone(), note: apart(away, home) })
+    .Some(Row { kind: .Time, title: "$text$day", value: text.clone(), note: apart(away, home) })
 }
 
 priv fn apart(away: i64, home: i64) -> str {

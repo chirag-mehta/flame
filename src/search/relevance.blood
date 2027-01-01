@@ -76,12 +76,3 @@ test "prefix beats word, substring and initials" {
     assert relevance("system preferences", "sp") > 0
     assert relevance("aaab", "aab") == 340
 }
-
-test "invisible characters and typographic punctuation do not block a trigger" {
-    for before in ["\u{200B}", "\u{FEFF}", "\u{FFFC}", "\u{A0}", "\u{3000}", "“", "—", "Hi\u{A0}", "line\n"] {
-        assert matches("$before:hi", ":hi")
-    }
-    for before in ["é", "ß", "日", "か", "👋", "x"] {
-        assert !matches("$before:hi", ":hi")
-    }
-}

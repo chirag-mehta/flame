@@ -2,17 +2,16 @@ namespace flame
 
 // Everything Flame can find without asking macOS each time. Other threads read it, and the main loop takes in what they bring.
 
-priv const APPS_READ: u64 = 165
-priv const FILES_READ: u64 = 166
-priv const FOLDERS_READ: u64 = 167
-priv const SEARCH_DUE: u64 = 168
-priv const SEARCH_DONE: u64 = 169
-priv const SWITCHED: u64 = 170
-priv const READ_AGAIN: u64 = 171
-priv const MATCHES_FOUND: u64 = 11
-priv const FILES_CHANGED: u64 = 19
-priv const INDEX_CHANGED: u64 = 20
-priv const MORE_FILES: u64 = 21
+// What the other threads found.
+priv enum IndexNews {
+    Apps(AppsFound)
+    Files(FilesFound)
+    Folders(FoldersFound)
+    SearchDue(u64) // You stopped typing for a moment. The number says which search is meant.
+    Matches(SearchFound)
+    Switched(str) // To this app, in any way.
+}
+
 priv struct App { path: str, title: str, name: str }
 
 // The name is only the last part, as search compares it.
@@ -26,8 +25,8 @@ priv struct Index {
     folders: Vec<Place> = []
     chosen: Set<str> = Set.new() // Those that are in a folder you chose.
     files: Vec<Place> = []
-    kinds: Map<str, u64> = Map.new()
-    checked: Map<str, u64> = Map.new()
+    kinds: Map<str, Kind> = Map.new() // File or Folder, where looking would make macOS ask you.
+    checked: Map<str, Kind> = Map.new() // The same, for everything Flame looked at in the last second.
     checked_at: u64 = 0
     turn: u64 = 0
     scanning: bool = false
@@ -36,7 +35,8 @@ priv struct Index {
     notice: str = ""
     missing: str = ""
     early: Vec<str> = [] // The apps you switched to before Flame knew which ones there are.
-    read_once: u64 = 0 // 1 once the apps have been read, and 2 more once the files have.
+    apps_read: bool = false // Once, at least.
+    files_read: bool = false
 }
 
 // macOS asks you before an app may read these, so Flame leaves them alone until it has to.
@@ -94,20 +94,22 @@ priv fn read_all(mut x: Index, home: str) needs { Mac } {
     Mac.start_work(Mac.queue(17, 0), std.hot.box_new_shared(FileJob { turn: x.turn, home: home.clone(), known: x.uses.keys() }), Mac.file_reader())
 }
 
-// 0 if it is gone, 2 for a folder and 1 for anything else. It asks macOS about the same path once a second at most.
-priv fn kind_at(mut s: State, path: str) -> u64 needs { Mac } {
-    if s.lookup.kinds.lookup(path) is .Some(kind) { return kind }
-    if s.index.kinds.lookup(path) is .Some(kind) { return kind }
+priv fn reread(mut s: State) needs { Mac } { read_all(mut s.index, s.home) }
+
+// File or Folder, or nothing if it is gone. It asks macOS about the same path once a second at most.
+priv fn kind_at(mut s: State, path: str) -> Option<Kind> needs { Mac } {
+    if s.lookup.kinds.lookup(path) is .Some(kind) { return .Some(kind) }
+    if s.index.kinds.lookup(path) is .Some(kind) { return .Some(kind) }
     let now = std.perf.now_ns()
-    if now > s.index.checked_at + 1000000000 { s.index.checked.clear(); s.index.checked_at = now }
-    if s.index.checked.lookup(path) is .Some(kind) { return kind }
+    if now > s.index.checked_at + SECOND { s.index.checked.clear(); s.index.checked_at = now }
+    if s.index.checked.lookup(path) is .Some(kind) { return .Some(kind) }
     let folder = false
     let place = ns(path)
-    if !Mac.is_there(Mac.files(Mac.file_managers()), place, mut folder) { return 0 }
+    if !Mac.is_there(Mac.files(Mac.file_managers()), place, mut folder) { return .None }
     let named = (std.path.file_name_in(.Posix, path) ?? "").contains(".")
-    let kind: u64 = if folder && !(named && Mac.is_package(shared_workspace(), place)) { 2 } else { 1 }
+    let kind: Kind = if folder && !(named && Mac.is_package(shared_workspace(), place)) { .Folder } else { .File }
     s.index.checked.insert(path.clone(), kind)
-    kind
+    .Some(kind)
 }
 
 priv fn trouble(text: str) needs { Mac } {
@@ -116,44 +118,69 @@ priv fn trouble(text: str) needs { Mac } {
     let _answer = Mac.run_alert(alert)
 }
 
-// What the other threads found goes into the state. What is left for the main loop is to show it, if that changes anything.
-priv fn index_event(mut s: State, event: u64) -> Option<u64> needs { Mac } {
-    match event {
-        APPS_READ => {
-            let found = std.hot.box_into_inner<AppsFound>(s.value)
-            if found.turn != s.index.turn { return .None }
+@derive(Copy, Eq)
+priv enum Change { Nothing, Apps, Files, Matches }
+
+// Puts what the other threads found into the state, and says what changed.
+priv fn take_news(mut s: State, move news: IndexNews) -> Change needs { Mac } {
+    match move news {
+        .Apps(found) => {
+            if found.turn != s.index.turn { return .Nothing } // Flame has started reading them again since.
             s.index.apps = found.apps
             s.index.history = found.history
-            s.index.read_once |= 1
+            s.index.apps_read = true
             for path in std.mem.take(mut s.index.early) { count_switch(mut s.index, path) }
-            .Some(INDEX_CHANGED)
+            .Apps
         }
-        FILES_READ => {
-            let found = std.hot.box_into_inner<FilesFound>(s.value)
-            if found.turn != s.index.turn { return .None }
+        .Files(found) => {
+            if found.turn != s.index.turn { return .Nothing }
             s.index.files = found.files
             s.index.kinds = found.kinds
-            s.index.read_once |= 2
-            .Some(FILES_CHANGED)
+            s.index.files_read = true
+            .Files
         }
-        FOLDERS_READ => { take_folders(mut s, std.hot.box_into_inner<FoldersFound>(s.value)); mark_chosen(mut s.catalog, s.index.chosen); .Some(FILES_CHANGED) }
-        SEARCH_DUE => { if s.lookup.waiting && s.value == s.lookup.turn { look_now(mut s.lookup) }; .None }
-        SEARCH_DONE => if take_search(mut s.lookup, std.hot.box_into_inner<SearchFound>(s.value)) { .Some(MATCHES_FOUND) } else { .None }
-        SWITCHED => { count_switch(mut s.index, std.hot.box_into_inner<str>(s.value)); .None }
-        READ_AGAIN => { read_all(mut s.index, s.home); .None }
-        _ => .Some(event)
+        .Folders(found) => {
+            take_folders(mut s.index, found, s.home)
+            mark_chosen(mut s.catalog, s.index.chosen)
+            .Files
+        }
+        .SearchDue(turn) => { if s.lookup.waiting && turn == s.lookup.turn { look_now(mut s.lookup) }; .Nothing }
+        .Matches(found) => if take_search(mut s.lookup, found) { .Matches } else { .Nothing }
+        .Switched(path) => { count_switch(mut s.index, path); .Nothing }
     }
+}
+
+priv fn show_change(mut s: State, change: Change) needs { Mac, std.sys.Fs } {
+    match change {
+        .Nothing => {}
+        .Apps => { s.catalog = load_index(s.index, s.home); index_more(mut s, true) }
+        .Files => { s.catalog.warm_offset = 0; index_more(mut s, false) }
+        .Matches => {
+            if !s.visible || s.tab != .Search || browsing(s) { return }
+            add_found(mut s.catalog, s.index, s.lookup.files)
+            s.waiting = s.lookup.waiting
+            update(mut s, true)
+            open_awaited(mut s)
+        }
+    }
+}
+
+// Gets a few hundred more files ready, and comes back for the rest. The list only changes at the end, or if it has nothing
+// yet and there are apps to show.
+priv fn index_more(mut s: State, new_apps: bool) needs { Mac, std.sys.Fs } {
+    let pending = index_chunk(mut s.catalog, s.index)
+    if pending { deliver_later(0, .MoreFiles) } else { add_found(mut s.catalog, s.index, s.lookup.files) } // Or what you are looking at would go.
+    if s.visible && s.tab == .Search && !browsing(s) && (!pending || (new_apps && s.rows.is_empty())) { update(mut s, true) }
 }
 
 // Waits until there is something to search, for the commands that print or measure. False if it takes too long.
 priv fn index_ready(mut s: State) -> bool needs { Mac, std.sys.Fs } {
     s.index.whole = true
-    read_all(mut s.index, s.home)
+    reread(mut s)
     let since = std.perf.now_ns()
-    while s.index.read_once != 3 || (s.index.scanning && std.perf.now_ns() - since < 5 * SECOND) {
+    while !s.index.apps_read || !s.index.files_read || (s.index.scanning && std.perf.now_ns() - since < 5 * SECOND) {
         if std.perf.now_ns() - since > 30 * SECOND { return false }
-        let event = next_event(mut s, 0.05) ?? continue
-        let _shown = index_event(mut s, event)
+        if next_event(mut s, 0.05) is .Some(.Index(news)) { let _change = take_news(mut s, news) }
     }
     s.catalog = load_index(s.index, s.home)
     while index_chunk(mut s.catalog, s.index) { fresh_pool(mut s) }

@@ -5,12 +5,11 @@ namespace flame
 priv struct ActionPanel {
     open: bool = false
     target: str = "" // The result it was opened for. Search can still move the list underneath.
-    all: Vec<Action> = []
-    shown: Vec<Action> = []
+    all: Vec<ActionItem> = []
+    shown: Vec<ActionItem> = []
     cursor: u64 = 0
     process: u64 = 0 // The running app it was opened for. If that has quit, a new copy must not be the one to go.
     filtering: bool = false
-    pressed: str = "" // The last keys that weren’t for typing.
 }
 
 // Only real movement counts, so a panel that opens under the pointer keeps its first row.
@@ -19,8 +18,7 @@ pub fn on_actions_pointer(me: Thing, name: u64, event: Thing) needs { Mac } {
     let content = Mac.content(Mac.window_of(event) ?? return) ?? return
     let under = Mac.view_at(content, Mac.point_in_window(event)) ?? return
     if !Mac.is_a(under, Mac.buttons()) { return }
-    let tag = Mac.tag(under)
-    if tag >= 120 && tag < 140 { deliver(tag.to_u64() + 20, 0) }
+    if command_for(Mac.tag(under)) is .Some(.ActionRow(row)) { deliver(.PointerOnAction(row)) }
 }
 
 priv fn drawer_class() -> Thing needs { Mac } {
@@ -51,7 +49,7 @@ priv fn make_drawer(window: Thing) -> Drawer needs { Mac } {
     Mac.set_stretch(card, 2 | 16) // Both ways.
     Mac.add_view(view, card)
     let surface = popup(card, Rect { h: 508.0, ..whole }, rgb(47.0, 39.0, 36.0), rgb(33.0, 27.0, 25.0))
-    let filter = bare_field(117)
+    let filter = bare_field(FILTER_FIELD)
     let letters = font(14.0, REGULAR)
     Mac.set_font(filter, letters)
     Mac.set_prompt_text(filter, prompt_text("Filter actions…", letters, ash()))
@@ -90,22 +88,19 @@ priv fn draw_panel(mut f: Front, p: ActionPanel) needs { Mac } {
         let item = p.shown[i]
         if i > 0 && item.group != p.shown[i - 1].group { y += 10 }
         let chosen = i == p.cursor
-        let tone = if chosen { "title hot" } else if item.harsh { "title alert" } else { "title" }
+        let keys = item.action.keys()
+        let tone = if chosen { "title hot" } else if item.action.is_harsh() { "title alert" } else { "title" }
         if chosen { on.shape("pick", 6, y, 288, 34) }
-        on.symbol(item.symbol, 14, y + 3, 28, 28, 14, tone)
+        on.symbol(item.action.symbol(), 14, y + 3, 28, 28, 14, tone)
         on.label(item.name, 50, y + 7, 150, 14, tone)
-        let caps = item.keys.split(" ")
-        let x: u64 = 286
-        let k = caps.len()
-        while k > 0 {
-            k -= 1
-            // Return always runs the chosen row, so only that one may say so.
-            if caps[k].is_empty() || (item.keys == "↵" && !chosen) { continue }
-            // These belong to the filter once it has text in it.
-            if p.filtering && (item.keys == "→" || item.keys.ends_with("⌫")) { continue }
-            x -= on.hint(0, "", caps[k], x, y + 6, if chosen { "hot" } else { "" }) + 4
+        // Return always runs the chosen row, so only that one may say so. → and ⌫ belong to the filter once it has text in it.
+        let works = if keys == "↵" { chosen } else { !p.filtering || (keys != "→" && !keys.ends_with("⌫")) }
+        if works && !keys.is_empty() {
+            let caps = keys.split(" ")
+            let x: u64 = 286
+            for back in 0..caps.len() { x -= on.cap(caps[caps.len() - 1 - back], x, y + 6, if chosen { "hot" } else { "" }) + 4 }
         }
-        on.button(120 + i, item.name, 6, y, 288, 34, chosen)
+        on.button(.ActionRow(i), item.name, item.name, area(6, y, 288, 34), chosen)
         y += 34
     }
     if p.shown.is_empty() {

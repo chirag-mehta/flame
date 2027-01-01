@@ -1,136 +1,133 @@
 namespace flame
 
-// What is on each page of the Settings window.
+// What is on each page of the Settings window. Everything is measured from the top left.
 
-priv fn tab(mut p: Preferences, event: u64, name: str, x: u64, width: u64) needs { Mac } {
-    widget(mut p, if event == p.page { "tab selected" } else { "tab" }, event, name, x, 40, width, 36)
-}
-
-priv fn spotlight_setup(mut p: Preferences, k: Shortcuts) needs { Mac } {
-    widget(mut p, "mark", 0, "", 191, 30, 58, 58)
-    if k.spotlight {
-        widget(mut p, "hero", 0, "Spotlight is using ⌘Space", 16, 104, 408, 30)
-        widget(mut p, "hint", 0, "Turn off “Show Spotlight search” to switch to Flame.", 16, 141, 408, 20)
-        widget(mut p, "primary", 43, "Open Keyboard Settings", 110, 182, 220, 40)
-        let alternate = if k.keys[0] != 0 { "Use ${shortcut_name(k.now[0])} for now" } else { "Open Flame" }
-        widget(mut p, "quiet", 73, alternate, 98, 229, 244, 30)
-    } else if k.waiting[0] || k.keys[0] == 0 {
-        widget(mut p, "hero", 0, "⌘Space is still in use", 16, 112, 408, 32)
-        widget(mut p, "primary", 36, "Choose a shortcut", 110, 183, 220, 40)
-    } else {
-        widget(mut p, "hero", 0, "Press ⌘Space", 16, 110, 408, 32)
-        widget(mut p, "hint", 0, "Flame is ready.", 16, 148, 408, 20)
-        widget(mut p, "quiet", 73, "Open Flame", 110, 190, 220, 36)
-    }
-    show_settings(p)
-}
-
-priv fn preference_page(mut s: State) needs { Mac } {
-    let height: u64 = match s.prefs.page { 72 => 290, 36 => if s.shortcuts.spotlight { 458 } else { 368 }, 38 => 376, _ => 500 }
-    settings_window(mut s.prefs, height)
-    if s.prefs.page == 72 { spotlight_setup(mut s.prefs, s.shortcuts); return }
-    widget(mut s.prefs, "mark", 0, "", 30, 42, 32, 32)
-    if s.prefs.editing { editor_page(mut s.prefs) }
+priv fn draw_settings(mut s: State) needs { Mac } {
+    let page = s.settings.page
+    settings_window(mut s.settings, match page { .Spotlight => 290, .General => if s.shortcuts.spotlight { 458 } else { 368 }, .Access => 376, .Snippets => 500 })
+    if page == .Spotlight { spotlight_page(s.settings, s.shortcuts) }
     else {
-        tab(mut s.prefs, 36, "General", 74, 100)
-        tab(mut s.prefs, 37, "Snippets", 184, 106)
-        tab(mut s.prefs, 38, "Access", 300, 90)
-        match s.prefs.page {
-            36 => general_page(mut s.prefs, s.shortcuts)
-            38 => access_page(mut s.prefs)
-            _ => snippets_page(mut s.prefs, s.snippets)
+        page_icon(s.settings, mark(), .None, area(30, 42, 32, 32))
+        if s.settings.editing { editor_page(mut s.settings) }
+        else {
+            page_tab(s.settings, .General, "General", area(74, 40, 100, 36))
+            page_tab(s.settings, .Snippets, "Snippets", area(184, 40, 106, 36))
+            page_tab(s.settings, .Access, "Access", area(300, 40, 90, 36))
+            match page {
+                .General => general_page(mut s.settings, s.shortcuts)
+                .Access => access_page(s.settings)
+                _ => snippets_page(mut s.settings, s.snippets)
+            }
         }
     }
-    show_settings(s.prefs)
+    show_settings(s.settings)
 }
 
-priv fn shortcut_row(mut p: Preferences, k: Shortcuts, slot: u64, title: str, y: u64) needs { Mac } {
-    let pending = k.waiting[slot] && k.keys[slot] != 0
-    widget(mut p, "title", 0, title, 32, y + (if pending { 14 } else { 28 }), 250, 22)
-    if pending { widget(mut p, "body", 0, "Temporary shortcut", 32, y + 39, 250, 20) }
-    if !pending { widget(mut p, if same_shortcut(k.now[slot], standard_shortcut(slot)) { "reset hidden" } else { "reset" }, 41 + slot, "Reset", 288, y + 22, 72, 32) }
-    shortcut_button(p, k, slot, Rect { x: 364.0, y: y.to_f64() + 15.0, w: 284.0, h: 48.0 })
-}
-
-// Off can be your choice in Flame or in System Settings. Only the second needs explaining, because Flame can't undo it.
-priv fn login_note(state: u64) -> str {
-    if state == 2 { "Turned off in System Settings" } else { "" }
-}
-
-test "only a login setting that Flame cannot change is explained" {
-    assert login_note(0).is_empty() && login_note(1).is_empty()
-    assert !login_note(2).is_empty()
-}
-
-priv fn login_row(mut p: Preferences, y: u64) needs { Mac } {
-    let state = login_state()
-    let note = login_note(state)
-    widget(mut p, "title", 0, "Open at login", 32, y + (if note.is_empty() { 28 } else { 14 }), 250, 22)
-    if !note.is_empty() { widget(mut p, "body", 0, note, 32, y + 39, 400, 20) }
-    widget(mut p, if state == 1 { "switch on" } else { "switch" }, 79, "Open at login", 548, y + 15, 100, 48)
-}
-
-priv fn general_page(mut p: Preferences, k: Shortcuts) needs { Mac } {
-    widget(mut p, "aside", 0, "Flame ${version()}", 448, 50, 200, 20)
-    let start: u64 = if k.spotlight { 180 } else { 90 }
+// The small window for the first start, while Spotlight still has ⌘Space.
+priv fn spotlight_page(w: SettingsWindow, k: Shortcuts) needs { Mac } {
+    page_icon(w, mark(), .None, area(191, 30, 58, 58))
+    let search = k.slots[SEARCH]
     if k.spotlight {
-        widget(mut p, "title", 0, "Spotlight is using ⌘Space", 32, 98, 408, 22)
-        widget(mut p, "body", 0, "Turn off “Show Spotlight search” to switch to Flame.", 32, 125, 408, 22)
-        widget(mut p, "primary", 43, "Spotlight Shortcuts…", 463, 106, 185, 36)
-        widget(mut p, "rule", 0, "", 32, 171, 616, 1)
+        page_headline(w, "Spotlight is using ⌘Space", 104)
+        let _how = page_text(w, .Centred, "Turn off “Show Spotlight search” to switch to Flame.", area(16, 141, 408, 20))
+        page_button(w, .Primary, .OpenKeyboardSettings, "Open Keyboard Settings", area(110, 182, 220, 40))
+        page_button(w, .Quiet, .Toggle(.Search), if search.key != 0 { "Use ${shortcut_name(search.now)} for now" } else { "Open Flame" }, area(98, 229, 244, 30))
+    } else if search.waiting || search.key == 0 {
+        page_headline(w, "⌘Space is still in use", 112)
+        page_button(w, .Primary, .OpenPage(.General), "Choose a shortcut", area(110, 183, 220, 40))
+    } else {
+        page_headline(w, "Press ⌘Space", 110)
+        let _ready = page_text(w, .Centred, "Flame is ready.", area(16, 148, 408, 20))
+        page_button(w, .Quiet, .Toggle(.Search), "Open Flame", area(110, 190, 220, 36))
     }
-    shortcut_row(mut p, k, 0, "Open Flame", start)
-    widget(mut p, "rule", 0, "", 32, start + 78, 616, 1)
-    shortcut_row(mut p, k, 1, "Clipboard history", start + 79)
-    widget(mut p, "rule", 0, "", 32, start + 157, 616, 1)
-    login_row(mut p, start + 158)
-    widget(mut p, "message", 0, shortcut_note(k), 32, start + 236, 616, 32)
 }
 
-priv fn access_page(mut p: Preferences) needs { Mac } {
+priv fn page_headline(w: SettingsWindow, text: str, y: u64) needs { Mac } {
+    if page_text(w, .Heading, text, area(16, y, 408, 32)) is .Some(label) { Mac.set_side(label, 1) }
+}
+
+priv fn general_page(mut w: SettingsWindow, k: Shortcuts) needs { Mac } {
+    let _version = page_text(w, .Aside, "Flame ${version()}", area(448, 50, 200, 20))
+    let y: u64 = 90
+    if k.spotlight {
+        let _title = page_text(w, .Title, "Spotlight is using ⌘Space", area(32, 98, 408, 22))
+        let _how = page_text(w, .Body, "Turn off “Show Spotlight search” to switch to Flame.", area(32, 125, 408, 22))
+        page_button(w, .Primary, .OpenKeyboardSettings, "Spotlight Shortcuts…", area(463, 106, 185, 36))
+        page_rule(w, 171)
+        y = 180
+    }
+    for i in 0..OPENERS.len() {
+        shortcut_row(w, i, k.slots[i], y)
+        page_rule(w, y + 78)
+        y += 79
+    }
+    login_row(w, y)
+    page_message(mut w, shortcut_note(k), area(32, y + 78, 616, 32))
+}
+
+priv fn shortcut_row(w: SettingsWindow, i: u64, slot: Slot, y: u64) needs { Mac } {
+    let temporary = slot.waiting && slot.key != 0
+    row_title(w, OPENERS[i].title, if temporary { "Temporary shortcut" } else { "" }, y)
+    if !temporary && !is_standard(i, slot.now) {
+        page_button(w, .Plain, .ResetShortcut(i), "Reset", area(288, y + 22, 72, 32), "Reset ${OPENERS[i].name}")
+    }
+    shortcut_button(w, i, slot, area(364, y + 15, 284, 48))
+}
+
+priv fn login_row(w: SettingsWindow, y: u64) needs { Mac } {
+    let state = login_state()
+    // Off can be your choice in Flame or in System Settings. Only the second needs explaining, because Flame can't undo it.
+    row_title(w, "Open at login", if state == .Blocked { "Turned off in System Settings" } else { "" }, y)
+    page_switch(w, .ToggleLogin, state == .On, "Open at login", area(548, y + 15, 100, 48))
+}
+
+priv fn row_title(w: SettingsWindow, title: str, note: str, y: u64) needs { Mac } {
+    let _title = page_text(w, .Title, title, area(32, y + (if note.is_empty() { 28 } else { 14 }), 250, 22))
+    if !note.is_empty() { let _note = page_text(w, .Body, note, area(32, y + 39, 400, 20)) }
+}
+
+priv fn access_page(w: SettingsWindow) needs { Mac } {
     let trusted = Mac.trusted()
-    widget(mut p, "title", 0, "Paste, snippets and emoji", 32, 112, 424, 22)
-    widget(mut p, "body", 0, if trusted { "Accessibility is on" } else { "Accessibility is off" }, 32, 138, 424, 22)
-    widget(mut p, if trusted { "button" } else { "primary" }, 45, if trusted { "Manage…" } else { "Enable…" }, 488, 117, 160, 36)
-    widget(mut p, "rule", 0, "", 32, 184, 616, 1)
-    widget(mut p, "title", 0, "Search folders", 32, 207, 424, 22)
-    widget(mut p, "body", 0, "Include files Spotlight misses.", 32, 233, 424, 22)
-    widget(mut p, "button", 29, "Add Folder…", 488, 212, 160, 36)
-    widget(mut p, "rule", 0, "", 32, 279, 616, 1)
-    widget(mut p, "title", 0, "Full Disk Access", 32, 302, 424, 22)
-    widget(mut p, "body", 0, "Optional. Includes protected data like Mail and Messages.", 32, 328, 440, 22)
-    widget(mut p, "button", 44, "Open Settings…", 488, 307, 160, 36)
+    access_row(w, "Paste, snippets and emoji", if trusted { "Accessibility is on" } else { "Accessibility is off" }, 112)
+    page_button(w, if trusted { .Plain } else { .Primary }, .OpenAccessibility, if trusted { "Manage…" } else { "Enable…" }, area(488, 117, 160, 36))
+    page_rule(w, 184)
+    access_row(w, "Search folders", "Include files Spotlight misses.", 207)
+    page_button(w, .Plain, .AddFolder, "Add Folder…", area(488, 212, 160, 36))
+    page_rule(w, 279)
+    access_row(w, "Full Disk Access", "Optional. Includes protected data like Mail and Messages.", 302)
+    page_button(w, .Plain, .OpenDiskAccess, "Open Settings…", area(488, 307, 160, 36))
 }
 
-priv fn snippets_page(mut p: Preferences, snippets: Vec<Snippet>) needs { Mac } {
+priv fn access_row(w: SettingsWindow, title: str, note: str, y: u64) needs { Mac } {
+    let _title = page_text(w, .Title, title, area(32, y, 424, 22))
+    let _note = page_text(w, .Body, note, area(32, y + 26, 440, 22))
+}
+
+priv fn snippets_page(mut w: SettingsWindow, snippets: Vec<Snippet>) needs { Mac } {
     if snippets.is_empty() {
-        widget(mut p, "key", 0, ":email", 236, 176, 0, 0)
-        widget(mut p, "icon", 0, "arrow.right", 304, 179, 16, 16)
-        widget(mut p, "body", 0, "sam@example.org", 334, 179, 140, 20)
-        widget(mut p, "primary", 48, "New Snippet", 274, 238, 132, 34)
-    } else {
-        widget(mut p, "primary", 48, "New Snippet", 516, 41, 132, 34)
-        snippet_list(mut p, snippets, Rect { x: 32.0, y: 96.0, w: 616.0, h: 334.0 })
+        page_cap(w, ":email", 236, 176)
+        if Mac.system_image(Mac.images(), ns("arrow.right"), .None) is .Some(arrow) { page_icon(w, arrow, .Some(manila()), area(304, 179, 16, 16)) }
+        let _text = page_text(w, .Body, "sam@example.org", area(334, 179, 140, 20))
+        page_button(w, .Primary, .NewSnippet, "New Snippet", area(274, 238, 132, 34))
+        return
     }
-    if snippets.is_empty() { return }
-    if !Mac.trusted() {
-        widget(mut p, "message", 0, "Auto-expansion is off", 32, 452, 460, 20)
-        widget(mut p, "button", 45, "Enable…", 534, 444, 114, 34)
-    } else {
-        widget(mut p, "message", 0, "", 32, 452, 616, 20)
-    }
+    page_button(w, .Primary, .NewSnippet, "New Snippet", area(516, 41, 132, 34))
+    snippet_list(mut w, snippets, area(32, 96, 616, 334))
+    if Mac.trusted() { page_message(mut w, "", area(32, 452, 616, 20)); return }
+    page_message(mut w, "Auto-expansion is off", area(32, 452, 460, 20))
+    page_button(w, .Plain, .OpenAccessibility, "Enable…", area(534, 444, 114, 34))
 }
 
-priv fn editor_page(mut p: Preferences) needs { Mac } {
-    let original = p.original.clone()
+priv fn editor_page(mut w: SettingsWindow) needs { Mac } {
+    let original = w.original.clone()
     let adding = original.key.is_empty()
-    widget(mut p, "heading", 0, if adding { "New snippet" } else { "Edit snippet" }, 74, 43, 400, 30)
-    widget(mut p, "caption", 0, "When you type", 32, 100, 616, 20)
-    widget(mut p, "trigger", 0, original.key, 32, 125, 616, 42)
-    widget(mut p, "caption", 0, "Flame inserts", 32, 186, 616, 20)
-    widget(mut p, "text", 0, original.text, 32, 211, 616, 178)
-    widget(mut p, "message", 0, "", 32, 399, 616, 34)
-    if !adding { widget(mut p, "delete", 51, "Delete…", 32, 442, 100, 34) }
-    widget(mut p, "button", 50, "Cancel", 432, 442, 100, 34)
-    widget(mut p, "primary", 49, "Save", 540, 442, 108, 34)
+    let _heading = page_text(w, .Heading, if adding { "New snippet" } else { "Edit snippet" }, area(74, 43, 400, 30))
+    let _trigger = page_text(w, .Caption, "When you type", area(32, 100, 616, 20))
+    trigger_box(mut w, original.key, area(32, 125, 616, 42))
+    let _text = page_text(w, .Caption, "Flame inserts", area(32, 186, 616, 20))
+    text_box(mut w, original.text, area(32, 211, 616, 178))
+    page_message(mut w, "", area(32, 399, 616, 34))
+    if !adding { page_button(w, .Harsh, .DeleteSnippet, "Delete…", area(32, 442, 100, 34)) }
+    page_button(w, .Plain, .CancelSnippet, "Cancel", area(432, 442, 100, 34))
+    page_button(w, .Primary, .SaveSnippet, "Save", area(540, 442, 108, 34))
 }

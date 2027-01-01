@@ -2,25 +2,12 @@ namespace flame
 
 // Draws the launcher: the header and its tabs, then the rows, the side page, or the page that stands in for them.
 
-priv fn scroll(cursor: u64, offset: u64, count: u64, visible: u64 = 8) -> u64 {
-    if count <= visible { return 0 }
-    if cursor < offset { return cursor }
-    if cursor >= offset + visible { return cursor + 1 - visible }
-    std.num.min(offset, count - visible)
-}
-
-test "scroll only when crossing a visible edge" {
-    assert scroll(8, 0, 12) == 1
-    assert scroll(7, 1, 12) == 1
-    assert scroll(0, 1, 12) == 0
-}
-
 priv fn inspecting(s: State) -> bool {
-    s.preview && s.cursor < s.rows.len() && s.rows[s.cursor].kind == "File"
+    s.preview && s.cursor < s.rows.len() && s.rows[s.cursor].kind == .File
 }
 
 priv fn split_view(s: State) -> bool {
-    inspecting(s) || (s.cursor < s.rows.len() && (s.mode != 0 || s.rows[s.cursor].kind == "Colour"))
+    inspecting(s) || (s.cursor < s.rows.len() && (s.tab != .Search || s.rows[s.cursor].kind == .Colour))
 }
 
 priv fn draw(mut s: State) needs { Mac } {
@@ -32,16 +19,16 @@ priv fn draw(mut s: State) needs { Mac } {
     let edge: u64 = if split { 320 } else { 720 }
     draw_header(on, mut s)
     if split { on.shape("plate", edge, 80, 720 - edge, 384) }
-    for i in s.offset..std.num.min(s.rows.len(), s.offset + 8) { draw_row(on, mut s, i, edge) }
-    if s.rows.len() > 8 {
+    for i in s.offset..std.num.min(s.rows.len(), s.offset + ROWS) { draw_row(on, mut s, i, edge) }
+    if s.rows.len() > ROWS {
         let length = std.num.max(28, 3072 / s.rows.len())
-        on.shape("thumb", edge - 5, 80 + (384 - length) * s.offset / (s.rows.len() - 8), 3, length)
+        on.shape("thumb", edge - 5, 80 + (384 - length) * s.offset / (s.rows.len() - ROWS), 3, length)
     }
     if s.cursor >= s.rows.len() { draw_blank(on, s) }
     else if split { draw_side(on, mut s) }
-    else if s.rows[s.cursor].kind == "Google" {
+    else if s.rows[s.cursor].kind == .Google {
         on.label("Expecting a file? Flame can search a folder you choose.", 70, 148, 460, 13, "quiet")
-        let _add = on.hint(29, "Add folder", "⇧⌘F", 696, 146, "")
+        let _add = on.hint(.AddFolder, "Add folder", "⇧⌘F", 696, 146, "")
     }
     draw_footer(on, s)
     if !s.front.file_drawn { close_file(mut s.front) }
@@ -51,18 +38,21 @@ priv fn draw(mut s: State) needs { Mac } {
 }
 
 priv fn draw_header(on: Paper, mut s: State) needs { Mac } {
-    let prompt = match s.mode { 0 => "Search apps, files, or the web", 1 => "Search clipboard", 2 => "Find a snippet", _ => "Find an emoji" }
+    let prompt = match s.tab { .Search => "Search apps, files, or the web", .Clipboard => "Search clipboard", .Snippets => "Find a snippet", .Emoji => "Find an emoji" }
     draw_field(mut s.front, prompt, if browsing(s) { 20 } else { 26 })
     on.flame(22, 22, 36, s.waiting)
-    draw_tab(on, 0, s.mode, "magnifyingglass", "Search")
-    draw_tab(on, 1, s.mode, "doc.on.clipboard", "Clipboard")
-    draw_tab(on, 2, s.mode, "text.quote", "Snippets")
-    draw_tab(on, 3, s.mode, "face.smiling", "Emoji")
+    for tab in TABS { draw_tab(on, tab, s.tab == tab) }
 }
 
-priv fn draw_tab(on: Paper, mode: u64, current: u64, symbol: str, name: str) needs { Mac } {
-    let x = 548 + mode * 38
-    if mode == current { on.shape("chip", x, 24, 36, 32) }
-    on.symbol(symbol, x, 24, 36, 32, 15, if mode == current { "title" } else { "quiet" })
-    on.button(if mode == 3 { 82 } else { 60 + mode }, name, x, 24, 36, 32, mode == current)
+priv fn draw_tab(on: Paper, tab: Tab, chosen: bool) needs { Mac } {
+    let (symbol, name) = match tab {
+        .Search => ("magnifyingglass", "Search")
+        .Clipboard => ("doc.on.clipboard", "Clipboard")
+        .Snippets => ("text.quote", "Snippets")
+        .Emoji => ("face.smiling", "Emoji")
+    }
+    let x = 548 + tab.place() * 38
+    if chosen { on.shape("chip", x, 24, 36, 32) }
+    on.symbol(symbol, x, 24, 36, 32, 15, if chosen { "title" } else { "quiet" })
+    on.button(.Show(tab), name, name, area(x, 24, 36, 32), chosen)
 }

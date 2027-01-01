@@ -2,8 +2,6 @@ namespace flame
 
 // What you copied before. The main loop keeps the titles and a few recent copies. The archive has the rest.
 
-priv const HISTORY: u64 = 42
-
 priv struct Clip {
     id: u64 // When it was copied, in millionths of a second.
     title: str
@@ -70,12 +68,11 @@ priv fn unlock_history(mut h: History) needs { Mac } {
     ask_archive(h, .Restore { cutoff: oldest_clip(seconds()), unlock: true, turn: h.turn })
 }
 
+priv const LOCKED: str = "Unlock earlier clips…"
+
 priv fn history_notice(mut h: History, text: str) needs { Mac } {
     h.notice = text.clone()
-    let item = Mac.item_tagged(bar_menu() ?? return, 69) ?? return
-    Mac.set_hidden(item, text.is_empty())
-    Mac.set_action(item, if h.locked { Mac.selector(c"action:") } else { 0 })
-    Mac.set_title(item, ns(if text.is_empty() { "Clipboard history" } else { text }))
+    show_warning(HISTORY_WARNING, text, "", h.locked)
 }
 
 priv fn cache_entry(h: History, id: u64, entry: Thing) needs { Mac } {
@@ -160,14 +157,14 @@ priv fn drop_expired(mut s: State) needs { Mac, std.sys.Fs } {
     let cutoff = oldest_clip(seconds())
     let changed = false
     while !s.clips.is_empty() && s.clips[s.clips.len() - 1].id / 1000000 < cutoff {
-        let gone = s.clips.pop() ?? break
+        let gone = s.clips.try_pop() ?? break
         forget_clip(mut s.history, gone.id)
         changed = true
     }
-    if changed && s.visible && s.mode == 1 { update(mut s, true) }
+    if changed && s.visible && s.tab == .Clipboard { update(mut s, true) }
 }
 
-priv fn hear_history(mut s: State, news: News) needs { Mac, std.sys.Fs } {
+priv fn hear_history(mut s: State, news: HistoryNews) needs { Mac, std.sys.Fs } {
     let relisted = false
     match news {
         .Restored { turn, opened, locked, unread, clips } => {
@@ -208,7 +205,7 @@ priv fn hear_history(mut s: State, news: News) needs { Mac, std.sys.Fs } {
         .NotRemoved => history_notice(mut s.history, "Couldn’t remove saved clips")
     }
     if relisted { drop_expired(mut s) }
-    if !s.visible || s.mode != 1 { return }
+    if !s.visible || s.tab != .Clipboard { return }
     if relisted { update(mut s, true) } else { draw(mut s) }
 }
 

@@ -3,22 +3,22 @@ namespace flame
 // Finds your documents by asking Spotlight.
 
 priv struct FileJob { turn: u64, home: str, known: Vec<str> }
-priv struct FilesFound { turn: u64, files: Vec<Place>, kinds: Map<str, u64> }
+priv struct FilesFound { turn: u64, files: Vec<Place>, kinds: Map<str, Kind> }
 
 @c_fn("flame_read_files")
 pub fn on_read_files(box: u64) needs { Mac } {
     let pool = Mac.open_pool()
     let found = find_files(std.hot.box_into_inner<FileJob>(box))
     Mac.close_pool(pool)
-    deliver(FILES_READ, std.hot.box_new_shared(found))
+    deliver(.Index(.Files(found)))
 }
 
-priv fn kind_of_type(name: str) -> u64 { if name == "public.folder" { 2 } else { 1 } }
+priv fn kind_of_type(name: str) -> Kind { if name == "public.folder" { .Folder } else { .File } }
 
 // What you opened lately, your folders, and documents where macOS would ask before Flame could look for itself.
 priv fn find_files(job: FileJob) -> FilesFound needs { Mac } {
     let paths: Set<str> = Set.new()
-    let kinds: Map<str, u64> = Map.new()
+    let kinds: Map<str, Kind> = Map.new()
     for path in job.known { if path.starts_with("/") && worth_finding(path) && !guarded(job.home, path) { let _known = paths.insert(path.clone()) } }
     let most = paths.len() + 30000
     for filter in ["kMDItemLastUsedDate >= $$time.today(-60)", "kMDItemContentType == 'public.folder'", "kMDItemContentTypeTree == 'public.content'"] {

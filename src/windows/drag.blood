@@ -7,30 +7,14 @@ priv struct Drag {
     window: Option<Thing> = .None
     from: Option<Rect> = .None
     display: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    slot: Option<u64> = .None
+    to: Option<Placement> = .None
 }
 
-priv const MOUSE: u64 = 40
+@derive(Copy, Eq)
+priv enum MouseMove { Down, Up, Dragged }
 
-// What the mouse did, in one number, because it moves all day and most of it is not for us.
 @derive(Copy)
-priv struct Mouse {
-    kind: u64 // 1 is down, 2 is up and 6 is moved while down, as macOS counts them.
-    option: bool
-    at: Point
-}
-
-priv fn pack_mouse(m: Mouse) -> u64 {
-    let x = std.num.clamp((m.at.x * 8.0).round().to_i64() + (1 << 27), 0, (1 << 28) - 1).to_u64()
-    let y = std.num.clamp((m.at.y * 8.0).round().to_i64() + (1 << 27), 0, (1 << 28) - 1).to_u64()
-    x << 32 | y << 4 | (if m.option { 8 } else { 0 }) | m.kind & 7
-}
-
-priv fn unpack_mouse(m: u64) -> Mouse {
-    let x = ((m >> 32).to_i64() - (1 << 27)).to_f64() / 8.0
-    let y = ((m >> 4 & (1 << 28) - 1).to_i64() - (1 << 27)).to_f64() / 8.0
-    Mouse { kind: m & 7, option: m & 8 != 0, at: Point { x: x, y: y } }
-}
+priv struct Mouse { what: MouseMove, option: bool, at: Point }
 
 priv fn show_preview(mut w: Windows, place: Rect) needs { Mac } {
     if w.preview is .None {
@@ -72,19 +56,19 @@ priv fn end_drag(mut w: Windows) needs { Mac } {
 @c_fn("flame_mouse")
 pub fn on_mouse(_block: u64, event: Thing) needs { Mac } {
     let from = Mac.core_event(event) ?? return
+    let what: MouseMove = match Mac.kind_of(event) { EVENT_CLICK => .Down, EVENT_CLICK_UP => .Up, _ => .Dragged }
     // Where the mouse was then, even if Flame is catching up.
-    let mouse = Mouse { kind: Mac.kind_of(event), option: Mac.modifiers(event) & 1 << 19 != 0, at: Mac.place_of(from) }
-    deliver(MOUSE, pack_mouse(mouse))
+    deliver(.Mouse(Mouse { what: what, option: Mac.modifiers(event) & OPTION != 0, at: Mac.place_of(from) }))
 }
 
 priv fn follow_drag(mut w: Windows, mouse: Mouse, showing: bool) needs { Mac } {
-    if mouse.kind == 1 {
+    if mouse.what == .Down {
         end_drag(mut w)
         w.drag.following = !showing && !mouse.option
         return
     }
     if !w.drag.following { return }
-    let let_go = mouse.option || mouse.kind == 2
+    let let_go = mouse.option || mouse.what == .Up
     let from = w.drag.from ?? {
         // The first move says which window it is. Only a title bar moves one.
         if !let_go && active_window(showing) is .Some(window) && window_place(window) is .Some(place) && holds(place, mouse.at) && mouse.at.y - place.y <= 64.0 {
@@ -93,38 +77,30 @@ priv fn follow_drag(mut w: Windows, mouse: Mouse, showing: bool) needs { Mac } {
         } else { end_drag(mut w) }
         return
     }
-    let under: Option<u64> = .None
+    let under: Option<Placement> = .None
     let area = w.drag.display
     let space = area
     for d in displays() {
         if holds(d.whole, mouse.at) { under = edge(mouse.at, d.space); area = d.whole; space = d.space; break }
     }
-    let stayed = under == w.drag.slot && (under is .None || same_place(area, w.drag.display))
+    let stayed = under == w.drag.to && (under is .None || same_place(area, w.drag.display))
     let window = w.drag.window ?? return
     if let_go {
-        if stayed && !mouse.option && under is .Some(slot) && active_window(showing) is .Some(now) && Mac.same(now, window) && window_place(window) is .Some(place) {
-            let _moved = move_window(mut w, window, slot, place, space, from)
+        if stayed && !mouse.option && under is .Some(to) && active_window(showing) is .Some(now) && Mac.same(now, window) && window_place(window) is .Some(place) {
+            let _moved = move_window(mut w, window, to, place, space, from)
         }
         end_drag(mut w)
         return
     }
     if stayed { return }
     hide_preview(w)
-    w.drag.slot = .None
-    let slot = under ?? return
+    w.drag.to = .None
+    let to = under ?? return
     let now = active_window(showing) ?? return
     let place = window_place(now) ?? return
     // A window that is changing size, or has not moved, is not being dragged somewhere.
     if !Mac.same(now, window) || place.w != from.w || place.h != from.h || (place.x == from.x && place.y == from.y) { return }
     w.drag.display = area
-    w.drag.slot = .Some(slot)
-    show_preview(mut w, tile_in(slot, space, place))
-}
-
-test "the mouse survives the trip in one number" {
-    let moves: Vec<(u64, bool, f64, f64)> = [(1, false, 0.0, 0.0), (6, true, -1919.5, 1328.875), (2, false, 5119.25, -1440.0)]
-    for (kind, option, x, y) in moves {
-        let back = unpack_mouse(pack_mouse(Mouse { kind: kind, option: option, at: Point { x: x, y: y } }))
-        assert back.kind == kind && back.option == option && back.at.x == x && back.at.y == y
-    }
+    w.drag.to = .Some(to)
+    show_preview(mut w, tile_in(to, space, place))
 }

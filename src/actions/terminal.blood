@@ -10,39 +10,41 @@ priv fn terminal_name() -> str needs { Mac } { if has_ghostty() { "Ghostty" } el
 priv const IN_GHOSTTY: str = "on run argv\n tell application \"Ghostty\"\n  set plan to new surface configuration\n  set initial input of plan to (item 1 of argv) & linefeed\n  if (count of windows) is 0 then\n   new window with configuration plan\n  else\n   new tab in front window with configuration plan\n  end if\n  activate\n end tell\nend run"
 
 priv const IN_TERMINAL: str = "on run argv\n tell application \"Terminal\"\n  do script (item 1 of argv)\n  activate\n end tell\nend run"
-priv struct Command { words: str, script: str, problem: str = "" }
+
+// The script says what went wrong in `problem`.
+priv struct TerminalRun { words: str, script: str, problem: str = "" }
 
 // As if you had opened a tab there and typed it yourself.
 priv fn run_command(words: str) needs { Mac } {
     set_app_behind(.None)
-    hand_off(std.hot.box_new_shared(Command { words: words.clone(), script: if has_ghostty() { IN_GHOSTTY } else { IN_TERMINAL } }), Mac.command_runner())
+    hand_off(std.hot.box_new_shared(TerminalRun { words: words.clone(), script: if has_ghostty() { IN_GHOSTTY } else { IN_TERMINAL } }), Mac.command_runner())
 }
 
 @c_fn("flame_run_command")
 pub fn on_run_command(box: u64) needs { Mac } {
     let pool = Mac.open_pool()
-    let command = std.hot.box_into_inner<Command>(box)
+    let run = std.hot.box_into_inner<TerminalRun>(box)
     let task = Mac.lend(Mac.new(Mac.tasks()))
     let errors = Mac.pipe(Mac.pipes())
     Mac.set_program(task, Mac.file_link(Mac.links(), ns("/usr/bin/osascript")))
-    Mac.set_arguments(task, list([ns("-e"), ns(command.script), ns("--"), ns(command.words)]))
+    Mac.set_arguments(task, list([ns("-e"), ns(run.script), ns("--"), ns(run.words)]))
     Mac.set_output(task, Mac.nowhere(Mac.file_handles()))
     Mac.set_errors(task, errors)
     if Mac.launch(task, 0) {
-        command.problem = spelled(Mac.read_all(Mac.reading_end(errors))).trim().clone()
+        run.problem = spelled(Mac.read_all(Mac.reading_end(errors))).trim().clone()
         Mac.wait_for(task)
         if Mac.exit_code(task) == 0 { Mac.close_pool(pool); return }
     }
-    deliver(REFUSED, std.hot.box_new_shared(command))
+    deliver(.CommandRefused(run))
     Mac.close_pool(pool)
 }
 
-priv fn command_refused(command: Command) needs { Mac } {
+priv fn command_refused(run: TerminalRun) needs { Mac } {
     let name = terminal_name()
-    let denied = command.problem.contains("-1743")
+    let denied = run.problem.contains("-1743")
     let alert = Mac.lend(Mac.new(Mac.alerts()))
     Mac.set_message(alert, ns(if denied { "Flame isn’t allowed to use $name" } else { "$name didn’t run the command" }))
-    Mac.set_detail(alert, ns(if denied { "Turn on $name under Flame in System Settings → Privacy & Security → Automation, then try again." } else { command.problem.clone() }))
+    Mac.set_detail(alert, ns(if denied { "Turn on $name under Flame in System Settings → Privacy & Security → Automation, then try again." } else { run.problem.clone() }))
     let _go = Mac.add_button(alert, ns(if denied { "Open Settings" } else { "OK" }))
     if denied { let _cancel = Mac.add_button(alert, ns("Cancel")) }
     Mac.come_forward(Mac.application(Mac.applications()), true)

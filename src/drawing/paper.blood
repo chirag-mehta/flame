@@ -69,8 +69,16 @@ pub fn Paper.forget(p: Paper) needs { Mac } {
 
 priv fn fraction(value: f64) -> Thing needs { Mac } { Mac.a_fraction(Mac.numbers(), value) }
 
-// Returns how wide it is. It ends at the anchor, unless its style says that it starts there or is centred on it.
-pub fn Paper.hint(p: Paper, tag: u64, word: str, cap: str, anchor: u64, y: u64, style: str) -> u64 needs { Mac } {
+// A command with its name and its key, to click. Returns how wide it is. It ends at the anchor, unless its style says that
+// it starts there or is centred on it.
+pub fn Paper.hint(p: Paper, command: Command, word: str, cap: str, anchor: u64, y: u64, style: str) -> u64 needs { Mac } {
+    p.key_cap(command.tag(), word, cap, anchor, y, style)
+}
+
+// Only the key, to look at.
+pub fn Paper.cap(p: Paper, cap: str, anchor: u64, y: u64, style: str) -> u64 needs { Mac } { p.key_cap(0, "", cap, anchor, y, style) }
+
+pub fn Paper.key_cap(p: Paper, tag: i64, word: str, cap: str, anchor: u64, y: u64, style: str) -> u64 needs { Mac } {
     let lead = if word.is_empty() { 0.0 } else { std.f64.min(320.0, Mac.extent(inked(word, style, 13.0)).x.ceil() + 1.0) }
     let tail = cap_width(cap)
     let width = lead + tail + (if lead > 0.0 && tail > 0.0 { 7.0 } else { 0.0 })
@@ -79,7 +87,7 @@ pub fn Paper.hint(p: Paper, tag: u64, word: str, cap: str, anchor: u64, y: u64, 
     // Several rows can show ⌘.
     let name = if word.is_empty() { "hint $cap${x.to_i64()},$y" } else { "hint $word" }
     let view = p.view(hint_class(), name, Rect { x: x, y: y.to_f64(), w: width, h: 22.0 })
-    Mac.set_tag(view, tag.to_i64())
+    Mac.set_tag(view, tag)
     if shows(view, c"word", ns(word)) && shows(view, c"cap", ns(cap)) && shows(view, c"style", ns(style)) { return width.to_u64() }
     Mac.set_title(view, ns(""))
     Mac.set_bordered(view, false)
@@ -89,20 +97,16 @@ pub fn Paper.hint(p: Paper, tag: u64, word: str, cap: str, anchor: u64, y: u64, 
     pin(view, c"word", .Some(ns(word)))
     pin(view, c"cap", .Some(ns(cap)))
     pin(view, c"style", .Some(ns(style)))
-    Mac.set_heard(view, tag > 0)
+    Mac.set_heard(view, tag != 0)
     Mac.set_spoken(view, ns(if word.is_empty() { cap } else { word }))
     Mac.set_help(view, .Some(ns(cap)))
     Mac.redraw(view, true)
     width.to_u64()
 }
 
-pub fn Paper.button(p: Paper, tag: u64, name: str, x: u64, y: u64, width: u64, height: u64, chosen: bool) needs { Mac } {
-    p.press(tag, name, name, x, y, width, height, chosen)
-}
-
 // Nothing of it shows. It takes the clicks for whatever is drawn at its place, and VoiceOver finds it.
-pub fn Paper.press(p: Paper, tag: u64, name: str, help: str, x: u64, y: u64, width: u64, height: u64, chosen: bool) needs { Mac } {
-    let view = p.view(Mac.buttons(), "button $x,$y", area(x, y, width, height), true)
+pub fn Paper.button(p: Paper, command: Command, name: str, help: str, place: Rect, chosen: bool) needs { Mac } {
+    let view = p.view(Mac.buttons(), "button ${place.x.to_i64()},${place.y.to_i64()}", place, true)
     if !Mac.is_clear(view) {
         Mac.set_title(view, ns(""))
         Mac.set_bordered(view, false)
@@ -112,7 +116,7 @@ pub fn Paper.press(p: Paper, tag: u64, name: str, help: str, x: u64, y: u64, wid
         Mac.set_action(view, Mac.selector(c"action:"))
     }
     let tip: Option<Thing> = if help.is_empty() { .None } else { .Some(ns(help)) }
-    Mac.set_tag(view, tag.to_i64())
+    Mac.set_tag(view, command.tag())
     Mac.set_spoken(view, ns(name))
     Mac.set_help(view, tip)
     Mac.set_chosen(view, chosen)

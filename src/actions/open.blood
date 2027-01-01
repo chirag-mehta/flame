@@ -2,22 +2,22 @@ namespace flame
 
 // Opening apps, files and web pages, and telling a running app to hide, quit or restart.
 
-priv const REOPEN: u64 = 45
-priv const REFUSED: u64 = 46
 priv fn shared_workspace() -> Thing needs { Mac } { Mac.workspace(Mac.workspaces()) }
 
-priv fn open_place(mut x: Index, kind: str, value: str, typed: str) -> bool needs { Mac } {
-    let link = if kind == "Setting" { Mac.web_link(Mac.links(), ns(value)) ?? return false } else { Mac.file_link(Mac.links(), ns(value)) }
+priv fn file_link(path: str) -> Thing needs { Mac } { Mac.file_link(Mac.links(), ns(path)) }
+
+priv fn open_place(mut x: Index, row: Row, typed: str) -> bool needs { Mac } {
+    let link = if row.kind == .Setting { Mac.web_link(Mac.links(), ns(row.value)) ?? return false } else { file_link(row.value) }
     if !Mac.open_link(shared_workspace(), link) { return false }
     set_app_behind(.None)
-    add_choice(mut x, typed, value)
-    add_use(mut x, value, 4)
+    add_choice(mut x, typed, row.value)
+    add_use(mut x, row.value, 4)
     true
 }
 
 priv fn reveal(path: str) needs { Mac } {
     set_app_behind(.None)
-    Mac.show_in_finder(shared_workspace(), list([Mac.file_link(Mac.links(), ns(path))]))
+    Mac.show_in_finder(shared_workspace(), list([file_link(path)]))
 }
 
 // Everything but letters, digits and -._~ is spelled as bytes, so no search can change the address.
@@ -57,51 +57,38 @@ priv fn running_app(path: str) -> Option<Thing> needs { Mac } {
     .None
 }
 
-// 1 for an app with something to hide, 2 for any other that is running.
-priv fn running_kind(path: str) -> u64 needs { Mac } {
-    let app = running_app(path) ?? return 0
-    if Mac.is_hidden(app) || Mac.app_kind(app) != 0 { 2 } else { 1 }
+priv fn running_state(path: str) -> Running needs { Mac } {
+    let app = running_app(path) ?? return .No
+    if Mac.is_hidden(app) || Mac.app_kind(app) != 0 { .Hidden } else { .Shown }
 }
 
 priv fn running_process(path: str) -> u64 needs { Mac } { if running_app(path) is .Some(app) { Mac.pid_of(app).to_u64() } else { 0 } }
-priv struct Leaving { app: Thing, path: str, left: u64 }
 
-priv fn tell_app(action: str, path: str, process: u64) -> bool needs { Mac } {
+// If the app has quit since the panel opened, a new copy of it must not be the one to go.
+priv fn tell_app(action: Action, path: str, process: u64) -> bool needs { Mac } {
     let app = running_app(path) ?? return false
     if Mac.pid_of(app).to_u64() != process { return false }
     match action {
-        "Hide" => { let _hidden = Mac.hide_app(app); return true } // It answers no even when the app does hide.
-        "Force Quit" => return Mac.force_quit(app)
+        .Hide => { let _hidden = Mac.hide_app(app); return true } // It answers no even when the app does hide.
+        .ForceQuit => return Mac.force_quit(app)
         _ => {}
     }
     if !Mac.ask_to_quit(app) { return false }
-    if action == "Restart" { later(200, REOPEN, std.hot.box_new_shared(Leaving { app: Mac.keep(app), path: path.clone(), left: 300 })) }
+    if action == .Restart { deliver_later(200, .Reopen(Leaving { app: Mac.keep(app), path: path.clone(), left: 300 })) }
     true
 }
+
+priv struct Leaving { app: Thing, path: str, left: u64 } // How many more times to look.
 
 // An app may stop to ask about unsaved work. Flame opens it again only once it is really gone, and forgets about it after a minute.
 priv fn reopen(move app: Leaving) needs { Mac } {
     if !Mac.has_quit(app.app) && app.left > 1 {
         app.left -= 1
-        later(200, REOPEN, std.hot.box_new_shared(app))
+        deliver_later(200, .Reopen(app))
         return
     }
     if Mac.has_quit(app.app) {
-        Mac.open_app(shared_workspace(), Mac.file_link(Mac.links(), ns(app.path)), Mac.open_settings(Mac.openings()), 0)
+        Mac.open_app(shared_workspace(), file_link(app.path), Mac.open_settings(Mac.openings()), 0)
     }
     Mac.drop(app.app)
-}
-
-// Everything the launcher can do with a row. False if it didn't work.
-priv fn carry_out(mut s: State, action: str, value: str, clip: u64) -> bool needs { Mac } {
-    match action {
-        "Application" | "File" | "Folder" | "Setting" => open_place(mut s.index, action, value, s.typed)
-        "Copy Only" | "Copy Path" => (if clip != 0 { copy_clip(s.history, clip) } else { copy_text(ns(value)) }) is .Some(_)
-        "Copy File" => copy_things(list([Mac.file_link(Mac.links(), ns(value))])) is .Some(_)
-        "Reveal in Finder" => { reveal(value); true }
-        "Google" => search_web(value)
-        "Command" => { run_command(value); true }
-        "Emoji" => { add_use(mut s.index, value, 1); paste(mut s, action, value, clip) }
-        _ => paste(mut s, action, value, clip)
-    }
 }

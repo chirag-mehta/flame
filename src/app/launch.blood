@@ -1,0 +1,87 @@
+namespace flame
+
+// Starting Flame, and the loop it runs in until you quit.
+
+priv fn launch(home: str, background: bool) needs { Mac, std.sys.Fs } {
+    let room = make_room()
+    let s = State { home: home.clone(), room: room }
+    let lent = Mac.open_pool()
+    start_flame(mut s, background)
+    if !login_settled() { let _signed_up = open_at_login(true) }
+    hear_focus(room)
+    answer_doctor(room)
+    start_shortcuts(mut s.shortcuts)
+    start_windows(mut s.windows)
+    start_history(mut s.history, "${support_folder(home)}/Clipboard")
+    load_uses(mut s.index)
+    hear_switches()
+    s.catalog = load_index(s.index, s.home)
+    reread(mut s)
+    Mac.close_pool(lent)
+    loop {
+        let event = next_event(mut s) ?? continue
+        if event is .Do(.Quit) { break }
+        hear(mut s, event)
+    }
+    stop_keyboard(room)
+    finish_history(mut s.history)
+}
+
+priv fn start_flame(mut s: State, background: bool) needs { Mac } {
+    let app = the_app()
+    let _ = Mac.set_app_kind(app, 1) // No icon in the Dock.
+    saw_board(Mac.changes(clipboard()))
+    s.front.face = .Some(make_face())
+    let menu = make_bar_menu(Mac.flag(Mac.standard(Mac.defaults()), ns("clipboardPaused")))
+    pin(ear(), c"menu", .Some(menu))
+    show_in_bar(menu)
+    let asked = block(Mac.ask_hearer().raw())
+    let _asking = Mac.hear(Mac.center(Mac.between_apps()), ns(SUMMONS), .None, .Some(Mac.main_work(Mac.work_queues())), asked)
+    Mac.let_go(asked)
+    if !background {
+        let ready = block(Mac.launch_hearer().raw())
+        let _starting = Mac.hear(Mac.center(Mac.notices()), constant(c"NSApplicationDidFinishLaunchingNotification"), .None, .None, ready)
+        Mac.let_go(ready)
+    }
+    let changed = signalling(.DisplaysChanged)
+    let _screens = Mac.hear(Mac.center(Mac.notices()), constant(c"NSApplicationDidChangeScreenParametersNotification"), .None, .None, changed)
+    Mac.let_go(changed)
+    Mac.finish_launching(app)
+    repeat_every(0.35, .ClipboardDue)
+    repeat_every(2.0, .CheckupDue)
+    repeat_every(300.0, .IndexDue)
+    deliver(.Signal(.CheckupDue))
+}
+
+priv fn repeat_every(seconds: f64, signal: Signal) needs { Mac } {
+    let code = signalling(signal)
+    let _timer = Mac.every(Mac.timers(), seconds, true, code)
+    Mac.let_go(code)
+}
+
+// For `flame bench ui` and `flame results`: a launcher that nobody sees.
+priv fn start_hidden(mut s: State) needs { Mac } {
+    let _ = Mac.set_app_kind(the_app(), 2)
+    s.front.face = .Some(make_face())
+}
+
+// The running Flame hears this from `flame search`, or from a second copy of itself.
+priv const SUMMONS: str = "local.chirag.Flame.Show"
+
+priv fn summon(query: str) needs { Mac } { Mac.announce(Mac.center(Mac.between_apps()), ns(SUMMONS), ns(query), 0, true) }
+
+@c_fn("flame_asked")
+pub fn on_asked(block: u64, note: Thing) needs { Mac } {
+    let words = Mac.about_whom(note) ?? return
+    if Mac.is_a(words, Mac.strings()) { deliver(.Asked(said(.Some(words)))) }
+}
+
+// You opened Flame yourself, so it says hello. macOS only tells how it was opened while it reports that Flame is ready.
+@c_fn("flame_launched")
+pub fn on_launched(block: u64, note: Thing) needs { Mac } { if !opened_at_login() { deliver(.Opened) } }
+
+priv fn opened_at_login() -> bool needs { Mac } {
+    let message = Mac.message_now(Mac.messenger(Mac.messengers())) ?? return false
+    let part = Mac.message_part(message, 0x70726474) ?? return false // 'prdt'
+    Mac.message_kind(message) == 0x6F617070 && Mac.part_kind(part) == 0x6C676974 // 'oapp' and 'lgit'
+}

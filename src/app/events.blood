@@ -3,25 +3,83 @@ namespace flame
 // How anything outside the main loop reaches it. macOS calls a callback, often on another thread. The callback delivers an
 // event and returns. The main loop takes events one at a time, and it alone changes the state.
 
+priv enum Event {
+    Do(Command)
+    ShortcutPressed(Command) // A global shortcut, which Settings may be waiting to record.
+    Opened // You started Flame yourself.
+    Asked(str) // `flame search`, or opening Flame a second time.
+
+    SearchTyped
+    FilterTyped
+    LeftLauncher // You clicked somewhere else.
+    CommandHeld(u64) // For a moment, without another key. The number says which press it was.
+    CommandReleased
+    Scrolled { down: bool }
+    ActionKeys(str)
+    PointerOnAction(u64)
+
+    Index(IndexNews)
+    MoreFiles // To get ready for searching.
+    FolderRead(Folder)
+    History(HistoryNews)
+    Picture(Photo)
+    Paste(i64) // The clipboard is ready. The number is its version.
+
+    NameTyped(Name)
+    CaretFound(Found)
+    Expand(Expansion)
+    EmojiInserted(str)
+    SuggestionMoved { down: bool }
+    SuggestionPicked(u64) // By a key, which waits under this ticket.
+    PointerOnSuggestion(u64)
+
+    Mouse(Mouse)
+    FitAgain(u64) // The number says which move of a window it belongs to.
+    Reopen(Leaving)
+    CommandRefused(TerminalRun)
+
+    SettingPressed { command: Command, trigger: str } // With the snippet it is for, if any.
+    SnippetFilterTyped
+    SettingsClosing
+    SettingsFocused
+    SettingsLeft
+
+    Signal(Signal)
+}
+
+// What comes again and again, with nothing to add.
+@derive(Copy, Eq)
+priv enum Signal { ClipboardDue, CheckupDue, IndexDue, DisplaysChanged }
+
+priv const SIGNALS: [Signal; 4] = [.ClipboardDue, .CheckupDue, .IndexDue, .DisplaysChanged]
+
 priv struct Waiting {
-    events: Vec<(u64, u64)> = []
+    events: Vec<Event> = []
     asleep: bool = false // The main loop is waiting for macOS, and needs a nudge.
 }
 
 // The room is found through the main queue, which keeps things for whoever asks from any thread.
 priv fn the_room() -> u64 needs { Mac } { Mac.shared(main_queue(), Mac.selector(c"flame")) }
 
-priv fn deliver(event: u64, value: u64) needs { Mac } {
+priv fn deliver(move event: Event) needs { Mac } {
     let room = the_room()
     Mac.lock(room + QUEUE_LOCK)
     let queue = std.hot.box_take<Waiting>(number_at(room + QUEUE))
-    queue.events.push((event, value))
+    queue.events.push(event)
     let asleep = queue.asleep
     queue.asleep = false
     std.hot.box_put(number_at(room + QUEUE), move queue)
     Mac.unlock(room + QUEUE_LOCK)
     if asleep { Mac.start_work(main_queue(), 0, Mac.nudger()) }
 }
+
+// The same, after a while.
+priv fn deliver_later(ms: i64, move event: Event) needs { Mac } {
+    Mac.start_later(Mac.moment(0, ms * 1000000), Mac.queue(25, 0), std.hot.box_new_shared(event), Mac.later_caller())
+}
+
+@c_fn("flame_later")
+pub fn on_later(box: u64) needs { Mac } { deliver(std.hot.box_into_inner<Event>(box)) }
 
 @c_fn("flame_nudge")
 pub fn on_nudge(value: u64) needs { Mac } { nudge() }
@@ -31,12 +89,12 @@ priv fn nudge() needs { Mac } {
     if Mac.made_event(Mac.event_class(), 15, Point { x: 0.0, y: 0.0 }, 0, 0.0, 0, .None, 0, 0, 0) is .Some(event) { Mac.queue_event(the_app(), event, true) }
 }
 
-priv fn waiting_event() -> Option<(u64, u64)> needs { Mac } {
+priv fn waiting_event() -> Option<Event> needs { Mac } {
     let room = the_room()
     Mac.lock(room + QUEUE_LOCK)
     let queue = std.hot.box_take<Waiting>(number_at(room + QUEUE))
-    let next: Option<(u64, u64)> = .None
-    if queue.events.is_empty() { queue.asleep = true } else { next = .Some(queue.events.remove(0) ?? (0, 0)) }
+    let next = queue.events.try_remove(0)
+    queue.asleep = next is .None
     std.hot.box_put(number_at(room + QUEUE), move queue)
     Mac.unlock(room + QUEUE_LOCK)
     next
@@ -45,13 +103,13 @@ priv fn waiting_event() -> Option<(u64, u64)> needs { Mac } {
 priv fn the_app() -> Thing needs { Mac } { Mac.application(Mac.applications()) }
 
 // What macOS lends Flame lasts until this is called again. .None if nothing happens in time.
-priv fn next_event(mut s: State, seconds: f64 = 1000000000.0) -> Option<u64> needs { Mac } {
+priv fn next_event(mut s: State, seconds: f64 = 1000000000.0) -> Option<Event> needs { Mac } {
     fresh_pool(mut s)
     let app = the_app()
     let until = Mac.date_in(Mac.dates(), seconds)
     Mac.keep_windows_current(app)
     loop {
-        if waiting_event() is .Some((event, value)) { s.value = value; return .Some(event) }
+        if waiting_event() is .Some(event) { return .Some(event) }
         let lent = Mac.open_pool()
         let heard = Mac.next_event(app, ~0, until, constant(c"NSDefaultRunLoopMode"), true)
         if heard is .Some(e) { if !settings_took(mut s, e) && !launcher_took(mut s, e) { Mac.pass_on(app, e) } }
@@ -65,11 +123,14 @@ priv fn fresh_pool(mut s: State) needs { Mac } {
     s.pool = Mac.open_pool()
 }
 
-// A block for macOS to call when something happens. The event is all it says.
-priv fn telling(event: u64) -> u64 needs { Mac } { block_with(Mac.teller().raw(), event) }
+// A block for macOS to call every time something happens.
+priv fn signalling(signal: Signal) -> u64 needs { Mac } {
+    let place = for i in 0..SIGNALS.len() { if SIGNALS[i] == signal { break i } } else { 0 }
+    block_with(Mac.signaller().raw(), place)
+}
 
-@c_fn("flame_tell")
-pub fn on_tell(block: u64, about: u64) needs { Mac } { deliver(remembered(block), 0) }
+@c_fn("flame_signal")
+pub fn on_signal(block: u64, about: u64) needs { Mac } { deliver(.Signal(SIGNALS[remembered(block)])) }
 
 // Buttons, fields and windows report to an object. There is one for the launcher and the menus, and one for Settings.
 priv fn listener(class: Thing) -> Thing needs { Mac } {
@@ -85,4 +146,4 @@ priv fn ear() -> Thing needs { Mac } {
 }
 
 @c_fn("flame_act")
-pub fn on_act(me: Thing, name: u64, sender: Thing) needs { Mac } { deliver(Mac.tag(sender).to_u64(), 1) } // 1 says that you did it yourself.
+pub fn on_act(me: Thing, name: u64, sender: Thing) needs { Mac } { if command_for(Mac.tag(sender)) is .Some(command) { deliver(.Do(command)) } }

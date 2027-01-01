@@ -10,11 +10,11 @@ priv fn draw_side(on: Paper, mut s: State) needs { Mac } {
         draw_file(mut s.front, row.value, area(336, 142, 368, 310))
         return
     }
-    if row.kind == "Colour" {
-        on.paint(row.slot, 336, 96, 368, 352, 14)
+    if row.kind == .Colour {
+        on.paint(row.colour, 336, 96, 368, 352, 14)
         return
     }
-    if row.kind == "Emoji" {
+    if row.kind == .Emoji {
         on.label(row.value, 320, 176, 400, 104, "center")
         on.label(emoji_hint(row.title, s.snippets), 340, 316, 360, 13, "center quiet")
         return
@@ -23,26 +23,26 @@ priv fn draw_side(on: Paper, mut s: State) needs { Mac } {
     draw_text_beside(mut s.front, "text:${row.value}", ns(row.value))
 }
 
-priv fn draw_shortcuts(on: Paper, kind: str, right: u64, web: bool) needs { Mac } {
+priv fn draw_shortcuts(on: Paper, kind: Kind, right: u64, web: bool) needs { Mac } {
     let x = right
-    let finder = actions(kind).contains("Reveal in Finder")
+    let finder = kind.allows(.Reveal, .No)
     if finder {
-        x -= on.hint(18, "Show in Finder", "⌘↵", x, 475, "") + 18
-        x -= on.hint(25, "Copy path", "⇧⌘C", x, 475, "") + 18
+        x -= on.hint(.Act(.Reveal), "Show in Finder", "⌘↵", x, 475, "") + 18
+        x -= on.hint(.Act(.CopyPath), "Copy path", "⇧⌘C", x, 475, "") + 18
     }
-    if kind == "File" { x -= on.hint(24, "Preview", "⌘Y", x, 475, "") + 18 }
-    x -= on.hint(35, "Settings", "⌘,", x, 475, "") + 18
-    if kind == "Clipboard" || kind == "Snippet" {
-        x -= on.hint(74, "Copy only", "⌘C", x, 475, "") + 18
+    if kind == .File { x -= on.hint(.Act(.Preview), "Preview", "⌘Y", x, 475, "") + 18 }
+    x -= on.hint(.OpenSettings, "Settings", "⌘,", x, 475, "") + 18
+    if kind == .Clipboard || kind == .Snippet {
+        x -= on.hint(.Act(.Copy), "Copy only", "⌘C", x, 475, "") + 18
     }
-    if kind == "Snippet" {
-        x -= on.hint(75, "New snippet", "⌘N", x, 475, "") + 18
+    if kind == .Snippet {
+        x -= on.hint(.NewSnippet, "New snippet", "⌘N", x, 475, "") + 18
         draw_snippet_changes(on, 24)
     }
-    if web && !finder { let _google = on.hint(9, "Google", "⌥↵", x, 475, "") }
+    if web && !finder { let _google = on.hint(.SearchWeb, "Google", "⌥↵", x, 475, "") }
 }
 
 priv fn draw_snippet_changes(on: Paper, x: u64) needs { Mac } {
-    let next = x + on.hint(80, "Edit", "⌘E", x, 475, "left quiet") + 18
-    let _delete = on.hint(81, "Delete", "⌘⌫", next, 475, "left quiet")
+    let next = x + on.hint(.Act(.EditSnippet), "Edit", "⌘E", x, 475, "left quiet") + 18
+    let _delete = on.hint(.Act(.DeleteSnippet), "Delete", "⌘⌫", next, 475, "left quiet")
 }

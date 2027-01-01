@@ -1,0 +1,61 @@
+namespace flame
+
+// Choosing new keys for a shortcut: you press its button, and then the keys.
+
+priv fn start_recording(mut s: State, slot: u64) needs { Mac } {
+    s.settings.recording = .Some(slot)
+    if recorder(s.settings, slot) is .Some(caps) { show_keys(caps, slot, "", .Live) }
+    tell(s.settings, "", false)
+}
+
+priv fn stop_recording(mut s: State) needs { Mac } { if s.settings.recording is .Some(_) { finish_recording(mut s, "") } }
+
+// The buttons show what is in use again, and the page says what went wrong.
+priv fn finish_recording(mut s: State, problem: str) needs { Mac } {
+    s.settings.recording = .None
+    for i in 0..OPENERS.len() {
+        if recorder(s.settings, i) is .Some(caps) { show_slot(caps, i, s.shortcuts.slots[i]) }
+    }
+    tell(s.settings, if problem.is_empty() { shortcut_note(s.shortcuts) } else { problem }, true)
+}
+
+priv fn recorder(w: SettingsWindow, slot: u64) -> Option<Thing> needs { Mac } { Mac.view_tagged(page_view(w) ?? return .None, Command.RecordShortcut(slot).tag()) }
+
+// One key press, whether it will do or not.
+priv fn record_key(mut s: State, slot: u64, e: Thing) needs { Mac } {
+    let code = Mac.key_code(e).to_u64()
+    if code == KEY_ESCAPE { finish_recording(mut s, ""); return }
+    let name = if code == KEY_SPACE { "Space" } else { said(Mac.bare_key(e, 0)).upper() }
+    let wanted = Shortcut { code: code, flags: Mac.modifiers(e) & MODIFIERS, name: name }
+    let problem = refusal(wanted)
+    if problem.is_empty() { new_shortcut(mut s, slot, wanted) } else { finish_recording(mut s, problem) }
+}
+
+priv fn new_shortcut(mut s: State, slot: u64, wanted: Shortcut) needs { Mac } {
+    let problem = choose_shortcut(mut s.shortcuts, slot, wanted)
+    finish_recording(mut s, problem)
+    if problem.is_empty() { shortcuts_changed(mut s) }
+}
+
+// Pressing one of Flame's own shortcuts while Settings waits for new keys must not open Flame. True if that is what it was.
+priv fn recorded(mut s: State, command: Command) -> bool needs { Mac } {
+    if s.settings.recording is .Some(slot) {
+        finish_recording(mut s, if command == OPENERS[slot].command { "" } else { "That shortcut already belongs to Flame." })
+        return true
+    }
+    if command == OPENERS[SEARCH].command && !s.shortcuts.used {
+        s.shortcuts.used = true
+        Mac.set_flag(Mac.standard(Mac.defaults()), true, ns("usedSearchShortcut"))
+    }
+    false
+}
+
+// The standard ones may be free by now.
+priv fn regain_shortcuts(mut s: State) needs { Mac } {
+    if s.settings.recording is .None && retry_shortcuts(mut s.shortcuts) { shortcuts_changed(mut s) }
+}
+
+priv fn shortcuts_changed(mut s: State) needs { Mac } {
+    if s.settings.page == .General || s.settings.page == .Spotlight { refresh_settings(mut s) }
+    if s.visible { draw(mut s) }
+}

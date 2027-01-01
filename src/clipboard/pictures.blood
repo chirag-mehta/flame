@@ -2,8 +2,6 @@ namespace flame
 
 // Small versions of copied pictures, for the list and for the page beside it.
 
-priv const PICTURE: u64 = 43
-
 @derive(Copy)
 priv struct Photo {
     id: u64
@@ -28,11 +26,9 @@ pub fn on_shrink(box: u64) needs { Mac } {
         Mac.drop(source)
     }
     Mac.drop(photo.data)
-    deliver(PICTURE, std.hot.box_new_shared(photo))
+    deliver(.Picture(photo))
     Mac.close_pool(pool)
 }
-
-priv const LOCKED: str = "Unlock earlier clips…"
 
 priv fn hear_picture(mut s: State, photo: Photo) needs { Mac } {
     let shown = false
@@ -53,7 +49,7 @@ priv fn hear_picture(mut s: State, photo: Photo) needs { Mac } {
         s.history.large = .Some((photo.id, image))
         shown = true
     } else { Mac.drop(image) }
-    if shown && s.visible && s.mode == 1 { draw(mut s) }
+    if shown && s.visible && s.tab == .Clipboard { draw(mut s) }
 }
 
 priv const THUMB: u64 = 32

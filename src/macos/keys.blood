@@ -1,0 +1,92 @@
+namespace flame
+
+// Keys, modifiers and kinds of event, as macOS numbers them. A key's number stands for its place on the keyboard, so
+// KEY_K is that key even where it types something else.
+
+priv const KEY_RETURN: u64 = 36
+priv const KEY_ENTER: u64 = 76 // On the number pad.
+priv const KEY_TAB: u64 = 48
+priv const KEY_SPACE: u64 = 49
+priv const KEY_DELETE: u64 = 51
+priv const KEY_ESCAPE: u64 = 53
+priv const KEY_LEFT: u64 = 123
+priv const KEY_RIGHT: u64 = 124
+priv const KEY_DOWN: u64 = 125
+priv const KEY_UP: u64 = 126
+priv const KEY_COMMA: u64 = 43
+priv const KEY_EQUAL: u64 = 24
+priv const KEY_MINUS: u64 = 27
+priv const KEY_1: u64 = 18
+priv const KEY_2: u64 = 19
+priv const KEY_3: u64 = 20
+priv const KEY_A: u64 = 0
+priv const KEY_C: u64 = 8
+priv const KEY_D: u64 = 2
+priv const KEY_E: u64 = 14
+priv const KEY_F: u64 = 3
+priv const KEY_G: u64 = 5
+priv const KEY_I: u64 = 34
+priv const KEY_J: u64 = 38
+priv const KEY_K: u64 = 40
+priv const KEY_N: u64 = 45
+priv const KEY_R: u64 = 15
+priv const KEY_S: u64 = 1
+priv const KEY_T: u64 = 17
+priv const KEY_U: u64 = 32
+priv const KEY_V: u64 = 9
+priv const KEY_W: u64 = 13
+priv const KEY_X: u64 = 7
+priv const KEY_Y: u64 = 16
+priv const KEY_Z: u64 = 6
+priv const NO_KEY: u64 = 0xFF // No keyboard has it, so an event with it can only come from Flame.
+
+priv const SHIFT: u64 = 1 << 17
+priv const CONTROL: u64 = 1 << 18
+priv const OPTION: u64 = 1 << 19
+priv const COMMAND: u64 = 1 << 20
+priv const MODIFIERS: u64 = SHIFT | CONTROL | OPTION | COMMAND
+
+priv const EVENT_CLICK: u64 = 1
+priv const EVENT_CLICK_UP: u64 = 2
+priv const EVENT_DRAG: u64 = 6
+priv const EVENT_KEY: u64 = 10
+priv const EVENT_KEY_UP: u64 = 11
+priv const EVENT_MODIFIER: u64 = 12
+priv const EVENT_WHEEL: u64 = 22
+
+priv fn is_return(key: u64) -> bool { key == KEY_RETURN || key == KEY_ENTER }
+
+// In the order every Mac menu shows them.
+priv const MODIFIER_MARKS: [(u64, str); 4] = [(CONTROL, "⌃"), (OPTION, "⌥"), (SHIFT, "⇧"), (COMMAND, "⌘")]
+
+priv fn modifier_marks(flags: u64) -> str {
+    let marks = ""
+    for (flag, mark) in MODIFIER_MARKS {
+        if flags & flag != 0 { marks.push(mark) }
+    }
+    marks
+}
+
+// Global shortcuts are older than the rest of macOS and number the same four keys differently. So do the shortcuts that
+// Flame saved.
+priv const OLD_FLAGS: [(u64, u64); 4] = [(COMMAND, 256), (SHIFT, 512), (OPTION, 2048), (CONTROL, 4096)]
+
+priv fn old_flags(flags: u64) -> u64 {
+    let old: u64 = 0
+    for (flag, number) in OLD_FLAGS { if flags & flag != 0 { old |= number } }
+    old
+}
+
+priv fn from_old_flags(old: u64) -> u64 {
+    let flags: u64 = 0
+    for (flag, number) in OLD_FLAGS { if old & number != 0 { flags |= flag } }
+    flags
+}
+
+test "modifiers keep their meaning in both numberings" {
+    assert modifier_marks(MODIFIERS) == "⌃⌥⇧⌘" && modifier_marks(0).is_empty()
+    assert old_flags(COMMAND | OPTION) == 256 | 2048
+    for flags in [0u64, COMMAND, SHIFT, OPTION, CONTROL, COMMAND | OPTION, CONTROL | SHIFT, MODIFIERS] {
+        assert from_old_flags(old_flags(flags)) == flags
+    }
+}

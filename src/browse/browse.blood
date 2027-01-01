@@ -37,6 +37,7 @@ priv struct Child {
 
 priv struct Browser {
     location: Location = Location {}
+    turn: u64 = 0 // Counts reads of folders, from when Flame opened.
     trail: Vec<Step> = []
     entries: Vec<Child> = []
     error: str = ""
@@ -44,11 +45,11 @@ priv struct Browser {
 }
 
 priv fn browsing(s: State) -> bool {
-    s.mode == 0 && !s.browser.location.dir.is_empty()
+    s.tab == .Search && !s.browser.location.dir.is_empty()
 }
 
-priv fn child_rows(entries: Vec<Child>, place: Location, query: str) -> Vec<ResultRow> {
-    let rows: Vec<ResultRow> = []
+priv fn child_rows(entries: Vec<Child>, place: Location, query: str) -> Vec<Row> {
+    let rows: Vec<Row> = []
     let words = search_terms(query)
     let ordered: Vec<u64> = []
     let scores: Vec<u64> = []
@@ -65,8 +66,8 @@ priv fn child_rows(entries: Vec<Child>, place: Location, query: str) -> Vec<Resu
     if !query.is_empty() { order.sort_by { a, b => scores[b].cmp(scores[a]) } }
     for index in order {
         let child = entries[ordered[index]]
-        rows.push(ResultRow {
-            kind: if child.folder { "Folder" } else { "File" }
+        rows.push(Row {
+            kind: if child.folder { .Folder } else { .File }
             title: child.name.clone()
             value: std.path.join(place.dir, child.name)
         })
@@ -76,12 +77,10 @@ priv fn child_rows(entries: Vec<Child>, place: Location, query: str) -> Vec<Resu
 
 priv struct Folder {
     path: str
-    turn: u64 // Which read this is, counted from when Flame opened.
+    turn: u64
     entries: Vec<Child> = []
     error: str = ""
 }
-
-priv const FOLDER_READ: u64 = 34
 
 // Folders first, and names in the order Finder has them.
 priv fn read_folder(mut found: Folder) needs { Mac } {
@@ -119,48 +118,59 @@ pub fn on_read_folder(box: u64) needs { Mac } {
     let pool = Mac.open_pool()
     let folder = std.hot.box_into_inner<Folder>(box)
     read_folder(mut folder)
-    let answer = std.hot.box_new_shared(folder)
     Mac.close_pool(pool)
-    deliver(FOLDER_READ, answer)
+    deliver(.FolderRead(folder))
 }
+
+priv fn ask_folder(mut b: Browser, path: str) needs { Mac } {
+    b.entries.clear()
+    b.error = ""
+    b.turn += 1
+    hand_off(std.hot.box_new_shared(Folder { path: path.clone(), turn: b.turn }), Mac.folder_reader())
+}
+
+// The count goes on, or a read that is still under way could pass for the next one.
+priv fn leave_folders(mut b: Browser) { b = Browser { turn: b.turn } }
 
 // False unless this is the last folder asked for. An earlier read can finish later, even one of the same folder.
 priv fn take_folder(mut s: State, move read: Folder) -> bool {
-    if !s.visible || !browsing(s) || read.turn != s.turn { return false }
+    if !s.visible || !browsing(s) || read.turn != s.browser.turn { return false }
     s.waiting = false
     s.browser.entries = read.entries
     s.browser.error = read.error
     true
 }
 
+priv fn show_folder(mut s: State, move read: Folder) needs { Mac, std.sys.Fs } {
+    if !take_folder(mut s, read) { return }
+    update(mut s, true)
+    if !s.browser.restore.is_empty() { restore_selection(mut s, s.browser.restore.clone()) }
+    open_awaited(mut s)
+}
+
 priv fn enter_folder(mut s: State) needs { Mac, std.sys.Fs } {
-    if s.mode != 0 || s.cursor >= s.rows.len() || s.rows[s.cursor].kind != "Folder" { return }
+    if s.tab != .Search || s.cursor >= s.rows.len() || s.rows[s.cursor].kind != .Folder { return }
     let path = s.rows[s.cursor].value.clone()
     s.browser.trail.push(Step { raw: s.raw.clone(), selected: path.clone(), offset: s.offset })
     fill_field(s.front, directory_text(path, s.home))
     edit(mut s)
 }
 
+// To where you came from, or else to the folder above.
 priv fn go_back(mut s: State) needs { Mac, std.sys.Fs } {
     if !browsing(s) { return }
-    if !s.browser.trail.is_empty() {
-        let step = s.browser.trail.pop() ?? return
+    if s.browser.trail.try_pop() is .Some(step) {
         fill_field(s.front, step.raw)
         s.offset = step.offset
         edit(mut s)
         restore_selection(mut s, step.selected)
-    } else {
-        let path = s.browser.location.dir.clone()
-        let parent = std.path.parent(path) ?? "/"
-        if path == s.home || path == "/" {
-            fill_field(s.front, "")
-            edit(mut s)
-        } else {
-            fill_field(s.front, directory_text(parent, s.home))
-            edit(mut s)
-            restore_selection(mut s, path)
-        }
+        return
     }
+    let path = s.browser.location.dir.clone()
+    let top = path == s.home || path == "/"
+    fill_field(s.front, if top { "" } else { directory_text(std.path.parent(path) ?? "/", s.home) })
+    edit(mut s)
+    if !top { restore_selection(mut s, path) }
 }
 
 priv fn back_name(s: State) -> str {
@@ -214,13 +224,13 @@ test "browsing lists every visible child, never searches the web, and filters th
     assert child_rows(entries, place, "parent").is_empty()
     let rows = child_rows(entries, place, "draft 74")
     assert rows[0].value == "/parent/Draft 74"
-    assert rows[0].kind == "Folder"
+    assert rows[0].kind == .Folder
     place.filter = "."
     assert child_rows(entries, place, ".")[0].title == ".notes"
 }
 
 test "back labels predict the destination when browsing and retracing a search" {
-    let s = State { catalog: Catalog {}, home: "/Users/demo" }
+    let s = State { home: "/Users/demo" }
     s.browser.location.dir = "/Users/demo/Projects/Orchid"
     assert back_name(s) == "Projects"
     s.browser.trail.push(Step { raw: "orch", selected: s.browser.location.dir.clone(), offset: 0 })
@@ -232,10 +242,10 @@ test "back labels predict the destination when browsing and retracing a search" 
 }
 
 test "only the last folder asked for is shown, even when an earlier read of it finishes later" {
-    let s = State { visible: true, waiting: true, turn: 3, catalog: Catalog {} }
+    let s = State { visible: true, waiting: true, browser: Browser { turn: 3 } }
     s.browser.location.dir = "/a"
     assert !take_folder(mut s, Folder { path: "/a", turn: 1, error: "old" }) && s.waiting && s.browser.error.is_empty()
     assert take_folder(mut s, Folder { path: "/a", turn: 3, error: "new" }) && !s.waiting && s.browser.error == "new"
-    s.browser = Browser {}
+    leave_folders(mut s.browser)
     assert !take_folder(mut s, Folder { path: "/a", turn: 3 })
 }

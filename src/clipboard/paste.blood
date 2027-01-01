@@ -2,8 +2,6 @@ namespace flame
 
 // Pastes into the app you came from, once it is in front again.
 
-priv const PASTE: u64 = 44
-
 @derive(Copy)
 priv struct Pasting {
     app: Option<Thing> = .None
@@ -12,14 +10,14 @@ priv struct Pasting {
 }
 
 // Puts a clip, a snippet or an emoji on the clipboard and pastes it as soon as the app you came from is back in front.
-priv fn paste(mut s: State, kind: str, value: str, clip: u64) -> bool needs { Mac } {
+priv fn paste(mut s: State, row: Row, plain: bool) -> bool needs { Mac } {
     let version: i64 = 0
-    if clip != 0 && kind != "Use Plain Text" {
-        version = copy_clip(s.history, clip) ?? return false
+    if row.clip != 0 && !plain {
+        version = copy_clip(s.history, row.clip) ?? return false
     } else {
-        let text = ns(value)
-        if clip != 0 {
-            let entry = entry_now(s.history, clip) ?? { Mac.beep(); return false }
+        let text = ns(row.value)
+        if row.clip != 0 {
+            let entry = entry_now(s.history, row.clip) ?? { Mac.beep(); return false }
             text = Mac.entry(entry, ns("text")) ?? ns("")
             if Mac.length(text) == 0 { Mac.beep(); return false }
         }
@@ -30,7 +28,7 @@ priv fn paste(mut s: State, kind: str, value: str, clip: u64) -> bool needs { Ma
     if Mac.has_quit(app) || !Mac.can_paste() { return true }
     stop_pasting(mut s)
     s.pasting = Pasting { app: .Some(Mac.keep(app)), version: version, left: 10 }
-    later(20, PASTE, version.to_u64())
+    deliver_later(20, .Paste(version))
     true
 }
 
@@ -39,21 +37,21 @@ priv fn stop_pasting(mut s: State) needs { Mac } {
     s.pasting = Pasting {}
 }
 
-priv fn paste_when_ready(mut s: State, version: u64) needs { Mac } {
+priv fn paste_when_ready(mut s: State, version: i64) needs { Mac } {
     let app = s.pasting.app ?? return
-    if s.pasting.version.to_u64() != version { return }
+    if s.pasting.version != version { return }
     if s.visible || Mac.has_quit(app) || Mac.changes(clipboard()) != s.pasting.version { stop_pasting(mut s); return }
     let front = if Mac.front_app(Mac.workspace(Mac.workspaces())) is .Some(a) { Mac.pid_of(a) } else { 0 }
     if front != Mac.pid_of(app) || !Mac.is_active(app) {
         if s.pasting.left > 1 && front == Mac.own_pid() {
             s.pasting.left -= 1
-            later(20, PASTE, version)
+            deliver_later(20, .Paste(version))
         } else { stop_pasting(mut s) }
         return
     }
     for down in [true, false] {
-        let key = Mac.key_event(0, 9, down) ?? continue // 9 is V.
-        Mac.set_event_flags(key, 0x100000)
+        let key = Mac.key_event(0, KEY_V.to_u16(), down) ?? continue
+        Mac.set_event_flags(key, COMMAND)
         Mac.send_to(Mac.pid_of(app), key)
         Mac.drop(key)
     }

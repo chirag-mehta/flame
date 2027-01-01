@@ -30,21 +30,17 @@ priv fn scan_for(box: u64) needs { Mac, std.sys.Fs } {
     let places = placed_at(report.paths)
     places.append_move(placed_at(report.discovered))
     let missing = if report.unavailable.is_empty() { "" } else { report.unavailable[0].clone() }
-    deliver(FOLDERS_READ, std.hot.box_new_shared(FoldersFound { places: places, chosen: chosen, missing: missing, limited: report.limited }))
+    deliver(.Index(.Folders(FoldersFound { places: places, chosen: chosen, missing: missing, limited: report.limited })))
 }
 
-priv fn take_folders(mut s: State, move found: FoldersFound) needs { Mac } {
-    s.index.scanning = false
-    s.index.missing = found.missing
-    s.index.notice = if !s.index.missing.is_empty() { "Check access to ${std.path.file_name_in(.Posix, s.index.missing) ?? ""}" } else if found.limited { "Folder scan limit reached" } else { "" }
-    if bar_menu() is .Some(menu) && Mac.item_tagged(menu, 30) is .Some(item) {
-        Mac.set_hidden(item, s.index.notice.is_empty())
-        Mac.set_title(item, ns(if s.index.notice.is_empty() { "Search folders" } else { s.index.notice }))
-        Mac.set_tip(item, if s.index.missing.is_empty() { .None } else { .Some(ns(s.index.missing)) })
-    }
-    s.index.chosen = found.chosen
-    s.index.folders = found.places
-    if s.index.again { s.index.again = false; read_folders(mut s.index, s.home) }
+priv fn take_folders(mut x: Index, move found: FoldersFound, home: str) needs { Mac } {
+    x.scanning = false
+    x.missing = found.missing
+    x.notice = if !x.missing.is_empty() { "Check access to ${std.path.file_name_in(.Posix, x.missing) ?? ""}" } else if found.limited { "Folder scan limit reached" } else { "" }
+    show_warning(FOLDER_WARNING, x.notice, x.missing)
+    x.chosen = found.chosen
+    x.folders = found.places
+    if x.again { x.again = false; read_folders(mut x, home) }
 }
 
 // Asks you for a folder. True if there is a new one to search.
@@ -55,7 +51,7 @@ priv fn add_folder(mut s: State) -> bool needs { Mac, std.sys.Fs } {
     Mac.set_files(picker, false)
     Mac.set_prompt(picker, ns("Add to Flame"))
     Mac.set_note(picker, ns("Search this folder and the names of files inside it."))
-    if !s.index.missing.is_empty() { Mac.set_folder(picker, Mac.file_link(Mac.links(), ns(std.path.parent(s.index.missing) ?? "/"))) }
+    if !s.index.missing.is_empty() { Mac.set_folder(picker, file_link(std.path.parent(s.index.missing) ?? "/")) }
     if Mac.run_panel(picker) != 1 { return false }
     let folder = said(Mac.link_path(Mac.picked_link(picker) ?? return false))
     if folder.is_empty() || folder == "/" || folder.contains("\n") || folder.contains("\r") { Mac.beep(); return false }
@@ -75,9 +71,8 @@ priv fn add_folder(mut s: State) -> bool needs { Mac, std.sys.Fs } {
 }
 
 priv fn save_folder(home: str, folder: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let dir = "$home/Library/Application Support/Flame"
-    let file = "$dir/roots.txt"
-    std.sys.Fs.make_dir_all(dir)?
+    let file = roots_file(home)
+    std.sys.Fs.make_dir_all(support_folder(home))?
     let old = if std.sys.Fs.exists(file)? { std.sys.Fs.read_text(file)? } else { "" }
     if old.lines().contains(folder) { return }
     let gap = if old.is_empty() || old.ends_with("\n") { "" } else { "\n" }
@@ -89,8 +84,8 @@ test "a folder is saved once, on a line of its own" {
         save_folder("/me", "/me/one")?
         save_folder("/me", "/me/two")?
         save_folder("/me", "/me/one")?
-        assert std.sys.Fs.read_text("/me/Library/Application Support/Flame/roots.txt")? == "/me/one\n/me/two\n"
-        std.sys.write_text("/me/Library/Application Support/Flame/roots.txt", "/me/one")?
+        assert std.sys.Fs.read_text(roots_file("/me"))? == "/me/one\n/me/two\n"
+        std.sys.write_text(roots_file("/me"), "/me/one")?
         save_folder("/me", "/me/two")?
         assert saved_folders("/me").len() == 2
     }

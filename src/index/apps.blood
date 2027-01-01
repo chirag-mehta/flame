@@ -10,7 +10,7 @@ pub fn on_read_apps(box: u64) needs { Mac } {
     let pool = Mac.open_pool()
     let found = find_apps(std.hot.box_into_inner<AppJob>(box))
     Mac.close_pool(pool)
-    deliver(APPS_READ, std.hot.box_new_shared(found))
+    deliver(.Index(.Apps(found)))
 }
 
 priv fn find_apps(job: AppJob) -> AppsFound needs { Mac } {
@@ -18,7 +18,7 @@ priv fn find_apps(job: AppJob) -> AppsFound needs { Mac } {
     let _finder = paths.insert("/System/Library/CoreServices/Finder.app")
     let files = Mac.files(Mac.file_managers())
     for root in ["/Applications", "/System/Applications", "/System/Library/CoreServices/Applications", "${job.home}/Applications"] {
-        let steps = Mac.walk(files, Mac.file_link(Mac.links(), ns(root)), .None, 2 | 4, 0) ?? continue // Not into packages or hidden folders.
+        let steps = Mac.walk(files, file_link(root), .None, 2 | 4, 0) ?? continue // Not into packages or hidden folders.
         loop {
             let link = Mac.next_step(steps) ?? break
             if Mac.depth(steps) >= 3 { Mac.stay_out(steps) }

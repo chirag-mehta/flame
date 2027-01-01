@@ -2,15 +2,15 @@ namespace flame
 
 // The list of snippets, and its filter.
 
-priv fn snippet_list(mut p: Preferences, snippets: Vec<Snippet>, place: Rect) needs { Mac } {
-    let parent = page_view(p) ?? return
+priv fn snippet_list(mut w: SettingsWindow, snippets: Vec<Snippet>, place: Rect) needs { Mac } {
+    let parent = page_view(w) ?? return
     let filter = Mac.lend(Mac.framed(Mac.alloc(Mac.search_fields()), Rect { h: 30.0, ..place }))
     Mac.set_placeholder(filter, ns("Find a snippet"))
     Mac.set_target(filter, settings_ear())
     Mac.set_action(filter, Mac.selector(c"filterList:"))
     Mac.set_eager(filter, true)
     Mac.add_view(parent, filter)
-    p.filter = .Some(filter)
+    w.filter = .Some(filter)
     let list = Mac.lend(Mac.framed(Mac.alloc(Mac.scroll_views()), Rect { x: place.x, y: place.y + 42.0, w: place.w, h: place.h - 42.0 }))
     Mac.set_bar(list, true)
     Mac.set_quiet_bars(list, true)
@@ -19,20 +19,20 @@ priv fn snippet_list(mut p: Preferences, snippets: Vec<Snippet>, place: Rect) ne
     round_off(list, plate(), 12.0)
     if Mac.layer(list) is .Some(layer) { Mac.set_clipping(layer, true) }
     Mac.add_view(parent, list)
-    p.list = .Some(list)
-    filter_list(mut p, snippets)
+    w.list = .Some(list)
+    filter_list(mut w, snippets)
 }
 
-priv fn filter_list(mut p: Preferences, snippets: Vec<Snippet>) needs { Mac } {
-    let list = p.list ?? return
-    let filter = p.filter ?? return
+priv fn filter_list(mut w: SettingsWindow, snippets: Vec<Snippet>) needs { Mac } {
+    let list = w.list ?? return
+    let filter = w.filter ?? return
     let query = Mac.words_in(filter)
     let area = Mac.content_size(list)
     let width = area.x
     let rows = new_canvas(Rect { x: 0.0, y: 0.0, w: width, h: area.y })
     let y: f64 = 0.0
-    p.matches = []
-    p.cursor = 0
+    w.matches = []
+    w.cursor = 0
     for item in snippets {
         let key = ns(item.key)
         let text = ns(item.text)
@@ -45,14 +45,14 @@ priv fn filter_list(mut p: Preferences, snippets: Vec<Snippet>) needs { Mac } {
         let name = text_label(rows, item.key, Rect { x: 16.0, y: y + 14.0, w: 160.0, h: 22.0 }, 14.0, SEMIBOLD, cream())
         Mac.set_font(name, Mac.code_font(Mac.fonts(), 14.0, SEMIBOLD))
         let _text = text_label(rows, item.text.replace("\n", " "), Rect { x: 188.0, y: y + 14.0, w: width - 236.0, h: 22.0 }, 14.0, REGULAR, ash())
-        let button = push_button(rows, "", Rect { x: 0.0, y: y, w: width, h: 48.0 }, 52)
+        let button = push_button(rows, .EditSnippet, "", Rect { x: 0.0, y: y, w: width, h: 48.0 })
         Mac.set_bordered(button, false)
         Mac.set_layered(button, true)
         Mac.name_it(button, .Some(key))
         Mac.set_spoken(button, ns("Edit ${item.key}"))
         Mac.set_tip(button, .Some(key))
-        p.matches.push((button, item.key.clone()))
-        let trash = push_button(rows, "", Rect { x: width - 42.0, y: y + 8.0, w: 32.0, h: 32.0 }, 51)
+        w.matches.push((button, item.key.clone()))
+        let trash = push_button(rows, .DeleteSnippet, "", Rect { x: width - 42.0, y: y + 8.0, w: 32.0, h: 32.0 })
         Mac.set_image(trash, Mac.system_image(Mac.images(), ns("trash"), .None))
         Mac.set_image_place(trash, 1) // Nothing but the image.
         Mac.set_bordered(trash, false)
@@ -65,14 +65,14 @@ priv fn filter_list(mut p: Preferences, snippets: Vec<Snippet>) needs { Mac } {
     if y == 0.0 { let _none = text_label(rows, "No snippets match", Rect { x: 16.0, y: 14.0, w: 380.0, h: 24.0 }, 14.0, REGULAR, ash()) }
     Mac.set_view_place(rows, Rect { x: 0.0, y: 0.0, w: width, h: std.f64.max(y, area.y) })
     Mac.set_inside(list, .Some(rows))
-    select_match(mut p, 0)
+    select_match(mut w, 0)
 }
 
-priv fn select_match(mut p: Preferences, to: u64) needs { Mac } {
-    if p.matches.is_empty() { return }
-    if Mac.layer(p.matches[p.cursor].0) is .Some(last) { Mac.set_fill(last, .None) }
-    p.cursor = to % p.matches.len()
-    let row = p.matches[p.cursor].0
+priv fn select_match(mut w: SettingsWindow, to: u64) needs { Mac } {
+    if w.matches.is_empty() { return }
+    if Mac.layer(w.matches[w.cursor].0) is .Some(last) { Mac.set_fill(last, .None) }
+    w.cursor = to % w.matches.len()
+    let row = w.matches[w.cursor].0
     if Mac.layer(row) is .Some(layer) { Mac.set_fill(layer, .Some(Mac.core_colour(thin(blood_red(), 0.23)))) }
     let _ = Mac.scroll_to(row, Mac.bounds(row))
 }

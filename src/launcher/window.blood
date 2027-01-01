@@ -2,7 +2,6 @@ namespace flame
 
 // The launcher's window and its text field. They are made once and last as long as Flame does.
 
-// These last as long as Flame does.
 @derive(Copy)
 priv struct Face { window: Thing, field: Thing, paper: Paper }
 
@@ -24,8 +23,7 @@ priv struct Front {
     clip_drawn: bool = false
     announced: str = "" // What VoiceOver heard last.
     held: bool = false // Command is down.
-    hints: bool = false // For long enough to show the shortcuts.
-    press: u64 = 0
+    press: u64 = 0 // Counts keys pressed with it, so that a shortcut doesn't bring up the hints.
     travel: f64 = 0.0 // How far the wheel has turned since the list last moved.
 }
 
@@ -37,12 +35,17 @@ priv fn face_class() -> Thing needs { Mac } {
 @c_fn("flame_left")
 pub fn on_left(me: Thing, name: u64) needs { Mac } {
     Mac.leave_up(me, face_class())
-    if Mac.is_showing(me) { deliver(4, 0) }
+    if Mac.is_showing(me) { deliver(.LeftLauncher) }
 }
 
-// The field's own tag is the event that says it changed.
+priv const SEARCH_FIELD: i64 = 1
+priv const FILTER_FIELD: i64 = 2
+
 @c_fn("flame_typed")
-pub fn on_typed(me: Thing, name: u64, note: Thing) needs { Mac } { if Mac.about_whom(note) is .Some(field) { deliver(Mac.tag(field).to_u64(), 0) } }
+pub fn on_typed(me: Thing, name: u64, note: Thing) needs { Mac } {
+    let field = Mac.about_whom(note) ?? return
+    deliver(if Mac.tag(field) == FILTER_FIELD { .FilterTyped } else { .SearchTyped })
+}
 
 priv fn make_face() -> Face needs { Mac } {
     let whole = area(0, 0, 720, 508)
@@ -70,7 +73,7 @@ priv fn make_face() -> Face needs { Mac } {
     let surface = new_canvas(whole)
     Mac.set_layered(surface, true)
     Mac.add_view(body, surface)
-    let field = bare_field(5)
+    let field = bare_field(SEARCH_FIELD)
     Mac.set_view_place(field, area(68, 24, 466, 32))
     if Mac.cell(field) is .Some(cell) {
         Mac.set_wraps(cell, false)
@@ -80,14 +83,14 @@ priv fn make_face() -> Face needs { Mac } {
     Face { window: window, field: field, paper: Paper.on(surface) }
 }
 
-priv fn bare_field(changed: i64) -> Thing needs { Mac } {
+priv fn bare_field(tag: i64) -> Thing needs { Mac } {
     let field = Mac.new(Mac.fields())
     Mac.fill_behind(field, false)
     Mac.set_bordered(field, false)
     Mac.set_ring(field, 1) // None.
     Mac.set_ink(field, cream())
     Mac.set_one_line(field, true)
-    Mac.set_tag(field, changed)
+    Mac.set_tag(field, tag)
     Mac.set_delegate(field, .Some(ear()))
     field
 }
@@ -185,7 +188,7 @@ priv fn fill_field(f: Front, text: str) needs { Mac } {
 // Without the blanks around it, unless it is too long to search for.
 priv fn typed_words(f: Front) -> Option<Thing> needs { Mac } {
     let words = Mac.words_in((f.face ?? return .None).field)
-    if said(.Some(words)).len() > most_typed { return .None }
+    if said(.Some(words)).len() > MOST_TYPED { return .None }
     .Some(Mac.trimmed(words, Mac.blanks(Mac.letter_sets())))
 }
 

@@ -1,0 +1,107 @@
+namespace flame
+
+// Everything you can ask Flame to do. Keys, buttons, menu items and global shortcuts all name one of these, and
+// `obey` in app/obey.blood says what happens.
+
+@derive(Copy, Eq, Show)
+enum Tab { Search, Clipboard, Snippets, Emoji }
+
+priv const TABS: [Tab; 4] = [.Search, .Clipboard, .Snippets, .Emoji]
+
+@derive(Copy, Eq, Show)
+priv enum Page { General, Snippets, Access, Spotlight } // Spotlight is the small window that frees ⌘Space.
+
+@derive(Copy, Eq, Show)
+enum Command {
+    Quit
+    Toggle(Tab) // Opens Flame on this tab, or hides it if that is what you are looking at.
+    Show(Tab)
+    NextTab
+    PreviousTab
+    Escape // One step back: out of the preview, out of a folder, out of Flame.
+
+    Up
+    Down
+    Choose
+    ChooseRow(u64) // Counted from the top one you can see.
+    SearchWeb
+    EnterFolder
+    LeaveFolder
+    Act(Action) // On the selected result.
+    OpenActions
+    ActionRow(u64)
+    SuggestionRow(u64) // In the emoji menu.
+
+    PauseHistory
+    ClearHistory
+    UnlockHistory
+    AddFolder
+    RefreshIndex
+    Arrange(Placement) // The window in front.
+    ToggleWindows
+
+    OpenSettings
+    OpenPage(Page)
+    ToggleLogin
+    RecordShortcut(u64) // A place in OPENERS.
+    ResetShortcut(u64)
+    NewSnippet
+    EditSnippet // The one picked in Settings. Act(.EditSnippet) is for the selected result.
+    DeleteSnippet
+    SaveSnippet
+    CancelSnippet
+    OpenKeyboardSettings
+    OpenDiskAccess
+    OpenAccessibility
+}
+
+// macOS lets a control carry one number, so each command that a control can send has one: its place in this list.
+priv const ON_CONTROLS: [Command; 86] = [
+    .Quit, .Toggle(.Search), .Toggle(.Clipboard), .Toggle(.Snippets)
+    .Show(.Search), .Show(.Clipboard), .Show(.Snippets), .Show(.Emoji)
+    .Choose, .SearchWeb, .EnterFolder, .LeaveFolder, .OpenActions
+    .ChooseRow(0), .ChooseRow(1), .ChooseRow(2), .ChooseRow(3), .ChooseRow(4), .ChooseRow(5), .ChooseRow(6), .ChooseRow(7)
+    .Act(.Reveal), .Act(.CopyPath), .Act(.Preview), .Act(.PlainText), .Act(.Copy), .Act(.EditSnippet), .Act(.DeleteSnippet)
+    .ActionRow(0), .ActionRow(1), .ActionRow(2), .ActionRow(3), .ActionRow(4), .ActionRow(5), .ActionRow(6), .ActionRow(7)
+    .SuggestionRow(0), .SuggestionRow(1), .SuggestionRow(2), .SuggestionRow(3), .SuggestionRow(4), .SuggestionRow(5)
+    .PauseHistory, .ClearHistory, .UnlockHistory, .AddFolder, .RefreshIndex, .ToggleWindows
+    .Arrange(.LeftHalf), .Arrange(.RightHalf), .Arrange(.TopHalf), .Arrange(.BottomHalf)
+    .Arrange(.TopLeft), .Arrange(.TopRight), .Arrange(.BottomLeft), .Arrange(.BottomRight)
+    .Arrange(.Maximize), .Arrange(.Center), .Arrange(.Restore)
+    .Arrange(.LeftThird), .Arrange(.MiddleThird), .Arrange(.RightThird), .Arrange(.LeftTwoThirds), .Arrange(.RightTwoThirds)
+    .Arrange(.PreviousDisplay), .Arrange(.NextDisplay), .Arrange(.Larger), .Arrange(.Smaller), .Arrange(.MaximizeHeight)
+    .OpenSettings, .OpenPage(.General), .OpenPage(.Snippets), .OpenPage(.Access), .ToggleLogin
+    .RecordShortcut(0), .RecordShortcut(1), .ResetShortcut(0), .ResetShortcut(1)
+    .NewSnippet, .EditSnippet, .DeleteSnippet, .SaveSnippet, .CancelSnippet, .OpenKeyboardSettings, .OpenDiskAccess, .OpenAccessibility
+]
+
+// 0 is what macOS gives a control that says nothing, so these start at 1.
+pub fn Command.tag(c: Command) -> i64 ensures { tag => tag > 0 } {
+    for i in 0..ON_CONTROLS.len() { if ON_CONTROLS[i] == c { return i.to_i64() + 1 } }
+    0
+}
+
+priv fn command_for(tag: i64) -> Option<Command> {
+    if tag < 1 || tag > ON_CONTROLS.len().to_i64() { .None } else { .Some(ON_CONTROLS[tag.to_u64() - 1]) }
+}
+
+pub fn Tab.place(tab: Tab) -> u64 {
+    for i in 0..TABS.len() { if TABS[i] == tab { return i } }
+    0
+}
+
+pub fn Tab.next(tab: Tab) -> Tab { TABS[(tab.place() + 1) % TABS.len()] }
+pub fn Tab.previous(tab: Tab) -> Tab { TABS[(tab.place() + TABS.len() - 1) % TABS.len()] }
+
+test "a control's number leads back to its command" {
+    for command in ON_CONTROLS { assert command_for(command.tag()) == .Some(command) }
+    for item in ARRANGEMENTS { assert command_for(Command.Arrange(item.to).tag()) is .Some(_) }
+    for i in 0..ROWS { assert Command.ChooseRow(i).tag() > 0 }
+    for i in 0..SUGGESTIONS_SHOWN { assert Command.SuggestionRow(i).tag() > 0 }
+    assert command_for(0) is .None && command_for(-1) is .None && command_for(1000) is .None
+}
+
+test "tabs go round in both directions" {
+    assert Tab.Search.next() == .Clipboard && Tab.Emoji.next() == .Search
+    assert Tab.Search.previous() == .Emoji && Tab.Snippets.previous() == .Clipboard
+}

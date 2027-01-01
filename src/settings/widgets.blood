@@ -12,15 +12,117 @@ priv fn text_label(parent: Thing, text: str, place: Rect, size: f64, weight: f64
     label
 }
 
-priv fn push_button(parent: Thing, title: str, place: Rect, tag: u64) -> Thing needs { Mac } {
+// What its command is about goes in its name. See on_handle.
+priv fn push_button(parent: Thing, command: Command, title: str, place: Rect) -> Thing needs { Mac } {
     let button = Mac.button_with(Mac.buttons(), ns(title), .Some(settings_ear()), Mac.selector(c"handle:"))
-    Mac.set_tag(button, tag.to_i64())
+    Mac.set_tag(button, command.tag())
     Mac.set_view_place(button, place)
     Mac.add_view(parent, button)
     button
 }
 
-priv fn trigger_box(mut p: Preferences, parent: Thing, text: str, place: Rect) needs { Mac } {
+@derive(Copy, Eq)
+priv enum TextStyle { Heading, Title, Caption, Body, Centred, Aside }
+
+priv fn page_text(w: SettingsWindow, style: TextStyle, text: str, place: Rect) -> Option<Thing> needs { Mac } {
+    let size = match style { .Heading => 22.0, .Title => 16.0, _ => 13.0 }
+    let strong = style == .Heading || style == .Title || style == .Caption
+    let label = text_label(page_view(w) ?? return .None, text, place, size, if strong { SEMIBOLD } else { REGULAR }, if strong { cream() } else { ash() })
+    match style {
+        .Centred => Mac.set_side(label, 1)
+        .Aside => { Mac.set_side(label, 2); Mac.set_selectable(label, true) }
+        .Body => {
+            Mac.set_one_line(label, false)
+            if Mac.cell(label) is .Some(cell) { Mac.set_wraps(cell, true) }
+            Mac.set_cut(label, 0) // Between words.
+            Mac.set_most_lines(label, 3)
+        }
+        _ => {}
+    }
+    .Some(label)
+}
+
+// Where the page says what went wrong. See tell.
+priv fn page_message(mut w: SettingsWindow, text: str, place: Rect) needs { Mac } {
+    w.message = page_text(w, .Body, text, place)
+    if w.message is .Some(label) { Mac.set_ink(label, ember()) }
+}
+
+@derive(Copy, Eq)
+priv enum ButtonStyle { Plain, Primary, Quiet, Harsh }
+
+priv fn page_button(w: SettingsWindow, style: ButtonStyle, command: Command, text: str, place: Rect, spoken: str = "") needs { Mac } {
+    let button = push_button(page_view(w) ?? return, command, text, place)
+    if !spoken.is_empty() { Mac.set_spoken(button, ns(spoken)) }
+    if style != .Quiet { Mac.set_control_size(button, 3) } // Large.
+    match style {
+        .Plain => {}
+        .Harsh => Mac.set_tint(button, .Some(ember()))
+        .Quiet => {
+            Mac.set_bordered(button, false)
+            Mac.set_tint(button, .Some(ash()))
+            Mac.set_font(button, font(13.0, MEDIUM))
+        }
+        .Primary => {
+            Mac.set_bordered(button, false)
+            Mac.set_font(button, font(13.0, SEMIBOLD))
+            Mac.set_tint(button, .Some(white()))
+            round_off(button, blood_red(), place.h / 2.0)
+        }
+    }
+}
+
+priv fn page_tab(w: SettingsWindow, page: Page, name: str, place: Rect) needs { Mac } {
+    let button = push_button(page_view(w) ?? return, .OpenPage(page), name, place)
+    let selected = page == w.page
+    Mac.set_bordered(button, false)
+    Mac.set_side(button, 0)
+    Mac.set_font(button, font(22.0, SEMIBOLD))
+    Mac.set_tint(button, .Some(if selected { cream() } else { cinder() }))
+    Mac.set_chosen(button, selected)
+}
+
+priv fn page_icon(w: SettingsWindow, image: Thing, tint: Option<Thing>, place: Rect) needs { Mac } {
+    let icon = Mac.image_view(Mac.image_views(), image)
+    Mac.set_fit(icon, 3) // Up or down, in proportion.
+    if tint is .Some(_) { Mac.set_tint(icon, tint) }
+    Mac.set_heard(icon, false)
+    Mac.set_view_place(icon, place)
+    Mac.add_view(page_view(w) ?? return, icon)
+}
+
+priv fn page_rule(w: SettingsWindow, y: u64) needs { Mac } {
+    let line = Mac.lend(Mac.framed(Mac.alloc(Mac.views()), area(32, y, 616, 1)))
+    round_off(line, thin(cream(), 0.1), 0.0)
+    Mac.add_view(page_view(w) ?? return, line)
+}
+
+// At the right edge of its place, in the middle of its height.
+priv fn page_switch(w: SettingsWindow, command: Command, on: bool, name: str, place: Rect) needs { Mac } {
+    let toggle = Mac.lend(Mac.new(Mac.switches()))
+    Mac.fit(toggle)
+    let size = Mac.place_on_screen(toggle)
+    Mac.set_view_place(toggle, Rect { x: right(place) - size.w, y: place.y + place.h / 2.0 - size.h / 2.0, ..size })
+    Mac.set_state(toggle, if on { 1 } else { 0 })
+    Mac.set_tag(toggle, command.tag())
+    Mac.set_target(toggle, settings_ear())
+    Mac.set_action(toggle, Mac.selector(c"handle:"))
+    Mac.set_spoken(toggle, ns(name))
+    Mac.add_view(page_view(w) ?? return, toggle)
+}
+
+// A key cap to look at.
+priv fn page_cap(w: SettingsWindow, text: str, x: u64, y: u64) needs { Mac } {
+    let cap = Mac.lend(Mac.framed(Mac.alloc(hint_class()), Rect { w: cap_width(text), ..area(x, y, 0, 22) }))
+    Mac.set_title(cap, ns(""))
+    Mac.set_bordered(cap, false)
+    Mac.set_shy(cap, true)
+    pin(cap, c"cap", .Some(ns(text)))
+    Mac.set_spoken(cap, ns(text))
+    Mac.add_view(page_view(w) ?? return, cap)
+}
+
+priv fn trigger_box(mut w: SettingsWindow, text: str, place: Rect) needs { Mac } {
     let well = new_canvas(place)
     round_off(well, plate(), 10.0)
     let field = Mac.lend(Mac.new(Mac.fields()))
@@ -35,12 +137,12 @@ priv fn trigger_box(mut p: Preferences, parent: Thing, text: str, place: Rect) n
     Mac.set_spoken(field, ns("Trigger"))
     let line = Mac.cell_size(Mac.cell(field) ?? return).y.ceil()
     Mac.set_view_place(field, Rect { x: 12.0, y: ((place.h - line) / 2.0).floor(), w: place.w - 24.0, h: line })
-    p.trigger = .Some(field)
+    w.trigger = .Some(field)
     Mac.add_view(well, field)
-    Mac.add_view(parent, well)
+    Mac.add_view(page_view(w) ?? return, well)
 }
 
-priv fn text_box(mut p: Preferences, parent: Thing, text: str, place: Rect) needs { Mac } {
+priv fn text_box(mut w: SettingsWindow, text: str, place: Rect) needs { Mac } {
     let scroll = Mac.scrolling_text(Mac.text_views())
     Mac.set_view_place(scroll, place)
     Mac.set_quiet_bars(scroll, true)
@@ -60,108 +162,9 @@ priv fn text_box(mut p: Preferences, parent: Thing, text: str, place: Rect) need
     Mac.set_ink(editor, cream())
     Mac.set_caret(editor, caret_red())
     Mac.set_spoken(editor, ns("Replacement"))
-    p.text = .Some(editor)
+    w.text = .Some(editor)
     round_off(scroll, plate(), 10.0)
     if Mac.layer(scroll) is .Some(layer) { Mac.set_clipping(layer, true) }
-    Mac.add_view(parent, scroll)
-    if p.trigger is .Some(field) { Mac.set_next(field, .Some(editor)) }
-}
-
-priv fn page_button(parent: Thing, style: str, tag: u64, text: str, place: Rect) needs { Mac } {
-    let button = push_button(parent, text, place, tag)
-    if style.starts_with("tab") {
-        let selected = style.contains("selected")
-        Mac.set_bordered(button, false)
-        Mac.set_side(button, 0)
-        Mac.set_font(button, font(22.0, SEMIBOLD))
-        Mac.set_tint(button, .Some(if selected { cream() } else { cinder() }))
-        Mac.set_chosen(button, selected)
-        return
-    }
-    if style == "quiet" {
-        Mac.set_bordered(button, false)
-        Mac.set_tint(button, .Some(ash()))
-        Mac.set_font(button, font(13.0, MEDIUM))
-        return
-    }
-    Mac.set_control_size(button, 3) // Large.
-    match style {
-        "primary" => {
-            Mac.set_bordered(button, false)
-            Mac.set_font(button, font(13.0, SEMIBOLD))
-            Mac.set_tint(button, .Some(white()))
-            round_off(button, blood_red(), place.h / 2.0)
-        }
-        "delete" => Mac.set_tint(button, .Some(ember()))
-        "reset" | "reset hidden" => {
-            Mac.set_hidden(button, style == "reset hidden")
-            Mac.set_spoken(button, ns(if tag == 41 { "Reset Flame shortcut" } else { "Reset clipboard shortcut" }))
-        }
-        _ => {}
-    }
-}
-
-priv fn page_text(mut p: Preferences, parent: Thing, style: str, text: str, place: Rect) needs { Mac } {
-    let heading = style == "heading" || style == "hero"
-    let title = style == "title" || style == "center"
-    let strong = heading || title || style == "caption"
-    let label = text_label(parent, text, place, if heading { 22.0 } else if title { 16.0 } else { 13.0 }, if strong { SEMIBOLD } else { REGULAR }, if strong { cream() } else { ash() })
-    match style {
-        "hint" | "center" | "hero" => Mac.set_side(label, 1)
-        "aside" => { Mac.set_side(label, 2); Mac.set_selectable(label, true) }
-        "body" | "message" => {
-            Mac.set_one_line(label, false)
-            if Mac.cell(label) is .Some(cell) { Mac.set_wraps(cell, true) }
-            Mac.set_cut(label, 0) // Between words.
-            Mac.set_most_lines(label, 3)
-            if style == "message" { p.message = .Some(label); Mac.set_ink(label, ember()) }
-        }
-        _ => {}
-    }
-}
-
-// One thing on the page. Its style says what kind. With a tag it is a button.
-priv fn widget(mut p: Preferences, style: str, tag: u64, text: str, x: u64, y: u64, w: u64, h: u64) needs { Mac } {
-    let page = page_view(p) ?? return
-    let place = Rect { x: x.to_f64(), y: y.to_f64(), w: w.to_f64(), h: h.to_f64() }
-    match style {
-        "mark" | "icon" => {
-            let image = if style == "mark" { mark() } else { Mac.system_image(Mac.images(), ns(text), .None) ?? return }
-            let icon = Mac.image_view(Mac.image_views(), image)
-            Mac.set_fit(icon, 3) // Up or down, in proportion.
-            if style == "icon" { Mac.set_tint(icon, .Some(manila())) }
-            Mac.set_heard(icon, false)
-            Mac.set_view_place(icon, place)
-            Mac.add_view(page, icon)
-        }
-        "rule" => {
-            let line = Mac.lend(Mac.framed(Mac.alloc(Mac.views()), place))
-            round_off(line, thin(cream(), 0.1), 0.0)
-            Mac.add_view(page, line)
-        }
-        "switch" | "switch on" => {
-            let toggle = Mac.lend(Mac.new(Mac.switches()))
-            Mac.fit(toggle)
-            let size = Mac.place_on_screen(toggle)
-            Mac.set_view_place(toggle, Rect { x: right(place) - size.w, y: place.y + place.h / 2.0 - size.h / 2.0, ..size })
-            Mac.set_state(toggle, if style == "switch on" { 1 } else { 0 })
-            Mac.set_tag(toggle, tag.to_i64())
-            Mac.set_target(toggle, settings_ear())
-            Mac.set_action(toggle, Mac.selector(c"handle:"))
-            Mac.set_spoken(toggle, ns(text))
-            Mac.add_view(page, toggle)
-        }
-        "key" => {
-            let key = Mac.lend(Mac.framed(Mac.alloc(hint_class()), Rect { w: cap_width(text), h: 22.0, ..place }))
-            Mac.set_title(key, ns(""))
-            Mac.set_bordered(key, false)
-            Mac.set_shy(key, true)
-            pin(key, c"cap", .Some(ns(text)))
-            Mac.set_spoken(key, ns(text))
-            Mac.add_view(page, key)
-        }
-        "trigger" => trigger_box(mut p, page, text, place)
-        "text" => text_box(mut p, page, text, place)
-        _ => { if tag > 0 { page_button(page, style, tag, text, place) } else { page_text(mut p, page, style, text, place) } }
-    }
+    Mac.add_view(page_view(w) ?? return, scroll)
+    if w.trigger is .Some(field) { Mac.set_next(field, .Some(editor)) }
 }

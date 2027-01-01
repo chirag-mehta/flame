@@ -1,35 +1,36 @@
 namespace flame
 
+// Everything Flame knows while it runs. There is one State, and only the main loop changes it.
+
 priv struct State {
-    room: u64 = 0 // What it shares with other threads. See keyboard.blood.
-    pool: u64 = 0 // What macOS lends Flame until the next event.
-    value: u64 = 0 // What came with this one.
-    trusted: bool = false
-    prefs: Preferences = Preferences {}
-    picker: Picker = Picker {}
+    // What you are looking at.
+    visible: bool = false
+    tab: Tab = .Search
+    borrowed_tab: bool = false // A colon in the search opened Snippets, so deleting it goes back.
+    rows: Vec<Row> = []
+    cursor: u64 = 0
+    offset: u64 = 0 // The first row on screen.
+    navigated: bool = false // You chose a row yourself, so later results must not move it.
+    preview: bool = false
+    hints: bool = false // Command is down, so every shortcut shows.
+    failure: str = ""
+
+    // What you typed.
+    raw: str = "" // As you typed it.
+    typed: str = "" // As search compares it.
+    query: str = "" // The part to search for. In a folder, only what comes after the last slash.
+    too_long: bool = false
+    waiting: bool = false // For more results.
+    awaiting_enter: bool = false // You pressed Return before there was anything to open.
+
+    // The parts of Flame.
     front: Front = Front {}
     panel: ActionPanel = ActionPanel {}
     browser: Browser = Browser {}
+    settings: SettingsWindow = SettingsWindow {}
+    picker: Picker = Picker {}
     windows: Windows = Windows {}
     shortcuts: Shortcuts = Shortcuts {}
-    home: str = ""
-    mode: u64 = 0
-    trigger_search: bool = false
-    visible: bool = false
-    waiting: bool = false
-    turn: u64 = 0
-    preview: bool = false
-    command: bool = false
-    navigated: bool = false
-    awaiting_enter: bool = false
-    failure: str = ""
-    query: str = ""
-    raw: str = "" // As you typed it.
-    typed: str = "" // As search compares it.
-    too_long: bool = false
-    cursor: u64 = 0
-    offset: u64 = 0
-    rows: Vec<ResultRow> = []
     catalog: Catalog = Catalog {}
     index: Index = Index {}
     lookup: Lookup = Lookup {}
@@ -37,4 +38,9 @@ priv struct State {
     history: History = History {}
     pasting: Pasting = Pasting {}
     snippets: Vec<Snippet> = []
+
+    home: str = ""
+    trusted: bool = false // macOS lets Flame type and move windows.
+    room: u64 = 0 // What it shares with other threads. See typing/shared_room.blood.
+    pool: u64 = 0 // What macOS lends Flame until the next event.
 }

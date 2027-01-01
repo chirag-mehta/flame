@@ -82,12 +82,8 @@ priv fn emoji_matches(x: Index, query: str, least: u64 = 1) -> Vec<EmojiMatch> n
     found
 }
 
-priv fn emoji_rows(x: Index, query: str) -> Vec<ResultRow> needs { Mac } {
-    let rows: Vec<ResultRow> = []
-    for item in emoji_matches(x, query) {
-        rows.push(ResultRow { kind: "Emoji", title: ":${item.names.replace(" ", ":  :")}:", value: item.symbol.clone() })
-    }
-    rows
+priv fn emoji_rows(x: Index, query: str) -> Vec<Row> needs { Mac } {
+    [Row { kind: .Emoji, title: ":${item.names.replace(" ", ":  :")}:", value: item.symbol.clone() } for item in emoji_matches(x, query)]
 }
 
 test "emoji are found by exact name only when typed" {

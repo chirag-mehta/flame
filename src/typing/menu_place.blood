@@ -45,10 +45,3 @@ test "the menu opens under the caret, or above it near the bottom of the screen"
     assert window.above && window.x == 340.0 && window.edge == 400.0
     assert menu_place(Spot { line: .None, kind: .Window }, all).edge == 790.0
 }
-
-test "a caret has to be the size of a line and near the window" {
-    let window = Rect { x: 100.0, y: 100.0, w: 500.0, h: 400.0 }
-    assert believable(Rect { x: 100.0, y: 120.0, w: 0.0, h: 16.0 }, .Some(window))
-    assert !believable(Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, .Some(window)) && !believable(Rect { x: 0.0, y: 1080.0, w: 0.0, h: 16.0 }, .Some(window))
-    assert along(Rect { x: 10.0, y: 0.0, w: 300.0, h: 30.0 }, 4).x == 40.0 && along(Rect { x: 10.0, y: 0.0, w: 300.0, h: 90.0 }, 4).x == 10.0
-}

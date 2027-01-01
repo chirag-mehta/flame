@@ -3,7 +3,7 @@ namespace flame
 // The emoji menu on screen.
 
 priv fn draw_picker(p: Picker, on: Paper) needs { Mac } {
-    let count = std.num.min(p.rows.len(), PICKER_ROWS)
+    let count = std.num.min(p.rows.len(), SUGGESTIONS_SHOWN)
     on.begin()
     for i in 0..count {
         let row = p.rows[p.offset + i]
@@ -12,7 +12,7 @@ priv fn draw_picker(p: Picker, on: Paper) needs { Mac } {
         let edge: u64 = if chosen { 274 } else { 302 }
         if chosen {
             on.shape("pick", 6, y, 308, 40)
-            let _key = on.hint(0, "", "↵", 304, y + 9, "hot")
+            let _key = on.cap("↵", 304, y + 9, "hot")
         }
         if row.emoji {
             on.label(row.value, 14, y + 5, 36, 23, "center")
@@ -23,12 +23,12 @@ priv fn draw_picker(p: Picker, on: Paper) needs { Mac } {
             on.label(row.title, 58, y + 10, 108, 14, "title")
             on.label(row.value, 172, y + 11, edge - 172, 12, "quiet soft right")
         }
-        on.button(90 + i, row.title, 6, y, 308, 40, chosen)
+        on.button(.SuggestionRow(i), row.title, row.title, area(6, y, 308, 40), chosen)
     }
-    if p.rows.len() > PICKER_ROWS {
-        let track: u64 = PICKER_ROWS * 40 - 12
-        let length = std.num.max(24, track * PICKER_ROWS / p.rows.len())
-        on.shape("thread", 316, 12 + (track - length) * p.offset / (p.rows.len() - PICKER_ROWS), 2, length)
+    if p.rows.len() > SUGGESTIONS_SHOWN {
+        let track: u64 = SUGGESTIONS_SHOWN * 40 - 12
+        let length = std.num.max(24, track * SUGGESTIONS_SHOWN / p.rows.len())
+        on.shape("thread", 316, 12 + (track - length) * p.offset / (p.rows.len() - SUGGESTIONS_SHOWN), 2, length)
     }
     on.finish()
 }
@@ -42,7 +42,7 @@ priv fn menu_class() -> Thing needs { Mac } {
 // A window that never gets the keyboard would spend the first click on itself.
 @c_fn("flame_menu_event")
 pub fn on_menu_event(me: Thing, name: u64, event: Thing) needs { Mac } {
-    if Mac.kind_of(event) == 1 {
+    if Mac.kind_of(event) == EVENT_CLICK {
         if Mac.content(me) is .Some(content) {
             if Mac.view_at(content, Mac.point_in_window(event)) is .Some(view) {
                 if Mac.is_a(view, Mac.buttons()) { let _ = Mac.act(view, Mac.action_of(view), Mac.target_of(view)); return }
@@ -56,7 +56,7 @@ pub fn on_menu_event(me: Thing, name: u64, event: Thing) needs { Mac } {
 @c_fn("flame_menu_pointer")
 pub fn on_menu_pointer(me: Thing, name: u64, event: Thing) needs { Mac } {
     let down = Mac.point_in(Mac.content(me) ?? return, Mac.point_in_window(event), .None).y - 6.0
-    if down >= 0.0 && down < 240.0 { deliver(110 + (down / 40.0).to_u64(), 0) }
+    if down >= 0.0 && down < 240.0 { deliver(.PointerOnSuggestion((down / 40.0).to_u64())) }
 }
 
 // Both last as long as Flame does.
@@ -90,12 +90,12 @@ priv fn show_menu(mut s: State) needs { Mac } {
     let (panel, on) = s.picker.panel ?? make_menu()
     s.picker.panel = .Some((panel, on))
     draw_picker(s.picker, on)
-    let count = std.num.min(s.picker.rows.len(), PICKER_ROWS)
-    let area = NO_PLACE
+    let count = std.num.min(s.picker.rows.len(), SUGGESTIONS_SHOWN)
+    let place = NO_PLACE
     if s.picker.at is .Some(at) {
         if count > 0 {
-            area = menu_frame(at, (count * 40 + 12).to_f64())
-            let frame = flip(area, top_of_screen())
+            place = menu_frame(at, (count * 40 + 12).to_f64())
+            let frame = flip(place, top_of_screen())
             if !same_place(Mac.place_on_screen(panel), frame) { Mac.set_place(panel, frame, true); Mac.redo_shadow(panel) }
             if !Mac.is_showing(panel) {
                 s.picker.shown += 1
@@ -104,11 +104,11 @@ priv fn show_menu(mut s: State) needs { Mac } {
             }
         }
     }
-    if area.h == 0.0 && Mac.is_showing(panel) { Mac.take_down(panel, .None) }
+    if place.h == 0.0 && Mac.is_showing(panel) { Mac.take_down(panel, .None) }
     let k = take_keys(s.room) ?? return
     // Once you have typed on, these rows are old and must not take a key. The next change draws them again.
-    k.line.shown = if area.h > 0.0 && k.turn == s.picker.turn { 1 } else { 0 }
-    k.menu = area
+    k.line.shown = place.h > 0.0 && k.turn == s.picker.turn
+    k.menu = place
     give_keys(s.room, move k)
 }
 

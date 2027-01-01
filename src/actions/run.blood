@@ -1,43 +1,45 @@
 namespace flame
 
-// Carries out an action, for the result it was opened on.
+// Carries out an action on the selected result, and opens and closes the panel that lists them.
 
-priv fn run_action(mut s: State, action: str, process: u64 = 0) needs { Mac, std.sys.Fs } {
+priv fn run_action(mut s: State, action: Action, process: u64 = 0) needs { Mac, std.sys.Fs } {
+    s.awaiting_enter = false
     if s.cursor >= s.rows.len() { return }
     let row = s.rows[s.cursor].clone()
-    if !actions(row.kind, running(row)).split("\n").contains(action) { return }
+    if !row.kind.allows(action, running(row)) { return }
     match action {
-        "Browse Folder" => enter_folder(mut s)
-        "Preview" => {
+        .Open | .Use | .Run => choose(mut s)
+        .BrowseFolder => enter_folder(mut s)
+        .Preview => {
             s.preview = !s.preview
             s.navigated = true
             draw(mut s)
         }
-        "Remove from History" => {
-            let kept: Vec<Clip> = []
-            for clip in s.clips {
-                if clip.id != row.clip { kept.push(clip.clone()) }
-            }
+        .Forget => {
             forget_clip(mut s.history, row.clip)
-            s.clips = kept
+            s.clips = [clip.clone() for clip in s.clips if clip.id != row.clip]
             update(mut s, false)
         }
-        "Open" | "Use Clipboard Item" | "Use Snippet" | "Use Emoji" | "Copy" | "Run Command" => choose(mut s)
-        "Edit Snippet…" | "Delete Snippet…" => {
-            s.prefs.picked = row.title.clone()
-            deliver(if action == "Edit Snippet…" { 52 } else { 51 }, 0)
-        }
-        "Hide" | "Restart" | "Quit" | "Force Quit" => {
+        .EditSnippet => { s.settings.picked = row.title; edit_picked(mut s) }
+        .DeleteSnippet => { s.settings.picked = row.title; delete_picked(mut s) }
+        .Hide | .Restart | .Quit | .ForceQuit => {
             if tell_app(action, row.value, process) { hide(mut s); return }
-            s.failure = "Couldn’t ${action.lower()} ${row.title}."
+            s.failure = "Couldn’t ${action.name(row.kind).lower()} ${row.title}."
             draw(mut s)
         }
-        _ => {
-            if carry_out(mut s, action, row.value, row.clip) { hide(mut s) }
+        .Reveal => { reveal(row.value); hide(mut s) }
+        .CopyFile => { if copy_things(list([file_link(row.value)])) is .Some(_) { hide(mut s) } }
+        .Copy | .CopyPath => {
+            let copied = if row.clip != 0 { copy_clip(s.history, row.clip) } else { copy_text(ns(row.value)) }
+            if copied is .Some(_) { hide(mut s) }
         }
+        .PlainText => { if paste(mut s, row, true) { hide(mut s) } }
     }
 }
 
+priv fn running(row: Row) -> Running needs { Mac } { if row.kind == .Application { running_state(row.value) } else { .No } }
+
+// The result the panel was opened for. Search can still move the list underneath.
 priv fn panel_target(s: State) -> str {
     if s.cursor >= s.rows.len() { return "" }
     "${s.rows[s.cursor].kind} ${identity(s.rows[s.cursor])}"
@@ -47,10 +49,10 @@ priv fn open_panel(mut s: State) needs { Mac } {
     if s.cursor >= s.rows.len() { return }
     s.navigated = true // Results that arrive later keep this one selected.
     s.awaiting_enter = false
-    s.command = false
+    s.hints = false
     draw(mut s)
     let row = s.rows[s.cursor]
-    let all = listed(actions(row.kind, running(row)))
+    let all = action_items(row.kind, running(row))
     s.panel = ActionPanel { open: true, target: panel_target(s), shown: all.clone(), all: all, process: running_process(row.value) }
     draw_panel(mut s.front, s.panel)
 }
@@ -65,46 +67,39 @@ priv fn close_panel(mut s: State) needs { Mac } {
     type_into(face.window, face.field, s.front.typing_at)
 }
 
-priv fn finish_panel(mut s: State, name: str) needs { Mac, std.sys.Fs } {
+priv fn finish_panel(mut s: State, action: Action) needs { Mac, std.sys.Fs } {
     let same = s.panel.target == panel_target(s)
     let process = s.panel.process
     close_panel(mut s)
-    if same { run_action(mut s, name, process) }
+    if same { run_action(mut s, action, process) }
 }
 
-// Returns false for an event that the launcher should handle as usual.
-priv fn panel_event(mut s: State, event: u64) -> bool needs { Mac, std.sys.Fs } {
+// While the actions are open, they get each event first. False for one that means the same as ever.
+priv fn panel_took(mut s: State, event: Event) -> bool needs { Mac, std.sys.Fs } {
     let count = s.panel.shown.len()
-    if event == 6 || event == 7 {
-        if count == 0 { return true }
-        s.panel.cursor = (s.panel.cursor + (if event == 7 { 1 } else { count - 1 })) % count
-    } else if event == 117 {
-        let filter = said(.Some(fold(Mac.words_in((s.front.drawer ?? return true).filter))))
-        s.panel.shown = narrowed(s.panel.all, filter)
-        s.panel.filtering = !filter.is_empty()
-        s.panel.cursor = 0
-    } else if event == 118 {
-        let name = for item in s.panel.all {
-            if item.keys == s.panel.pressed { break item.name.clone() }
-        } else { "" }
-        if !name.is_empty() { finish_panel(mut s, name) }
-        return true
-    } else if event == 8 { // The launcher's own Open button, which VoiceOver can still reach.
-        close_panel(mut s)
-        return false
-    } else if event == 119 || (event >= 120 && event < 140) {
-        let chosen = if event == 119 { s.panel.cursor } else { event - 120 }
-        if chosen < count { finish_panel(mut s, s.panel.shown[chosen].name.clone()) }
-        return true
-    } else if event >= 140 && event < 160 { // The pointer moved over a row.
-        if event - 140 >= count || event - 140 == s.panel.cursor { return true }
-        s.panel.cursor = event - 140
-    } else if event == 27 || event == 28 || event == 116 {
-        close_panel(mut s)
-        return true
-    } else {
-        return event == 63 || (event >= 100 && event < 108)
+    match event {
+        .Do(.Up) => { if count > 0 { point_at_action(mut s, (s.panel.cursor + count - 1) % count) } }
+        .Do(.Down) => { if count > 0 { point_at_action(mut s, (s.panel.cursor + 1) % count) } }
+        .Do(.ActionRow(row)) => { if row < count { finish_panel(mut s, s.panel.shown[row].action) } }
+        .Do(.OpenActions) | .Do(.Escape) => close_panel(mut s)
+        .Do(.Choose) => { close_panel(mut s); return false } // The launcher's own Open button, which VoiceOver can still reach.
+        .Do(.ChooseRow(_)) | .CommandHeld(_) => {}
+        .PointerOnAction(row) => { if row < count && row != s.panel.cursor { point_at_action(mut s, row) } }
+        .ActionKeys(keys) => {
+            for item in s.panel.all.clone() { if item.action.keys() == keys { finish_panel(mut s, item.action); break } }
+        }
+        .FilterTyped => {
+            let filter = said(.Some(fold(Mac.words_in((s.front.drawer ?? return true).filter))))
+            s.panel.shown = narrowed(s.panel.all, filter)
+            s.panel.filtering = !filter.is_empty()
+            point_at_action(mut s, 0)
+        }
+        _ => return false
     }
-    draw_panel(mut s.front, s.panel)
     true
+}
+
+priv fn point_at_action(mut s: State, row: u64) needs { Mac } {
+    s.panel.cursor = row
+    draw_panel(mut s.front, s.panel)
 }

@@ -36,8 +36,7 @@ priv fn flush(mut s: State) needs { Mac } {
 }
 
 priv fn bench_panel() needs { Mac, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let _room = make_room()
-    let s = State { visible: true, home: std.sys.Env.var("HOME") ?? "" }
+    let s = State { visible: true, room: make_room(), home: std.sys.Env.var("HOME") ?? "" }
     start_hidden(mut s)
     if !index_ready(mut s) { std.sys.Stdio.eprintln("Catalog unavailable"); return }
     std.sys.Stdio.write_out("${s.catalog.paths.len()} entries. AppKit offscreen, 10 warmups.\n")?

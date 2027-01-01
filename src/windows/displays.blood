@@ -8,8 +8,6 @@ priv struct Display {
     main: bool = false
 }
 
-priv const SCREENS: u64 = 173 // A display came, went or changed.
-
 // A window that can't take the exact size keeps to the edge it was sent to.
 priv fn rest(dest: Rect, got: Rect, area: Rect) -> Point {
     let x = if dest.x > area.x && right(dest) == right(area) { right(area) - got.w } else { dest.x }
@@ -47,8 +45,8 @@ priv fn next_display(from: u64, back: bool, displays: Vec<Display>) -> u64 {
     from
 }
 
-// Which move an edge or a corner stands for.
-priv fn edge(p: Point, area: Rect) -> Option<u64> {
+// Where a window goes when you drop it at an edge or a corner.
+priv fn edge(p: Point, area: Rect) -> Option<Placement> {
     let x = p.x - area.x
     let y = p.y - area.y
     let left = x <= 10.0
@@ -56,10 +54,10 @@ priv fn edge(p: Point, area: Rect) -> Option<u64> {
     let top = y <= 10.0
     if !left && !far && !top && y < area.h - 10.0 { return .None }
     if x < 72.0 || x > area.w - 72.0 {
-        if y < 72.0 { return .Some(if x < 72.0 { 4 } else { 5 }) }
-        if y > area.h - 72.0 { return .Some(if x < 72.0 { 6 } else { 7 }) }
+        if y < 72.0 { return .Some(if x < 72.0 { .TopLeft } else { .TopRight }) }
+        if y > area.h - 72.0 { return .Some(if x < 72.0 { .BottomLeft } else { .BottomRight }) }
     }
-    .Some(if left { 0 } else if far { 1 } else if top { 8 } else { 3 })
+    .Some(if left { .LeftHalf } else if far { .RightHalf } else if top { .Maximize } else { .BottomHalf })
 }
 
 priv fn displays() -> Vec<Display> needs { Mac } {
@@ -86,9 +84,10 @@ priv fn top_of_screen() -> f64 needs { Mac } {
 
 test "a drag to an edge or a corner picks the right half, quarter or whole" {
     let area = Rect { x: -1920.0, y: 39.0, w: 1920.0, h: 1041.0 } // A display to the left has places below zero.
-    let drops: Vec<(f64, f64, u64)> = [(-1920.0, 500.0, 0), (-1.0, 500.0, 1), (-900.0, 45.0, 8), (-900.0, 1079.0, 3), (-1915.0, 60.0, 4), (-30.0, 40.0, 5), (-1919.0, 1075.0, 6), (-2.0, 1030.0, 7)]
-    for (x, y, slot) in drops {
-        assert edge(Point { x: x, y: y }, area) == .Some(slot)
+    let drops: Vec<(f64, f64, Placement)> = [(-1920.0, 500.0, .LeftHalf), (-1.0, 500.0, .RightHalf), (-900.0, 45.0, .Maximize), (-900.0, 1079.0, .BottomHalf)
+        (-1915.0, 60.0, .TopLeft), (-30.0, 40.0, .TopRight), (-1919.0, 1075.0, .BottomLeft), (-2.0, 1030.0, .BottomRight)]
+    for (x, y, to) in drops {
+        assert edge(Point { x: x, y: y }, area) == .Some(to)
     }
     assert edge(Point { x: -900.0, y: 500.0 }, area) is .None && edge(Point { x: -1900.0, y: 60.0 }, area) is .None
 }
