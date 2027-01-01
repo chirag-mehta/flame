@@ -50,7 +50,7 @@ Flame then shows you around in a minute. [Everything about installing](docs/inst
 
 ## The film
 
-https://github.com/user-attachments/assets/2e3c85d1-f6cd-4c59-a894-395b6f6da21e
+https://github.com/user-attachments/assets/02827cfd-7696-45bb-bc8b-163abce2bb22
 
 ## Next to Alfred
 
