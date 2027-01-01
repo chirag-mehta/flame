@@ -16,9 +16,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Blood
         run: curl -fsSL https://blood-lang.org/install.sh | sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Use the version Flame is written for
-        run: |
-          blood toolchain install "$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' package.blood)"
       - run: scripts/test.sh
 
   # Downloads, installs and opens Flame on a Mac that has never seen it, and takes pictures of what you would see.

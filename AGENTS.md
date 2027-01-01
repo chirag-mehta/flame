@@ -10,7 +10,7 @@ Flame began with an Objective-C bridge. The last of it went on 31 December 2026,
 
 ## Read the rest with care
 
-Everything below is a suggestion. It was tried with Blood 0.0.26 in December 2026.
+Everything below is a suggestion. It was tried with Blood 0.0.26 and 0.0.30 around the end of 2026.
 
 Blood is very new and changes fast, with a release every day or two and no promise that old code keeps working. A pattern here may already have a better replacement, or be wrong. So don't copy these as they are. Look up how it is done today, think about what fits the problem in front of you, and make up something better when you can. Then update this file.
 

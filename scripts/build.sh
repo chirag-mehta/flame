@@ -13,7 +13,7 @@ if ! command -v blood > /dev/null; then
     curl -fsSL https://blood-lang.org/install.sh | sh
 fi
 wanted=$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' package.blood)
-[[ -d "$HOME/.blood/toolchains/v${wanted:?}" ]] || blood toolchain install "$wanted"
+[[ "$(blood --version)" == "blood ${wanted:?} "* || -d "$HOME/.blood/toolchains/v$wanted" ]] || blood toolchain install "$wanted"
 
 identity=${FLAME_SIGN_IDENTITY:-}
 pin="$HOME/Library/Application Support/Flame/signing-identity"
