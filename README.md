@@ -2,9 +2,9 @@
 
 A keyboard launcher for your Mac. It is free, and written entirely in [Blood](https://github.com/anomalyco/blood).
 
-[![Flame opening with Command Space, finding Calendar for “calender”, then a YouTube bookmark and a web address](docs/images/flame.webp)](docs/flame.mp4?raw=true)
+[![Flame opening with Command Space, finding Calendar for “calender”, then a YouTube bookmark and a web address](docs/images/flame.webp)](#the-film)
 
-<p align="center"><a href="docs/flame.mp4?raw=true">Download the film</a> (41 seconds, with sound)</p>
+<p align="center"><a href="#the-film">Watch the film</a> (41 seconds, with sound)</p>
 
 ## Install
 
@@ -39,6 +39,10 @@ You need a Mac with Apple silicon, macOS 15 or later and Apple's developer tools
     <td colspan="2"><img src="docs/images/clipboard.png" alt="Clipboard history with text, a picture, a link and a file, and a large preview of the picture"><br><b>Remembers what you copy</b> for 30 days: text, pictures and files. It is encrypted, and stays on your Mac.</td>
   </tr>
 </table>
+
+## The film
+
+https://github.com/user-attachments/assets/2e3c85d1-f6cd-4c59-a894-395b6f6da21e
 
 ## Next to Alfred
 

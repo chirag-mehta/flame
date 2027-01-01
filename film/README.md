@@ -10,6 +10,8 @@ film/make.sh ~/bloodshot film       # the film, and the moving picture at the to
 
 Both need `brew install ffmpeg webp`. The fire is rendered once, the first time, and that keeps the graphics chip fully busy for a few minutes.
 
+GitHub only plays videos that were uploaded through its website. So after making a new film, drag `docs/flame.mp4` into the README while editing it on GitHub, and put the address you get under "The film".
+
 | | |
 | --- | --- |
 | `keys.txt` | The keys that are pressed for the film. `flame play` takes a picture after each |
