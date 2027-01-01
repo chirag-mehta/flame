@@ -76,7 +76,7 @@ fn Film.draw_search(film: Film, now: u64, mut stage: bloodshot.Stage, mut page: 
     if now > beats(SEARCH + 5.25) {
         let at = film.bar(now).rect
         stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: found })
-        stage.image_clipped(slot(film.names, "home"), icon_sheet(at.x + 30.0, at.y + at.h / 2.0 - 24.0, 48.0, 2), ui.Rect.new(at.x + 30.0, at.y + at.h / 2.0 - 24.0, 48.0, 48.0), 1.0, false)
+        stage.image_clipped(slot(film.names, "search"), icon_sheet(at.x + 30.0, at.y + at.h / 2.0 - 24.0, 48.0, 0), ui.Rect.new(at.x + 30.0, at.y + at.h / 2.0 - 24.0, 48.0, 48.0), 1.0, false)
         stage.layer_end(page)
         in_row("found", "Calendar", at, 98.0, found, mut stage, mut page)
     }

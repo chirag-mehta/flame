@@ -31,7 +31,7 @@ film)
         BLOODSHOT_SPP=64 target/flame_keys -o "$material/keys.mp4" --size 1920x1080 --scale 1 --fps 60 --crf 10 --no-verify --no-audio
     fi
     target/flame_launch -o "$material/film.mp4" --fps 60 --crf 16 --no-verify
-    ffmpeg -loglevel error -y -i "$material/film.mp4" -c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -c:a copy -movflags +faststart "$here/docs/flame.mp4"
+    ffmpeg -loglevel error -y -i "$material/film.mp4" -c:v libx264 -preset slow -crf 22 -x264-params aq-mode=3 -pix_fmt yuv420p -c:a copy -movflags +faststart "$here/docs/flame.mp4"
     # From the name to the thermometer.
     rm -rf "$material/loop"
     mkdir "$material/loop"

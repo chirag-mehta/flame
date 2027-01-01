@@ -18,7 +18,7 @@ priv fn film_scene(fire: bloodshot.VideoPlate, keyboard: bloodshot.VideoPlate, w
         clips.push(bloodshot.AudioClip { fade_out_ns: bloodshot.ms(1400), ..bloodshot.AudioClip.single(SOUND) })
     }
     let album = Album {}
-    album.add("home", "$MATERIAL/pages/home.png")
+    for page in ["home", "search"] { album.add(page, "$MATERIAL/pages/$page.png") }
     let Album { images, names } = album
     let name = bloodshot.DisplayLine.shape("Flame", bloodshot.DisplayFace { slot: ui.FACE_BOLD, size_pt: 210.0, tracking_em: -0.045 })?
     bloodshot.Scene<Film> {
