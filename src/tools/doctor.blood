@@ -6,6 +6,7 @@ priv const DOCTOR: str = "local.chirag.Flame.doctor"
 
 // What only the main loop knows, written down for the doctor because it answers in between two events.
 priv struct Notes {
+    keys: str = "not taken yet"
     clips: str = "not read yet"
     windows: str = "not started yet"
     menu: str = "shown 0 times"
@@ -16,7 +17,18 @@ priv fn note(room: u64, s: State) needs { Mac } {
     let _ = std.hot.box_take<Notes>(place)
     let shown = s.picker.shown
     let last = if shown == 0 { "" } else { ", last ${where_words(s.picker.spot)}" }
-    std.hot.box_put(place, Notes { clips: clips_line(s.history, s.clips.len()), windows: windows_line(s.windows), menu: "shown $shown times$last" })
+    std.hot.box_put(place, Notes { keys: keys_line(s.shortcuts), clips: clips_line(s.history, s.clips.len()), windows: windows_line(s.windows), menu: "shown $shown times$last" })
+}
+
+priv fn keys_line(s: Shortcuts) -> str {
+    let names = [if slot.key == 0 { "none, because another app has ${shortcut_name(slot.now)}" } else { shortcut_name(slot.now) } for slot in s.slots]
+    "${names[SEARCH]} for search, ${names[CLIPBOARD]} for clipboard history${if s.used { ", used" } else { ", never used" }}"
+}
+
+test "the doctor names the keys, and says when another app has them" {
+    let s = Shortcuts {}
+    s.slots[SEARCH].key = 7
+    assert keys_line(s) == "⌘Space for search, none, because another app has ⌥⌘C for clipboard history, never used"
 }
 
 priv struct Asking { app: i32, answer: str }
@@ -54,6 +66,7 @@ priv fn checkup(room: u64) -> str needs { Mac } {
     let notes = std.hot.box_take<Notes>(place)
     let menu = "${notes.menu}. In the front app: ${front_app_line(room)}"
     let lines: Vec<str> = ["version     ${about_flame("CFBundleShortVersionString")}, build ${about_flame("CFBundleVersion")}, commit ${if commit.is_empty() { "unknown" } else { commit }}"
+        "keys        ${notes.keys}"
         "access      ${if Mac.trusted() { "on" } else { "off. Turn on Flame in System Settings, Privacy & Security, Accessibility" }}"
         "snippets    ${snippets_line(room)}", "menu        $menu"]
     if Mac.password_field() { lines.push("            paused by macOS while an app asks for a password") }
