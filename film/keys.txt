@@ -1,0 +1,37 @@
+# What the launch film shows. film/make.sh presses these keys, and launch.blood plays the pictures.
+picture home
+letters search calender
+press cmd+delete
+letters website youtube
+press cmd+delete
+letters address example.org
+press cmd+delete
+letters sum 20% off 150
+press cmd+delete
+type 9am tokyo to london
+picture time
+press cmd+delete
+type #c61d33
+picture colour
+press cmd+delete
+letters folder orch
+press right
+picture folder-open
+letters folder-find des
+press right
+picture folder-deeper
+press cmd+a delete
+type launch
+picture file
+press cmd+k
+picture actions-1
+letters actions-find pa
+press delete delete esc
+open clipboard
+picture clipboard-1
+press down
+picture clipboard-2
+press down
+picture clipboard-3
+press down
+picture clipboard-4

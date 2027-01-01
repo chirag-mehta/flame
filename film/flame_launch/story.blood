@@ -1,0 +1,121 @@
+namespace bloodshot.flame_launch
+
+// What happens when. The film runs on a beat of 0.6 seconds, and typing lands on quarters of it.
+
+const BEAT: u64 = 600000000
+const LETTER: u64 = BEAT / 4
+
+// The moments that more than one thing waits for, in beats.
+const TITLE: f64 = 2.0
+const CHORD: f64 = 6.5 // Command and Space come in,
+const OPENS: f64 = 8.0 // and are pressed.
+const WRITES: f64 = 48.0
+const TILES: f64 = 53.5
+const ENDS: f64 = 60.0
+const OVER: f64 = 68.0
+
+fn beats(count: f64) -> u64 { (count * BEAT.to_f64()).to_u64() }
+
+/// From this moment the launcher looks like this picture.
+struct Shot {
+    at: u64
+    picture: str
+    typed: str // The caret stands after it. Empty if there is none to see.
+    ends: f32 = 0.0 // How far from its start, as macOS measures it.
+}
+
+struct Caption {
+    from: u64
+    to: u64
+    words: str
+}
+
+/// From this moment the launcher is near, or far enough away to see all of it.
+@derive(Copy)
+struct View { at: u64, near: bool }
+
+struct Story {
+    shots: Vec<Shot> = []
+    captions: Vec<Caption> = []
+    views: Vec<View> = []
+    keys: Vec<u64> = [] // When one is pressed, for the sound.
+}
+
+priv fn Story.show(mut story: Story, beat: f64, picture: str, typed: str) {
+    story.shots.push(Shot { at: beats(beat), picture: picture.clone(), typed: typed.clone() })
+    story.keys.push(beats(beat))
+}
+
+/// The pictures after each letter are called search-1, search-2 and so on. `before` is already there.
+priv fn Story.type_in(mut story: Story, beat: f64, name: str, before: str, words: str) {
+    for i in 0..words.len() { story.show(beat + i.to_f64() / 4.0, "$name-${i + 1}", "$before${words[0..i + 1]}") }
+}
+
+priv fn Story.says(mut story: Story, from: f64, to: f64, words: str) {
+    story.captions.push(Caption { from: beats(from), to: beats(to), words: words.clone() })
+}
+
+priv fn Story.look(mut story: Story, beat: f64, near: bool) { story.views.push(View { at: beats(beat), near: near }) }
+
+fn whole_story() -> Story {
+    let story = Story {}
+    story.look(0.0, false)
+    story.show(OPENS, "home", "")
+    story.says(OPENS + 0.5, 11.5, "Apps, files and folders")
+    story.look(9.0, true)
+    story.type_in(9.5, "search", "", "calender")
+    story.says(11.75, 14.0, "Typing mistakes are fine")
+
+    story.type_in(14.5, "website", "", "youtube")
+    story.says(14.25, 18.5, "Your browser’s bookmarks")
+    story.type_in(19.0, "address", "", "example.org")
+    story.says(18.75, 24.0, "Web addresses open as they are")
+
+    story.type_in(24.5, "sum", "", "20% off 150")
+    story.says(24.25, 28.5, "Sums")
+    story.show(28.75, "time", "9am tokyo to london")
+    story.says(28.75, 30.75, "Times in other cities")
+    story.look(30.5, false)
+    story.show(31.0, "colour", "#c61d33")
+    story.says(31.0, 32.75, "Colors")
+
+    story.look(32.5, true)
+    story.type_in(33.0, "folder", "", "orch")
+    story.says(33.0, 39.0, "Folders, without the mouse")
+    story.show(35.0, "folder-open", "~/Projects/Orchid/")
+    story.type_in(35.75, "folder-find", "~/Projects/Orchid/", "des")
+    story.show(37.25, "folder-deeper", "~/Projects/Orchid/design/")
+
+    story.look(38.75, false)
+    story.show(39.25, "file", "launch")
+    story.show(40.0, "actions-1", "")
+    story.says(39.75, 43.5, "Command K lists everything you can do")
+    story.type_in(41.5, "actions-find", "", "pa")
+    for i in 0..story.shots.len() { if story.shots[i].picture.starts_with("actions-find") { story.shots[i].typed = "" } }
+
+    for i in 0..3 { story.show(43.75 + i.to_f64(), "clipboard-${i + 1}", "") }
+    story.says(43.75, WRITES - 0.25, "Everything you copied, encrypted on disk")
+    story.says(WRITES + 0.25, TILES - 0.25, "Emoji and snippets while you type")
+    story.says(TILES + 0.25, ENDS - 0.5, "Windows, side by side")
+    story
+}
+
+const WRITTEN: str = "We shipped it "
+const WANTED: str = ":tada"
+
+/// How much of a line has been typed at `now`, when each letter takes a quarter of a beat.
+fn typed_by(now: u64, start: u64, words: str) -> str {
+    if now < start { return "" }
+    words[0..std.num.min(words.len(), (now - start) / LETTER + 1)].clone()
+}
+
+test "letters arrive on quarters of a beat" {
+    assert typed_by(beats(3.0) - 1, beats(3.0), WANTED) == "" && typed_by(beats(3.0), beats(3.0), WANTED) == ":"
+    assert typed_by(beats(4.0), beats(3.0), WANTED) == WANTED && typed_by(beats(9.0), beats(3.0), WANTED) == WANTED
+}
+
+test "the story is told in order and never talks over itself" {
+    let story = whole_story()
+    for i in 1..story.shots.len() { assert story.shots[i - 1].at < story.shots[i].at }
+    for i in 1..story.captions.len() { assert story.captions[i - 1].to <= story.captions[i].from }
+}

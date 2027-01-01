@@ -1,0 +1,127 @@
+namespace bloodshot.flame_launch
+
+// Everything the film and the README pictures have in common: the fire, the launcher in front of it, and words.
+
+const WIDE: f32 = 960.0
+const TALL: f32 = 540.0
+const LAUNCHER_WIDE: f32 = 720.0
+const LAUNCHER_TALL: f32 = 508.0
+
+const NIGHT: ui.Color = ui.Color.srgb(6u8, 4u8, 4u8, 1.0)
+const CREAM: ui.Color = ui.Color.srgb(247u8, 239u8, 233u8, 1.0)
+const ASH: ui.Color = ui.Color.srgb(190u8, 176u8, 168u8, 1.0)
+const COAL: ui.Color = ui.Color.srgb(25u8, 21u8, 20u8, 1.0)
+const PLATE: ui.Color = ui.Color.srgb(44u8, 37u8, 35u8, 1.0)
+const EDGE: ui.Color = ui.Color.srgb(84u8, 70u8, 66u8, 1.0)
+const RED: ui.Color = ui.Color.srgb(198u8, 29u8, 51u8, 1.0)
+const CARET: ui.Color = ui.Color.srgb(255u8, 77u8, 88u8, 1.0)
+
+
+/// Pictures by name, and the slots Bloodshot keeps them in.
+struct Album { images: Vec<bloodshot.ImageSpec> = [], names: Vec<str> = [] }
+
+fn Album.add(mut album: Album, name: str, path: str) {
+    if album.names.contains(name) { return }
+    album.names.push(name.clone())
+    album.images.push(bloodshot.ImageSpec { slot: album.names.len().to_u32(), path: path.clone() })
+}
+
+// 0 draws nothing.
+fn slot(names: Vec<str>, name: str) -> u32 {
+    for i in 0..names.len() { if names[i] == name { return i.to_u32() + 1u32 } }
+    0u32
+}
+
+fn frame() -> ui.Rect { ui.Rect.new(0.0, 0.0, WIDE, TALL) }
+fn between(a: f32, b: f32, u: f32) -> f32 { a + (b - a) * u }
+fn rises(now: u64, at: u64, ms: u64) -> f32 { bloodshot.ease_at(.CubicOut, bloodshot.ramp(now, at, bloodshot.ms(ms))) }
+
+// `TypeStyle.width` leaves room to spare. This is where the words end.
+fn ends(words: str, style: bloodshot.TypeStyle) -> f32 { bloodshot.measure_text_tracked(words, style.size_pt, style.face, style.tracking_em) }
+
+// It comes in at `from` and has gone by `to`.
+fn stays(now: u64, from: u64, to: u64) -> f32 {
+    rises(now, from, 260) * (1.0 - bloodshot.ramp(now, to - std.num.min(to, bloodshot.ms(160)), bloodshot.ms(160)))
+}
+
+// A mirrored layer only holds what was inside the frame before, so the fires at the edges aren't mirrored.
+// Where each copy of the fire stands in the film, how big it is, and how long after the first it catches.
+const FIRES: [(f32, f32, u64, bool); 7] = [
+    (480.0, 1.0, 0, false), (330.0, 0.92, 260, true), (640.0, 1.05, 330, true), (180.0, 1.04, 560, false), (790.0, 0.94, 610, false)
+    (40.0, 1.0, 840, false), (925.0, 1.06, 900, false)
+]
+const CAUGHT: u64 = 1500000000 // By now the video shows a steady fire, and from here
+const ROUND: u64 = 4000000000 // it goes round like this,
+const MELT: u64 = 500000000 // melting from the end into the start.
+
+// `over` is the whole frame. The fire fills it as in the film, or `higher` times that.
+fn fire_wall(fire: bloodshot.VideoPlate, burning: u64, strength: f32, over: ui.Rect, higher: f32, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    for (stands, big, late, mirrored) in FIRES {
+        if burning < bloodshot.ms(late) { continue }
+        let age = burning - bloodshot.ms(late)
+        let x = stands * over.w / WIDE
+        let size = big * higher * over.w / WIDE
+        let rect = ui.Rect.new(x - 320.0 * size, over.h + 4.0 - 540.0 * size, 640.0 * size, 540.0 * size)
+        stage.layer_begin(page, bloodshot.gpu.LayerTransform { anchor_x: x, sx: if mirrored { -1.0 } else { 1.0 }, opacity: strength, blend: .Screen })
+        let turn = if age < CAUGHT { age } else { CAUGHT + (age - CAUGHT) % ROUND }
+        stage.video_clipped(fire, turn, rect, over, 1.0, false)
+        if age >= CAUGHT + ROUND && turn < CAUGHT + MELT {
+            stage.video_clipped(fire, turn + ROUND, rect, over, 1.0 - bloodshot.ramp(turn, CAUGHT, MELT), false)
+        }
+        stage.layer_end(page)
+    }
+}
+
+// The caret of the launcher's field: how far in it stands, and how high, in the launcher's own points.
+@derive(Copy)
+struct Caret { x: f32, tall: f32 }
+
+fn launcher(picture: u32, caret: Option<Caret>, at: ui.Rect, pose: bloodshot.gpu.LayerTransform, seen: ui.Rect, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    stage.layer_begin(page, pose)
+    stage.image_clipped(picture, at, seen, 1.0, false)
+    stage.layer_effect(bloodshot.gpu.LayerEffect.drop_shadow(bloodshot.gpu.DropShadow { radius_px: 90.0, dy_px: 26.0, tint: ui.Color.from_rgb(0u32, 0.85) }))
+    stage.layer_end(page)
+    let .Some(caret) = caret else { return }
+    let scale = at.w / LAUNCHER_WIDE
+    stage.layer_begin(page, pose)
+    let bar = ui.Rect.new(at.x + caret.x * scale, at.y + (40.5 - caret.tall / 2.0) * scale, 2.0 * scale, caret.tall * scale)
+    let _ = bloodshot.draw_panel(mut page, "caret", bar, bloodshot.PanelSpec { fill: CARET })
+    stage.layer_end(page)
+}
+
+fn line(key: str, words: str, style: bloodshot.TypeStyle, x: f32, y: f32, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    stage.type_line(mut page, key, words, bloodshot.StyledTextSpec { x, y, style })
+}
+
+// In the middle of the frame, rising into place as `shown` goes to 1.
+fn title(key: str, words: str, style: bloodshot.TypeStyle, y: f32, shown: f32, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    if shown <= 0.001 { return }
+    stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: shown, ty: 10.0 * (1.0 - shown) })
+    line(key, words, style, WIDE / 2.0 - ends(words, style) / 2.0, y, mut stage, mut page)
+    stage.layer_end(page)
+}
+
+fn picture(slot: u32, at: ui.Rect, pose: bloodshot.gpu.LayerTransform, mut stage: bloodshot.Stage, page: ui.View<bloodshot.PreviewMsg>) {
+    stage.layer_begin(page, pose)
+    stage.image(slot, at, 1.0)
+    stage.layer_end(page)
+}
+
+// Keys side by side around the middle of the frame. They go down as `down` goes to 1.
+fn chord(labels: Vec<str>, y: f32, shown: f32, down: f32, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    if shown <= 0.001 { return }
+    let style = bloodshot.TypeStyle.new(26.0, ui.FACE_MEDIUM, CREAM)
+    let widths: Vec<f32> = labels.map({ label => std.f32.max(64.0, ends(label, style) + 48.0) })
+    let x = WIDE / 2.0 - 6.0 * (labels.len() - 1).to_f32()
+    for w in widths { x -= w / 2.0 }
+    stage.layer_begin(page, bloodshot.gpu.LayerTransform { opacity: shown, ty: 12.0 * (1.0 - shown) })
+    for i in 0..labels.len() {
+        let top = y + 5.0 * down
+        let _ = bloodshot.draw_panel(mut page, "base$i", ui.Rect.new(x, y + 7.0, widths[i], 62.0), bloodshot.PanelSpec { radius: 13.0, fill: ui.Color.srgb(10u8, 8u8, 8u8, 1.0) })
+        let face = bloodshot.PanelSpec { radius: 13.0, fill: bloodshot.mix_color(PLATE, RED, down), border: bloodshot.mix_color(EDGE, CARET, down), border_w: 1.0 }
+        let _ = bloodshot.draw_panel(mut page, "key$i", ui.Rect.new(x, top, widths[i], 62.0), face)
+        line("label$i", labels[i], style, x + widths[i] / 2.0 - ends(labels[i], style) / 2.0, top + 15.0, mut stage, mut page)
+        x += widths[i] + 12.0
+    }
+    stage.layer_end(page)
+}

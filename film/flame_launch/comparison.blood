@@ -1,0 +1,73 @@
+namespace bloodshot.flame_launch
+
+// Flame next to Alfred. Everything about Alfred is from alfredapp.com, read on 1 January 2027 for Alfred 6.0.6.
+
+enum Has { Yes, Paid, No, Says }
+
+struct Side { has: Has, words: str = "" }
+struct Compared { what: str, flame: Side, alfred: Side }
+
+priv fn yes(words: str) -> Side { Side { has: .Yes, words: words.clone() } }
+priv fn paid(words: str) -> Side { Side { has: .Paid, words: words.clone() } }
+priv fn says(words: str) -> Side { Side { has: .Says, words: words.clone() } }
+
+priv fn compared() -> Vec<Compared> {
+    [
+        Compared { what: "Apps, files, folders", flame: yes(""), alfred: yes("") }
+        Compared { what: "Sums", flame: yes(""), alfred: yes("") }
+        Compared { what: "Web addresses", flame: yes(""), alfred: yes("") }
+        Compared { what: "Bookmarks", flame: yes("your default browser"), alfred: yes("Safari and Chrome") }
+        Compared { what: "Clipboard history", flame: yes("encrypted"), alfred: paid("") }
+        Compared { what: "Snippets", flame: yes(""), alfred: paid("") }
+        Compared { what: "Terminal commands", flame: yes(""), alfred: paid("") }
+        Compared { what: "Emoji", flame: yes("also as you type"), alfred: paid("with a workflow") }
+        Compared { what: "Moving windows", flame: yes(""), alfred: paid("with a workflow") }
+        Compared { what: "Workflows, themes, sync", flame: Side { has: .No }, alfred: paid("") }
+        Compared { what: "Price", flame: says("Free"), alfred: says("Free, Powerpack from £40") }
+        Compared { what: "Runs on", flame: says("Apple silicon, macOS 15+"), alfred: says("Any Mac, macOS 12+") }
+    ]
+}
+
+const NAMES: f32 = 62.0 // Where each column starts.
+const FLAME: f32 = 350.0
+const ALFRED: f32 = 628.0
+const ROW: f32 = 43.0
+
+fn comparison(mark: u32, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    stage.layer_begin(page, bloodshot.gpu.LayerTransform {})
+    let _ = bloodshot.draw_panel(mut page, "table", ui.Rect.new(30.0, 30.0, 900.0, 630.0), bloodshot.PanelSpec { radius: 22.0, fill: COAL, border: EDGE, border_w: 1.0 })
+    let _ = bloodshot.draw_panel(mut page, "ours", ui.Rect.new(FLAME - 22.0, 42.0, 262.0, 606.0), bloodshot.PanelSpec { radius: 14.0, fill: PLATE })
+    let head = bloodshot.TypeStyle.new(26.0, ui.FACE_BOLD, CREAM)
+    line("flame", "Flame", head, FLAME + 40.0, 58.0, mut stage, mut page)
+    line("alfred", "Alfred 6", head, ALFRED, 58.0, mut stage, mut page)
+    let rows = compared()
+    for i in 0..rows.len() {
+        let y = 112.0 + ROW * i.to_f32()
+        line("what$i", rows[i].what, bloodshot.TypeStyle.new(18.0, ui.FACE_SEMIBOLD, CREAM), NAMES, y + 10.0, mut stage, mut page)
+        side("f$i", rows[i].flame, FLAME, y, mut stage, mut page)
+        side("a$i", rows[i].alfred, ALFRED, y, mut stage, mut page)
+    }
+    stage.layer_end(page)
+    picture(mark, ui.Rect.new(FLAME - 6.0, 54.0, 38.0, 38.0), bloodshot.gpu.LayerTransform {}, mut stage, page)
+}
+
+priv fn side(key: str, side: Side, x: f32, y: f32, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+    let words = bloodshot.TypeStyle.new(17.0, ui.FACE_MEDIUM, if side.has is .Says { CREAM } else { ASH })
+    let after = match side.has {
+        .Says => x
+        .No => { line("$key-no", "No", words, x, y + 11.0, mut stage, mut page); x + 40.0 }
+        .Yes => {
+            let _ = bloodshot.draw_panel(mut page, "$key-dot", ui.Rect.new(x, y + 9.0, 24.0, 24.0), bloodshot.PanelSpec { radius: 12.0, fill: RED })
+            line("$key-yes", "✓", bloodshot.TypeStyle.new(15.0, ui.FACE_BOLD, CREAM), x + 5.5, y + 12.0, mut stage, mut page)
+            x + 34.0
+        }
+        .Paid => {
+            let small = bloodshot.TypeStyle.new(14.5, ui.FACE_SEMIBOLD, CREAM)
+            let wide = ends("Powerpack", small) + 24.0
+            let _ = bloodshot.draw_panel(mut page, "$key-tag", ui.Rect.new(x, y + 8.0, wide, 26.0), bloodshot.PanelSpec { radius: 13.0, fill: COAL, border: ASH, border_w: 1.5 })
+            line("$key-paid", "Powerpack", small, x + 12.0, y + 12.5, mut stage, mut page)
+            x + wide + 12.0
+        }
+    }
+    if side.words != "" { line("$key-words", side.words, words, after, y + 11.0, mut stage, mut page) }
+}

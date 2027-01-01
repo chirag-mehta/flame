@@ -23,7 +23,11 @@ A good start:
 
 ## Patterns that have worked
 
-**One place owns the state.** `State` in `launcher.blood` holds it, and only the main loop changes it. A callback calls `deliver(event, value)` and returns. Threads stay simple, and Blood has no mutable globals anyway.
+**One place owns the state.** `State` in `src/app/state.blood` holds it, and only the main loop changes it. A callback calls `deliver` with an `Event` and returns. Threads stay simple, and Blood has no mutable globals anyway.
+
+**Everything that can happen has a name.** `Event` in `src/app/events.blood` lists what reaches the main loop and carries its values, and `hear` answers each one. `Command` in `src/app/commands.blood` lists what you can ask for. Keys, buttons and menus all name a command, and `obey` does it. So the whole app can be read from two `match`es.
+
+**A file has one job, and its first line says it.** The folders follow what Flame does, not what kind of code it is. Names are shared by every file, so say what a thing is and not where it lives.
 
 **Decisions stay apart from macOS.** Ranking, typing, layout and sums are plain functions with tests beside them. The code that calls macOS is thin.
 
@@ -37,47 +41,32 @@ A good start:
 
 **Callbacks are thin.** `@c_fn("flame_x")` gives a function a name that macOS can call, and `@c_symbol("flame_x")` gives you its address. The callback calls a normal function that a test can call too. Away from the main thread, it opens and closes its own pool.
 
-**Classes are made while Flame runs.** `own_class` in `mac.blood` takes a name, a parent and pairs of method and function. `block` and `block_with` make blocks by hand. Blood also has a typed `@objc_block`, which Flame hasn't tried and which may be better.
+**Classes are made while Flame runs.** `own_class` in `src/macos/blocks.blood` takes a name, a parent and pairs of method and function. `block` and `block_with` make blocks by hand. Blood also has a typed `@objc_block`, which Flame hasn't tried and which may be better.
 
 **A type can have methods.** `pub fn Paper.label(p: Paper, …)` is called as `on.label(…)`. Other files only see them if both the type and the method aren't `priv`.
 
 **Measure what you draw.** `flame bench ui` found a slowdown that no picture showed: `constant` looked each name up with `dlsym`, again and again. It remembers them now.
 
+**Hidden windows stay out of the way.** `flame play` and `flame screenshots` draw a real launcher that nobody sees. Its window refuses the keyboard, or it would catch what someone is typing elsewhere. It only shows the made-up data in `src/tools/demo.blood`.
+
 **Traps are for bugs, not for input.** Blood stops on overflow, a bad index, division by zero and a cut through the middle of a character. Check first where a value comes from outside.
 
-**Old and new run side by side.** When replacing something, take both versions through the same steps and compare what they show and do. `NSZombieEnabled=YES` finds objects that were let go too early.
+**Old and new run side by side.** When replacing something, take both versions through the same steps and compare what they show and do. `scripts/pictures.sh` saves a picture of every page and of what every key does, so a folder from before and one from after can be compared file by file. `NSZombieEnabled=YES` finds objects that were let go too early.
 
 ## Open questions
 
-- Blood has its own window and drawing package, `pkg/ui`. Flame uses AppKit through `mac.blood`. Would `pkg/ui` do for a launcher now?
-- `mac.blood` is one long list of declarations. Is there a way to generate or check them?
+- Blood has its own window and drawing package, `pkg/ui`. Flame uses AppKit through `src/macos/mac.blood`. Would `pkg/ui` do for a launcher now?
+- `src/macos/mac.blood` is one long list of declarations. Is there a way to generate or check them?
 
 ## Finding your way
 
-| Files | What they do |
-| --- | --- |
-| `launcher.blood`, `events.blood` | The state, the main loop, and how events reach it |
-| `panel.blood`, `keys.blood`, `bar.blood` | The launcher's window and its keys, the menu bar, and starting up |
-| `mac.blood` | Every macOS call, with helpers for text, lists, blocks and classes |
-| `paper.blood`, `look.blood` | Drawing: labels, icons, shapes and hints, with their colours and fonts |
-| `palette.blood`, `actions.blood` | What the launcher shows, and Command K |
-| `engine.blood`, `paths.blood`, `answers.blood` | Ranking, file names and sums |
-| `index.blood`, `projects.blood` | Finding apps, folders and files, and asking Spotlight |
-| `prefs.blood`, `preferences.blood` | The Settings window, and what is on its pages |
-| `clipboard.blood`, `history.blood` | Copying, pasting and the encrypted history |
-| `keyboard.blood`, `typing.blood`, `picker.blood`, `caret.blood` | Snippets and the emoji menu |
-| `windows.blood`, `shortcuts.blood` | Moving windows, and global shortcuts |
-
-- `./test.sh` runs the tests, the checker and the linter.
-- `./build.sh` makes `build/Flame.app`.
-- `./ship.sh` does both, replaces the installed app and prints `flame doctor`, which says what works and what is missing.
-- `flame results "query"` prints what a search finds. `flame bench` and `flame bench ui` measure speed.
+[docs/contributing.md](docs/contributing.md) has the folders and the commands. Start with `src/app/state.blood` and `src/app/hear.blood`. The README's pictures and the film come from `film/`.
 
 The look is solid near-black, bright text, a deep red chosen row and strong contrast. It is keyboard first, with little text.
 
 ## Worth reading
 
-- [BLOOD.md](BLOOD.md) is the longer story of this app, with measurements.
+- [docs/blood.md](docs/blood.md) is the longer story of this app, with measurements.
 - `blood guide ffi`, `traps`, `effects`, `ownership`, `testing` and `style`.
 - `~/.blood/toolchains/v*/share/skill/` has examples, and the whole standard library as signatures in `std.sig`.
 - [Blood's repository and releases](https://github.com/anomalyco/blood/releases).

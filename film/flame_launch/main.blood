@@ -1,0 +1,65 @@
+/// Flame's launch film and, with `--set card=search`, one picture of its README. film/make.sh has the whole recipe.
+namespace bloodshot.flame_launch
+
+const MATERIAL: str = "target/flame"
+const SOUND: str = "target/flame/sound.wav"
+
+priv fn album(story: Story) -> Album {
+    let album = Album {}
+    for shot in story.shots { album.add(shot.picture, "$MATERIAL/film/${shot.picture}.png") }
+    album.add("mark", "$MATERIAL/mark.png")
+    album.add("menu", "$MATERIAL/pages/emoji-menu-one.png")
+    album
+}
+
+priv fn film_scene(fire: bloodshot.VideoPlate, with_sound: bool) -> bloodshot.Scene<Film> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    let story = whole_story()
+    for i in 0..story.shots.len() {
+        let typed = story.shots[i].typed.clone()
+        story.shots[i].ends = bloodshot.exact_advance(typed, field_size(typed), ui.FACE_MEDIUM)
+    }
+    let seq = bloodshot.Seq.new()
+    for (name, beat) in [("Title", TITLE), ("Open", OPENS), ("Write", WRITES), ("Tile", TILES), ("End", ENDS)] {
+        seq.seek(beats(beat))
+        let _ = seq.beat(name)
+    }
+    seq.seek(beats(OVER))
+    let clips: Vec<bloodshot.AudioClip> = []
+    if with_sound {
+        bloodshot.write_wav_i16(SOUND, soundtrack(story))?
+        clips.push(bloodshot.AudioClip.single(SOUND))
+    }
+    let Album { images, names } = album(story)
+    bloodshot.Scene<Film> {
+        title: "Flame", duration_ns: beats(OVER), tl: seq.compile_timeline()?, spec: bloodshot.CanvasSpec.hd1080p60()
+        cuts: story.shots.map({ shot => shot.at }), rig: Film { story, fire, names }, images, audio: clips
+    }
+}
+
+priv fn card_scene(name: str, fire: bloodshot.VideoPlate) -> bloodshot.Scene<Card> fails { bloodshot.Error } {
+    let Album { images, names } = card_album()
+    let (wide, tall) = card_size(name)
+    let spec = bloodshot.CanvasSpec.hd1080p60().with_size_px(bloodshot.EvenPx((2.0 * wide).to_u32()), bloodshot.EvenPx((2.0 * tall).to_u32()))
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat(name)
+    seq.seek(bloodshot.ms(500))
+    bloodshot.Scene<Card> {
+        title: "Flame: $name", duration_ns: bloodshot.ms(500), tl: seq.compile_timeline()?, spec: spec, rig: card_of(name, names, fire), images, audio: []
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let params = try { bloodshot.FilmParams.parse(std.os.args())? } catch { problem => return cli.report(problem) }
+        try {
+            let card = params.text(bloodshot.TextParam { name: "card", initial: "", min_bytes: 0, max_bytes: 20, help: "A picture for the README instead of the film" })?
+            let .Some(options) = params.finish()? else { return 0u8 }
+            let fire = bloodshot.VideoSource.open("$MATERIAL/fire.mp4")?
+            defer { fire.close() }
+            if card != "" { return bloodshot.run_scene_cli(card_scene(card, fire.plate())?, options) }
+            bloodshot.run_scene_cli(film_scene(fire.plate(), options.uses_audio())?, options)
+        } catch {
+            problem => { std.sys.Stdio.eprintln("Flame: ${problem.detail}"); 1u8 }
+        }
+    }
+}

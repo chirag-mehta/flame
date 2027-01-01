@@ -1,0 +1,76 @@
+namespace bloodshot.flame_launch
+
+// The pictures in the README: Flame's own pages in front of the fire, close enough to read.
+
+const CARDS: [(str, str); 9] = [
+    ("search", "search"), ("folders", "browse"), ("websites", "website"), ("answers", ""), ("actions", "actions")
+    ("menu", "emoji-menu"), ("clipboard", "clipboard"), ("windows", "windows"), ("snippets", "snippets")
+]
+const ANSWERS: [str; 3] = ["sum", "temperature", "time"]
+
+pub struct Card {
+    name: str
+    page: u32
+    answers: Vec<u32>
+    fire: bloodshot.VideoPlate
+}
+
+// In points. Only the clipboard takes the whole width of the README; the rest stand in pairs.
+fn card_size(name: str) -> (f32, f32) {
+    match name {
+        "comparison" => (960.0, 690.0)
+        "clipboard" => (960.0, 560.0)
+        _ => (480.0, 330.0)
+    }
+}
+
+fn card_album() -> Album {
+    let album = Album {}
+    for (_, page) in CARDS { if page != "" { album.add(page, "$MATERIAL/pages/$page.png") } }
+    for page in ANSWERS { album.add(page, "$MATERIAL/pages/$page.png") }
+    album.add("mark", "$MATERIAL/mark.png")
+    album
+}
+
+fn card_of(name: str, names: Vec<str>, fire: bloodshot.VideoPlate) -> Card {
+    let page = for (card, page) in CARDS { if card == name { break slot(names, page) } } else { slot(names, "mark") }
+    Card { name: name.clone(), page: page, answers: ANSWERS.map({ page => slot(names, page) }), fire: fire }
+}
+
+impl bloodshot.Painter for Card {
+    fn draw(card: Card, _sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut page: ui.View<bloodshot.PreviewMsg>) {
+        let (wide, tall) = card_size(card.name)
+        let whole = ui.Rect.new(0.0, 0.0, wide, tall)
+        let back = page.style(ui.Style { bg: .Some(NIGHT) })
+        page.stack("card", ui.Box { style: back, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut page =>
+            // Each card has its own moment of the same fire.
+            let moment = bloodshot.ms(5200) + bloodshot.ms(370) * card.page.to_u64()
+            let still = bloodshot.gpu.LayerTransform {}
+            match card.name {
+                "comparison" => { fire_wall(card.fire, moment, 0.5, whole, 1.0, mut stage, mut page); comparison(card.page, mut stage, mut page) }
+                "clipboard" => {
+                    fire_wall(card.fire, moment, 0.9, whole, 1.25, mut stage, mut page)
+                    let scale: f32 = 0.96
+                    launcher(card.page, .None, ui.Rect.new(480.0 - 360.0 * scale, 40.0, 720.0 * scale, 508.0 * scale), still, whole, mut stage, mut page)
+                }
+                "answers" => {
+                    fire_wall(card.fire, moment, 0.8, whole, 1.7, mut stage, mut page)
+                    for i in 0..card.answers.len() {
+                        // The field and the first row of each.
+                        let top = 24.0 + 98.0 * i.to_f32()
+                        launcher(card.answers[i], .None, ui.Rect.new(30.0, top, 720.0 * 0.66, 508.0 * 0.66), still, ui.Rect.new(0.0, top, wide, 84.0), mut stage, mut page)
+                    }
+                }
+                _ => {
+                    fire_wall(card.fire, moment, 0.8, whole, 1.7, mut stage, mut page)
+                    let at = match card.name {
+                        "actions" => ui.Rect.new(wide - 34.0 - 720.0, tall - 30.0 - 508.0, 720.0, 508.0) // What counts is in its lower right.
+                        "menu" => ui.Rect.new(wide / 2.0 - 160.0, 38.0, 320.0, 252.0)
+                        _ => ui.Rect.new(34.0, 30.0, 720.0, 508.0)
+                    }
+                    launcher(card.page, .None, at, still, whole, mut stage, mut page)
+                }
+            }
+        }
+    }
+}
